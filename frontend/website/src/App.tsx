@@ -23,6 +23,7 @@ function lazyWithRetry<T extends React.ComponentType<any>>(
     });
 }
 
+const Suppliers = lazyWithRetry(() => import("@/components/ProcurementHandoffs").then(module => ({ default: module.Suppliers })));
 const PurchaseOrders = lazyWithRetry(() => import("@/components/ProcurementHandoffs").then(module => ({ default: module.PurchaseOrders })));
 const GoodsReceipt = lazyWithRetry(() => import("@/components/ProcurementHandoffs").then(module => ({ default: module.GoodsReceipt })));
 const MedicineMigration = lazyWithRetry(() => import("@/components/MedicineMigration").then(module => ({ default: module.MedicineMigration })));
@@ -241,7 +242,9 @@ function AppContent() {
 
                     {/* PROCUREMENT DASHBOARD */}
                     {view === 'procurement' && routeAccess('/app/procurement', verifiedRole) !== 'None' && (
-                        <PurchaseOrders canWrite={routeAccess('/app/procurement', verifiedRole) === 'Full'} goToReceipts={() => setView('procurement-grn')} />
+                        activeRoute === '/app/procurement/suppliers'
+                            ? <Suppliers canWrite={access === 'Full'} goToOrders={() => setView('procurement')} />
+                            : <PurchaseOrders canWrite={routeAccess('/app/procurement', verifiedRole) === 'Full'} goToReceipts={() => setView('procurement-grn')} goToSuppliers={routeAccess('/app/procurement/suppliers', verifiedRole) === 'None' ? undefined : () => navigate('/app/procurement/suppliers')} />
                     )}
                     {view === 'procurement-grn' && routeAccess('/app/procurement/grn', verifiedRole) !== 'None' && <GoodsReceipt canWrite={routeAccess('/app/procurement/grn', verifiedRole) === 'Full'} />}
 

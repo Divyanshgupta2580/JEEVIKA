@@ -556,7 +556,7 @@ postedLedgerRouter.get(
   async (c) => {
     const p = c.get("principal");
     const db = tenantDb({ db: c.env.DB, orgId: p.orgId });
-    const [accounts, entries, settings] = await Promise.all([
+    const [accounts, entries, settings, count] = await Promise.all([
       db
         .statement(`SELECT l.account,SUM(l.debit_paise) AS debitPaise,SUM(l.credit_paise) AS creditPaise
       FROM journal_lines l JOIN journals j ON j.org_id=l.org_id AND j.id=l.journal_id AND j.status='posted'
@@ -573,10 +573,14 @@ postedLedgerRouter.get(
           "SELECT lock_date AS lockDate FROM accounting_settings WHERE org_id=:org",
         )
         .first<{ lockDate: string | null }>(),
+      db.statement(
+        "SELECT COUNT(*) AS posted FROM journals WHERE org_id=:org AND status='posted'",
+      ).first<{ posted: number }>(),
     ]);
     return c.json({
       accounts: accounts.results,
       entries: entries.results,
+      journalCount: count?.posted ?? 0,
       lockDate: settings?.lockDate ?? null,
     });
   },

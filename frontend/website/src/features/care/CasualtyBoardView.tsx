@@ -414,39 +414,21 @@ export function CasualtyBoardView({
                     ? "Referred emergency encounters"
                     : "Waiting emergency encounters"}
                 </h2>
-                {role === "DOCTOR" ? (
-                  data.encounters.length === 0 ? (
-                    <p className="text-sm text-[#4F635B]">
-                      No emergency referrals assigned to you.
-                    </p>
-                  ) : (
-                    <ul className="space-y-1.5">
-                      {data.encounters.map((item) => (
-                        <li
-                          key={item.id}
-                          className="inline-flex flex-wrap items-center gap-2 rounded-xl border border-[#F0D5D1] bg-[#FDF5F4] px-3 py-1.5 text-sm font-medium text-[#0E2420] mr-2"
-                        >
-                          <StatusChip tone="warning">{item.status}</StatusChip>
-                          <span>
-                            {item.tokenNumber ? `${item.tokenNumber} · ` : ""}
-                            {item.name}
-                          </span>
-                        </li>
-                      ))}
-                    </ul>
-                  )
+                {isDoctor && data.encounters.length === 0 ? (
+                  <p className="text-sm text-[#4F635B]">No emergency referrals assigned to you.</p>
                 ) : (
                   <ul className="space-y-1.5">
                     {data.encounters.map((item) => (
-                      <li
-                        key={item.id}
-                        className="inline-flex flex-wrap items-center gap-2 rounded-xl border border-[#F0D5D1] bg-[#FDF5F4] px-3 py-1.5 text-sm font-medium text-[#0E2420] mr-2"
-                      >
+                      <li key={item.id} className="inline-flex flex-wrap items-center gap-2 rounded-xl border border-[#F0D5D1] bg-[#FDF5F4] px-3 py-1.5 text-sm font-medium text-[#0E2420] mr-2">
                         <StatusChip tone="warning">{item.status}</StatusChip>
-                        <span>
-                          {item.tokenNumber ? `${item.tokenNumber} · ` : ""}
-                          {item.name}
-                        </span>
+                        <span>{item.tokenNumber ? `${item.tokenNumber} · ` : ""}{item.name}</span>
+                        {item.acknowledgedAt && <StatusChip tone="success">Referral acknowledged</StatusChip>}
+                        {isDoctor && !item.acknowledgedAt && item.referredAt && (
+                          <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => void onRun(
+                            `/referrals/${item.id}/acknowledge`, "Emergency referral acknowledged.",
+                            { referredAt: item.referredAt! },
+                          )}>Acknowledge referral</Button>
+                        )}
                       </li>
                     ))}
                   </ul>

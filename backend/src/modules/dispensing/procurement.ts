@@ -16,7 +16,8 @@ const dateIN = () =>
 const cents = z.number().int().positive().max(100_000_000);
 const units = z.number().int().positive().max(100_000);
 const order = z.strictObject({
-  supplierReference: z.string().trim().min(1).max(150),
+  supplierReference: z.string().trim().min(1).max(150).optional(),
+  supplierId: z.uuid().optional(),
   lines: z
     .array(
       z.strictObject({
@@ -28,7 +29,7 @@ const order = z.strictObject({
     )
     .min(1)
     .max(20),
-});
+}).refine((body) => Boolean(body.supplierId) !== Boolean(body.supplierReference));
 const receipt = z.strictObject({
   orderId: z.uuid(),
   lineId: z.uuid(),
@@ -38,19 +39,50 @@ const receipt = z.strictObject({
   damaged: z.number().int().nonnegative(),
   invoice: z.string().trim().min(1).max(100),
 });
-const linesSql = `SELECT o.id AS orderId,o.status,o.supplier_reference AS supplierReference,l.id AS lineId,s.brand,
+const linesSql = `SELECT o.id AS orderId,o.status,o.supplier_reference AS supplierReference,o.supplier_id AS supplierId,l.id AS lineId,s.brand,
   l.units, l.units-COALESCE((SELECT SUM(received-damaged) FROM goods_receipts r
    WHERE r.org_id=l.org_id AND r.order_id=l.order_id AND r.line_id=l.id),0) AS outstanding
  FROM procurement_orders o JOIN procurement_order_lines l ON l.org_id=o.org_id AND l.order_id=o.id
  JOIN sku s ON s.org_id=l.org_id AND s.id=l.sku_id WHERE o.org_id=:org AND o.clinic_id=?`;
 
+procurementHandoffs.get("/suppliers", staffAccess("SUPER_ADMIN", "OWNER", "HOSPITAL_ADMIN", "CLINIC_ADMIN"), async (c) => {
+  const p = c.get("principal");
+  const { results } = await tenantDb({ db: c.env.DB, orgId: p.orgId }).statement(
+    `SELECT id,name,archived_at AS archivedAt FROM procurement_suppliers
+     WHERE org_id=:org AND clinic_id=? ORDER BY archived_at IS NOT NULL,name,id LIMIT 500`,
+    p.clinicId,
+  ).all();
+  return c.json({ suppliers: results });
+});
+procurementHandoffs.post("/suppliers", managers, async (c) => {
+  const p = c.get("principal");
+  const { name } = await staffBody(c.req.raw, z.strictObject({ name: z.string().trim().min(1).max(150) }));
+  const id = crypto.randomUUID();
+  const inserted = await tenantDb({ db: c.env.DB, orgId: p.orgId }).statement(
+    `INSERT INTO procurement_suppliers(org_id,clinic_id,id,name,approved_by,created_at)
+     VALUES(:org,?,?,?,?,?) ON CONFLICT(org_id,clinic_id,name) DO NOTHING RETURNING id`,
+    p.clinicId, id, name, p.userId, new Date().toISOString(),
+  ).first();
+  if (!inserted) throw new HTTPException(409, { message: "A supplier with that name already exists" });
+  return c.json(inserted, 201);
+});
+procurementHandoffs.put("/suppliers/:id/status", managers, async (c) => {
+  const p = c.get("principal");
+  const { active } = await staffBody(c.req.raw, z.strictObject({ active: z.boolean() }));
+  const result = await tenantDb({ db: c.env.DB, orgId: p.orgId }).statement(
+    "UPDATE procurement_suppliers SET archived_at=?,archived_by=? WHERE org_id=:org AND clinic_id=? AND id=? RETURNING id",
+    active ? null : new Date().toISOString(), active ? null : p.userId, p.clinicId, c.req.param("id"),
+  ).first();
+  if (!result) throw new HTTPException(404, { message: "Supplier unavailable" });
+  return c.json(result);
+});
 procurementHandoffs.get(
   "/orders",
   staffAccess("SUPER_ADMIN", "OWNER", "HOSPITAL_ADMIN", "CLINIC_ADMIN"),
   async (c) => {
     const p = c.get("principal");
     const db = tenantDb({ db: c.env.DB, orgId: p.orgId });
-    const [orders, catalog] = await Promise.all([
+    const [orders, catalog, suppliers] = await Promise.all([
       db
         .statement(
           `${linesSql} ORDER BY o.created_at DESC,l.id LIMIT 200`,
@@ -62,8 +94,12 @@ procurementHandoffs.get(
           "SELECT id,brand FROM sku WHERE org_id=:org ORDER BY brand LIMIT 1000",
         )
         .all(),
+      db.statement(
+        "SELECT id,name FROM procurement_suppliers WHERE org_id=:org AND clinic_id=? AND archived_at IS NULL ORDER BY name LIMIT 500",
+        p.clinicId,
+      ).all(),
     ]);
-    return c.json({ orders: orders.results, catalog: catalog.results });
+    return c.json({ orders: orders.results, catalog: catalog.results, suppliers: suppliers.results });
   },
 );
 procurementHandoffs.post("/orders", managers, async (c) => {
@@ -101,13 +137,19 @@ procurementHandoffs.post("/orders", managers, async (c) => {
   const prior = await find();
   if (prior) return reply(prior);
   const id = crypto.randomUUID();
+  const supplier = body.supplierId ? await db.statement(
+    "SELECT name FROM procurement_suppliers WHERE org_id=:org AND clinic_id=? AND id=? AND archived_at IS NULL",
+    p.clinicId, body.supplierId,
+  ).first<{ name: string }>() : null;
+  if (body.supplierId && !supplier) throw new HTTPException(404, { message: "Approved supplier unavailable" });
   try {
     await db.batch([
       db.statement(
-        `INSERT INTO procurement_orders(org_id,clinic_id,id,supplier_reference,status,created_by,created_at) VALUES(:org,?,?,?,'draft',?,?)`,
+        `INSERT INTO procurement_orders(org_id,clinic_id,id,supplier_reference,supplier_id,status,created_by,created_at) VALUES(:org,?,?,?,?,'draft',?,?)`,
         p.clinicId,
         id,
-        body.supplierReference,
+        supplier?.name ?? body.supplierReference!,
+        body.supplierId ?? null,
         p.userId,
         new Date().toISOString(),
       ),
@@ -130,9 +172,11 @@ procurementHandoffs.post("/orders", managers, async (c) => {
         id,
       ),
     ]);
-  } catch {
+  } catch (error) {
     const winner = await find();
     if (winner) return reply(winner);
+    if (error instanceof Error && /SUPPLIER_UNAVAILABLE/.test(error.message))
+      throw new HTTPException(409, { message: "Select an active supplier from this clinic’s suppliers" });
     throw new HTTPException(409, {
       message: "Purchase order could not be created. Check the catalog.",
     });
@@ -150,7 +194,11 @@ procurementHandoffs.post("/orders/:id/issue", managers, async (c) => {
       p.clinicId,
       c.req.param("id"),
     )
-    .first();
+    .first().catch((error: unknown) => {
+      if (error instanceof Error && /SUPPLIER_UNAVAILABLE/.test(error.message))
+        throw new HTTPException(409, { message: "The supplier must be active before issuing this order" });
+      throw error;
+    });
   if (!posted)
     throw new HTTPException(404, { message: "Draft order unavailable" });
   return c.json(posted);

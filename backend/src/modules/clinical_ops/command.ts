@@ -7,6 +7,8 @@ import { tenantDb } from "../../database";
 import { staffAccess, staffBody } from "../../staff-access";
 import { roundDivide } from "../../../../packages/shared/operations";
 import { hqRouter } from "./hq";
+import { tokenHash } from "../../security";
+import { checkInForShift } from "./attendance";
 
 export const commandRouter = new Hono<IntegrationContext>();
 commandRouter.route("/hq", hqRouter);
@@ -87,48 +89,106 @@ commandRouter.get("/clinics", rosterAccess, async (c) => {
 commandRouter.get("/expenses", hospitalAccess, async (c) => {
   const p = c.get("principal");
   const { results } = await tenantDb({ db: c.env.DB, orgId: p.orgId })
-    .statement(`SELECT id,clinic_id,category,amount_paise,tax_paise,tax_bps,description,expense_type,expense_date,created_at
-      FROM command_expenses WHERE org_id=:org AND voided_at IS NULL ORDER BY expense_date DESC,id LIMIT 500`)
+    .statement(`SELECT e.id,e.clinic_id,e.category,e.amount_paise,e.tax_paise,e.tax_bps,e.description,e.expense_type,e.expense_date,e.created_at,
+        e.series_id AS seriesId,j.id AS journalId
+      FROM command_expenses e LEFT JOIN journals j ON j.org_id=e.org_id AND j.ref_type='command-expense' AND j.ref_id=e.id AND j.status='posted'
+      WHERE e.org_id=:org AND e.voided_at IS NULL ORDER BY e.expense_date DESC,e.id LIMIT 500`)
     .all();
   return c.json({ items: results });
 });
 commandRouter.post("/expenses", hospitalAccess, async (c) => {
   const p = c.get("principal");
   const input = await staffBody(c.req.raw, expense);
+  const key = z.uuid().safeParse(c.req.header("Idempotency-Key"));
+  if (!key.success) throw new HTTPException(400, { message: "Expense reference required" });
   const db = tenantDb({ db: c.env.DB, orgId: p.orgId });
   await clinicScope(p, db, input.clinic_id);
+  const hash = await tokenHash(JSON.stringify(input));
+  const find = () => db.statement(
+    "SELECT result_id AS id,request_hash AS hash FROM command_receipts WHERE org_id=:org AND actor_id=? AND kind='command-expense' AND key=?",
+    p.userId, key.data,
+  ).first<{ id: string; hash: string }>();
+  const replay = (prior: { id: string; hash: string }) => {
+    if (prior.hash !== hash) throw new HTTPException(409, { message: "Expense reference already used" });
+    return c.json({ id: prior.id, journalId: prior.id });
+  };
+  const prior = await find();
+  if (prior) return replay(prior);
   const id = crypto.randomUUID();
-  const tax = roundDivide(
-    BigInt(input.amount_paise) * BigInt(input.tax_bps),
-    10000n,
-  );
-  await db
-    .statement(
-      `INSERT INTO command_expenses(org_id,clinic_id,id,category,amount_paise,tax_bps,tax_paise,description,expense_type,expense_date,created_at)
-    VALUES(:org,?,?,?,?,?,?,?,?,?,?)`,
-      input.clinic_id,
-      id,
-      input.category,
-      input.amount_paise + tax,
-      input.tax_bps,
-      tax,
-      input.description,
-      input.expense_type,
-      input.expense_date,
-      clock(),
-    )
-    .run();
-  return c.json({ id }, 201);
+  const tax = roundDivide(BigInt(input.amount_paise) * BigInt(input.tax_bps), 10000n);
+  try {
+    await db.batch([
+      db.statement(
+        `INSERT INTO command_expenses(org_id,clinic_id,id,category,amount_paise,tax_bps,tax_paise,description,
+            expense_type,expense_date,created_at,booked_clinic_id,recorded_by,series_id)
+         VALUES(:org,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+        input.clinic_id, id, input.category, input.amount_paise + tax, input.tax_bps, tax,
+        input.description, input.expense_type, input.expense_date, clock(),
+        input.clinic_id ?? p.clinicId, p.userId, input.expense_type === "RECURRING" ? id : null,
+      ),
+      db.statement(
+        "INSERT INTO command_receipts(org_id,actor_id,kind,key,request_hash,result_id) VALUES(:org,?,'command-expense',?,?,?)",
+        p.userId, key.data, hash, id,
+      ),
+    ]);
+  } catch (error) {
+    const winner = await find();
+    if (winner) return replay(winner);
+    if (error instanceof Error && /PERIOD_LOCKED/.test(error.message))
+      throw new HTTPException(409, { message: "The accounting period is locked" });
+    throw error;
+  }
+  return c.json({ id, journalId: id }, 201);
+});
+commandRouter.post("/expenses/:id/occurrences", hospitalAccess, async (c) => {
+  const p = c.get("principal");
+  const { date } = await staffBody(c.req.raw, z.strictObject({ date: z.iso.date() }));
+  const expenseId = c.req.param("id");
+  const db = tenantDb({ db: c.env.DB, orgId: p.orgId });
+  const id = crypto.randomUUID();
+  const root = await db.statement(
+    `SELECT root.id,root.expense_date AS date FROM command_expenses e JOIN command_expenses root
+       ON root.org_id=e.org_id AND root.id=COALESCE(e.series_id,e.id)
+     WHERE e.org_id=:org AND e.id=? AND root.expense_type='RECURRING' AND root.voided_at IS NULL`,
+    expenseId,
+  ).first<{ id: string; date: string }>();
+  if (!root) throw missing();
+  if (date <= root.date) throw new HTTPException(400, { message: "Enter a date after the original recurring expense" });
+  const inserted = await db.statement(
+    `INSERT INTO command_expenses(org_id,clinic_id,id,category,amount_paise,tax_bps,tax_paise,description,
+        expense_type,expense_date,created_at,booked_clinic_id,recorded_by,series_id)
+     SELECT org_id,clinic_id,?,category,amount_paise,tax_bps,tax_paise,description,
+        expense_type,?,?,COALESCE(booked_clinic_id,clinic_id,?),?,id
+     FROM command_expenses WHERE org_id=:org AND id=? AND voided_at IS NULL
+     ON CONFLICT(org_id,series_id,expense_date) WHERE series_id IS NOT NULL DO NOTHING RETURNING id`,
+    id, date, clock(), p.clinicId, p.userId, root.id,
+  ).first().catch((error: unknown) => {
+    if (error instanceof Error && /PERIOD_LOCKED/.test(error.message))
+      throw new HTTPException(409, { message: "The accounting period is locked" });
+    throw error;
+  });
+  if (inserted) return c.json({ id, journalId: id }, 201);
+  const prior = await db.statement(
+    "SELECT id FROM command_expenses WHERE org_id=:org AND series_id=? AND expense_date=? AND voided_at IS NULL",
+    root.id, date,
+  ).first<{ id: string }>();
+  if (!prior) throw new HTTPException(409, { message: "Recurring expense or occurrence was voided" });
+  return c.json({ id: prior.id, journalId: prior.id });
 });
 commandRouter.delete("/expenses/:id", hospitalAccess, async (c) => {
   const p = c.get("principal");
   const item = await tenantDb({ db: c.env.DB, orgId: p.orgId })
     .statement(
-      "UPDATE command_expenses SET voided_at=? WHERE org_id=:org AND id=? AND voided_at IS NULL RETURNING id",
+      "UPDATE command_expenses SET voided_at=?,voided_by=? WHERE org_id=:org AND id=? AND voided_at IS NULL RETURNING id",
       clock(),
+      p.userId,
       c.req.param("id"),
     )
-    .first();
+    .first().catch((error: unknown) => {
+      if (error instanceof Error && /PERIOD_LOCKED/.test(error.message))
+        throw new HTTPException(409, { message: "The accounting period is locked" });
+      throw error;
+    });
   if (!item) throw missing();
   return c.json(item);
 });
@@ -182,6 +242,7 @@ commandRouter.get(roster, rosterAccess, async (c) => {
   const db = tenantDb({ db: c.env.DB, orgId: p.orgId });
   const clinic = c.req.param("clinic");
   const scope = await clinicScope(p, db, clinic === "all" ? null : clinic);
+  const stamp = clock();
   const [shifts, staff] = await Promise.all([
     db
       .statement(
@@ -193,12 +254,15 @@ commandRouter.get(roster, rosterAccess, async (c) => {
       .all(),
     db
       .statement(
-        `SELECT u.id,u.id AS full_name,u.clinic_id,COALESCE(r.role,u.role) AS role,a.shift_id,c.name AS clinic_name
+        `SELECT u.id,u.id AS full_name,u.clinic_id,COALESCE(r.role,u.role) AS role,a.shift_id,c.name AS clinic_name,
+        (SELECT ended.shift_day FROM command_attendance ended WHERE ended.org_id=u.org_id AND ended.clinic_id=u.clinic_id
+          AND ended.user_id=u.id AND ended.checked_out_at IS NULL AND ended.ends_at>? ORDER BY ended.checked_in_at DESC LIMIT 1) AS open_shift_day
       FROM users u JOIN clinics c ON c.org_id=u.org_id AND c.id=u.clinic_id
       LEFT JOIN staff_clinic_roles r ON r.org_id=u.org_id AND r.clinic_id=u.clinic_id AND r.user_id=u.id
         AND ((r.role='CLINIC_ADMIN' AND u.role='CASHIER') OR (r.role='STAT_NURSE' AND u.role='NURSE'))
       LEFT JOIN command_shift_assignments a ON a.org_id=u.org_id AND a.clinic_id=u.clinic_id AND a.user_id=u.id
       WHERE u.org_id=:org AND (? IS NULL OR u.clinic_id=?) ORDER BY u.id LIMIT 500`,
+        stamp,
         scope,
         scope,
       )
@@ -206,6 +270,30 @@ commandRouter.get(roster, rosterAccess, async (c) => {
   ]);
   return c.json({ shifts: shifts.results, staff: staff.results });
 });
+commandRouter.post(`${roster}/staff/:id/check-in`, rosterAccess, async (c) => {
+  const p = c.get("principal");
+  const db = tenantDb({ db: c.env.DB, orgId: p.orgId });
+  const clinic = c.req.param("clinic");
+  await clinicScope(p, db, clinic);
+  return c.json(await checkInForShift(db, p, clinic, c.req.param("id")), 201);
+});
+commandRouter.post(`${roster}/staff/:id/check-out`, rosterAccess, async (c) => {
+  const p = c.get("principal");
+  const db = tenantDb({ db: c.env.DB, orgId: p.orgId });
+  const clinic = c.req.param("clinic");
+  await clinicScope(p, db, clinic);
+  const { shiftDay } = await staffBody(c.req.raw, z.strictObject({ shiftDay: z.iso.date() }));
+  const stamp = clock();
+  const checkedOut = await db.statement(
+    `UPDATE command_attendance SET checked_out_at=?,checked_out_by=?
+      WHERE org_id=:org AND clinic_id=? AND user_id=? AND shift_day=? AND checked_out_at IS NULL AND ends_at>?
+      RETURNING checked_out_at AS checkedOutAt`,
+    stamp, p.userId, clinic, c.req.param("id"), shiftDay, stamp,
+  ).first();
+  if (!checkedOut) throw new HTTPException(409, { message: "No active check-in to close" });
+  return c.json(checkedOut);
+});
+
 commandRouter.post(`${roster}/shifts`, rosterAccess, async (c) => {
   const p = c.get("principal");
   const db = tenantDb({ db: c.env.DB, orgId: p.orgId });

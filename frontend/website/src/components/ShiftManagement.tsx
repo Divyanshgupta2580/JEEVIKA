@@ -24,6 +24,7 @@ interface StaffMember {
     full_name: string
     role: string
     shift_id: string | null
+    open_shift_day: string | null
     department?: string
     clinic_id: string
     clinic_name: string
@@ -41,6 +42,7 @@ export function ShiftManagement({ clinicId }: ShiftManagementProps) {
     const [shifts, setShifts] = useState<Shift[]>([])
     const [staffList, setStaffList] = useState<StaffMember[]>([])
     const [loading, setLoading] = useState(true)
+    const [recordingAttendance, setRecordingAttendance] = useState(false)
 
     // Form state
     const [isCreateOpen, setIsCreateOpen] = useState(false)
@@ -83,6 +85,24 @@ export function ShiftManagement({ clinicId }: ShiftManagementProps) {
             toast({ title: 'Error', description: error instanceof Error ? error.message : 'Failed to load shift data.', variant: 'destructive' })
         } finally {
             if (!signal?.aborted) setLoading(false)
+        }
+    }
+
+    const recordAttendance = async (staff: StaffMember) => {
+        if (!canManage || recordingAttendance) return
+        setRecordingAttendance(true)
+        const action = staff.open_shift_day ? 'check-out' : 'check-in'
+        try {
+            await staffApi(`${roster}/staff/${encodeURIComponent(staff.id)}/${action}`, {
+                method: 'POST',
+                body: staff.open_shift_day ? JSON.stringify({ shiftDay: staff.open_shift_day }) : undefined,
+            })
+            toast({ title: staff.open_shift_day ? 'Check-out recorded' : 'Check-in recorded' })
+            await fetchData()
+        } catch (error: unknown) {
+            toast({ title: 'Attendance could not be recorded', description: error instanceof Error ? error.message : undefined, variant: 'destructive' })
+        } finally {
+            setRecordingAttendance(false)
         }
     }
 
@@ -450,7 +470,7 @@ export function ShiftManagement({ clinicId }: ShiftManagementProps) {
             )}
 
             {/* STAFF ASSIGNMENT TABLE */}
-            {shifts.length > 0 && (
+            {(shifts.length > 0 || staffList.some(staff => staff.open_shift_day)) && (
                 <div className="jvk-admin-card overflow-hidden">
                     <div className="p-5 border-b border-[#E5ECE6] bg-[#F6FAF7]">
                         <h3 id="shift-assignments-heading" className="jvk-admin-serif text-lg font-bold text-[#0E2420] flex items-center gap-2">
@@ -468,6 +488,7 @@ export function ShiftManagement({ clinicId }: ShiftManagementProps) {
                                     <th>Department</th>
                                     {clinicId === 'all' && <th>Clinic</th>}
                                     <th>Assigned Shift</th>
+                                    <th>Attendance</th>
                                 </tr>
                             </thead>
                             <tbody>
@@ -491,6 +512,7 @@ export function ShiftManagement({ clinicId }: ShiftManagementProps) {
                                         <td>
                                             <select
                                                 value={staff.shift_id || ''}
+                                                disabled={!canManage}
                                                 onChange={(e) => handleAssignStaff(staff.id, e.target.value || null)}
                                                 className="h-9 px-3 rounded-lg text-sm font-medium min-w-[180px]"
                                             >
@@ -501,6 +523,14 @@ export function ShiftManagement({ clinicId }: ShiftManagementProps) {
                                                     </option>
                                                 ))}
                                             </select>
+                                        </td>
+                                        <td>
+                                            {canManage && (staff.shift_id || staff.open_shift_day) ? (
+                                                <button type="button" disabled={recordingAttendance} className="jvk-admin-secondary-btn whitespace-nowrap"
+                                                    onClick={() => void recordAttendance(staff)}>
+                                                    {staff.open_shift_day ? 'Check out' : 'Check in'}
+                                                </button>
+                                            ) : <span className="text-xs text-[#556C63]">{staff.open_shift_day ? 'Checked in' : '—'}</span>}
                                         </td>
                                     </tr>
                                 ))}

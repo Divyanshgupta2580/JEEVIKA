@@ -1052,6 +1052,7 @@ function CatalogEntry() {
 }
 
 type Ledger = {
+  journalCount: number;
   accounts: Array<{ account: string; debitPaise: number; creditPaise: number }>;
   entries: Array<{
     id: string;
@@ -1099,8 +1100,8 @@ export function PostedFinance({ canManage }: { canManage: boolean }) {
   const debits = (account: string) =>
     (balance(account)?.debitPaise ?? 0) - (balance(account)?.creditPaise ?? 0);
   const profit = -debits("revenue") - debits("cogs");
-  const totalDebitPaise = (data?.entries ?? []).reduce((sum, e) => sum + e.debitPaise, 0);
-  const totalCreditPaise = (data?.entries ?? []).reduce((sum, e) => sum + e.creditPaise, 0);
+  const totalDebitPaise = (data?.accounts ?? []).reduce((sum, e) => sum + e.debitPaise, 0);
+  const totalCreditPaise = (data?.accounts ?? []).reduce((sum, e) => sum + e.creditPaise, 0);
   const balanceGapPaise = totalDebitPaise - totalCreditPaise;
   const referenceTypes = Array.from(new Set((data?.entries ?? []).map((e) => e.referenceType))).sort();
   const visibleEntries = (data?.entries ?? []).filter(
@@ -1153,7 +1154,7 @@ export function PostedFinance({ canManage }: { canManage: boolean }) {
               <div>
                 <p className="text-xs font-medium text-[#556C63]">Journals Posted</p>
                 <p className="mt-1 text-2xl font-bold text-[#0E2420] tabular-nums">
-                  {data.entries.length}
+                  {data.journalCount}
                 </p>
                 <p className="mt-1 text-xs text-[#6A8178]">Total across all periods</p>
               </div>
@@ -1248,7 +1249,9 @@ export function PostedFinance({ canManage }: { canManage: boolean }) {
                     Posted Journals
                   </h2>
                   <p className="text-xs sm:text-sm text-[#556C63]">
-                    Completed transactions appear after their journal entries post.
+                    {data.journalCount > data.entries.length
+                      ? `Showing the latest ${data.entries.length} posted journals.`
+                      : "Completed transactions appear after their journal entries post."}
                   </p>
                 </div>
               </div>

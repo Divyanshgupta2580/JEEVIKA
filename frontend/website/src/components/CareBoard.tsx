@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { distressChanged } from "@/components/ShellEmergency";
 import { CasualtyBoardView } from "@/features/care/CasualtyBoardView";
+import { WardBilling } from "@/features/care/WardBilling";
 import { IpdBoardView } from "@/features/care/IpdBoardView";
 import {
   computeCasualtyMetrics,
@@ -33,7 +34,7 @@ function useCareBoardActions(kind: "ipd" | "casualty", role: string) {
   async function run(
     path: string,
     success: string,
-    body?: Record<string, FormDataEntryValue>,
+    body?: Record<string, string | number | boolean | File>,
   ) {
     if (busy) return;
     setBusy(true);
@@ -107,6 +108,7 @@ function IpdCareBoard({ role, encounterId }: { role: string; encounterId?: strin
       onRefresh={state.refresh}
       onRun={state.run}
       onForm={state.form}
+      billing={["HOSPITAL_ADMIN", "CLINIC_ADMIN"].includes(role) ? <WardBilling /> : null}
     />
   );
 }

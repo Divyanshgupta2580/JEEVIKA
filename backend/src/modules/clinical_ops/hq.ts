@@ -1,3 +1,4 @@
+import { clinicDuty } from "./attendance";
 import { releaseStaleRefills } from "../continuity/refills";
 import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
@@ -90,11 +91,11 @@ hqRouter.get("/branches/:id/duty", branchAccess, async (c) => {
   const p = c.get("principal");
   const clinicId = id.parse(c.req.param("id"));
   if (p.role === "CLINIC_ADMIN" && p.clinicId !== clinicId) throw missingClinic();
-  const clinic = await tenantDb({ db: c.env.DB, orgId: p.orgId }).statement(
-    "SELECT id FROM clinics WHERE org_id=:org AND id=?", clinicId,
-  ).first();
+  const db = tenantDb({ db: c.env.DB, orgId: p.orgId });
+  const clinic = await db.statement("SELECT id FROM clinics WHERE org_id=:org AND id=?", clinicId).first();
   if (!clinic) throw missingClinic();
-  // Shift templates and current assignments do not establish who attended a dated shift.
+  const duty = await clinicDuty(db, clinicId);
+  if (duty?.recorded) return c.json({ status: "verified", onDuty: duty.onDuty } as const);
   return c.json({ status: "unavailable", onDuty: null, reason: "attendance-events-unconfigured" } as const);
 });
 

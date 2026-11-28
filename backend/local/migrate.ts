@@ -81,6 +81,7 @@ export const clinicalMigrationPaths = [
   "backend/migrations/0016_clinical_prescription_review.sql",
   "backend/migrations/0017_hq_command_data.sql",
   "backend/migrations/0018_continuity_of_care.sql",
+  "backend/migrations/0019_clinical_admin_workflows.sql",
 ] as const;
 
 export function migrationScripts() {

@@ -21,6 +21,8 @@ export interface CareEncounterItem {
   name: string;
   status: string;
   tokenNumber: string | null;
+  referredAt?: string | null;
+  acknowledgedAt?: string | null;
 }
 
 export interface CareBoardData {

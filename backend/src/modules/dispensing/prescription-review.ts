@@ -6,6 +6,7 @@ import {
   hasRecordedMedicineAllergy,
 } from "../../../../packages/engine/dispensing";
 import { checkHerbDrugInteractions } from "../../../../packages/engine/herbDrugInteractions";
+import { ayushNoteSchema } from "../../../../packages/shared/ayush";
 import { clinicalReviewDetailsSchema, type Principal } from "../../../../packages/shared/integration";
 import {
   skuSchema,
@@ -26,6 +27,8 @@ type ReviewRow = {
   revision: number;
   detailsJson: string;
   secret: string;
+  ayushVersion: number | null;
+  ayushNote: string | null;
 };
 
 export function recordedAllergies(...lists: readonly string[][]) {
@@ -63,18 +66,20 @@ export async function reviewPrescription(
 ) {
   const row = await db.statement(
     `SELECT p.id AS patientId,p.name AS patientName,p.allergies_json AS profileAllergiesJson,
-       r.revision,r.details_json AS detailsJson,k.secret
+       r.revision,r.details_json AS detailsJson,k.secret,n.version AS ayushVersion,n.details_json AS ayushNote
      FROM encounters e
      JOIN consents c ON c.org_id=e.org_id AND c.encounter_id=e.id AND c.purpose='care' AND c.revoked_at IS NULL
      JOIN patients p ON p.org_id=e.org_id AND p.id=e.patient_id
      JOIN clinical_reviews r ON r.org_id=e.org_id AND r.encounter_id=e.id
        AND r.revision=(SELECT MAX(rr.revision) FROM clinical_reviews rr WHERE rr.org_id=e.org_id AND rr.encounter_id=e.id)
      JOIN clinical_quote_keys k ON k.org_id=e.org_id AND k.clinic_id=e.clinic_id
+     LEFT JOIN ayush_case_notes n ON n.org_id=e.org_id AND n.clinic_id=e.clinic_id
+       AND n.encounter_id=e.id AND n.practitioner_id=?
      WHERE e.org_id=:org AND e.clinic_id=? AND e.id=? AND e.status='reviewed'
        AND NOT ${kioskPurposeDenied("e", "pharmacy")}
        AND NOT EXISTS (SELECT 1 FROM encounter_permissions ep
          WHERE ep.org_id=e.org_id AND ep.encounter_id=e.id AND ep.purpose='pharmacy' AND ep.revoked_at IS NOT NULL)`,
-    doctor.clinicId, draft.encounterId,
+    doctor.userId, doctor.clinicId, draft.encounterId,
   ).first<ReviewRow>();
   if (!row) throw new HTTPException(404, { message: "Reviewed encounter or pharmacy consent unavailable" });
   const context = row;
@@ -100,6 +105,10 @@ export async function reviewPrescription(
   const allergies = recordedAllergies(
     profileAllergies(context.profileAllergiesJson), details.allergies ?? [], draft.allergies,
   );
+  const formulations = context.ayushNote
+    ? ayushNoteSchema.parse(JSON.parse(context.ayushNote)).formulations.map(({ name }) => name)
+    : [];
+  const complementaryMedicines = recordedAllergies(details.complementaryMedicines ?? [], formulations);
   const warnings: string[] = [];
   const lines = draft.lines.map((line): PrescriptionQuote["lines"][number] => {
     const prescribedSku = catalog.get(line.skuId);
@@ -115,7 +124,7 @@ export async function reviewPrescription(
     )) throw new HTTPException(400, { message: "The selected substitution is not equivalent" });
 
     const interactions = checkHerbDrugInteractions(
-      [finalSku.salt, finalSku.brand], details.complementaryMedicines ?? [],
+      [finalSku.salt, finalSku.brand], complementaryMedicines,
     );
     warnings.push(...interactions.map((interaction) =>
       `${interaction.severity}: ${interaction.allopathicDrug} / ${interaction.ayurvedicHerb}. ${interaction.clinicalRisk}`,
@@ -165,7 +174,7 @@ export async function reviewPrescription(
   });
   const snapshot = {
     checkedAt, revision: context.revision, profileAllergiesJson: context.profileAllergiesJson,
-    draft, allergies, warnings: [...new Set(warnings)], lines,
+    ayushVersion: context.ayushVersion ?? 0, draft, allergies, warnings: [...new Set(warnings)], lines,
   };
   const ready = lines.every((line) => !line.blocked && (line.reason === null || draft.unavailableReason));
   const approval = ready ? await approvalCode(context.secret, {

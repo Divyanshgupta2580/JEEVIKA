@@ -7,6 +7,8 @@ import { tenantDb } from "../../database";
 import { staffAccess, staffBody } from "../../staff-access";
 import { acknowledgeRecoveryCall, closeRecoveryCall, openRecoveryCalls } from "../continuity/recovery";
 
+import { wardTransfers } from "./ward-transfers";
+
 export const wardRouter = new Hono<IntegrationContext>();
 export const bedsRouter = new Hono<IntegrationContext>();
 const careReaders = staffAccess(
@@ -84,14 +86,20 @@ function makeCareRouter(kind: CareKind) {
         ? Promise.resolve({ results: [] })
         : db
             .statement(
-              `SELECT e.id,p.name,e.status,${tokenNumber} AS tokenNumber FROM encounters e
+              `SELECT e.id,p.name,e.status,${tokenNumber} AS tokenNumber,
+          r.referred_at AS referredAt, ack.acknowledged_at AS acknowledgedAt
+        FROM encounters e
         JOIN patients p ON p.org_id=e.org_id AND p.id=e.patient_id
         JOIN consents c ON c.org_id=e.org_id AND c.encounter_id=e.id AND c.purpose='care'
+        LEFT JOIN casualty_referrals r ON r.org_id=e.org_id AND r.clinic_id=e.clinic_id AND r.encounter_id=e.id AND ?='bay'
+        LEFT JOIN casualty_referral_acknowledgements ack ON ack.org_id=r.org_id AND ack.clinic_id=r.clinic_id
+          AND ack.encounter_id=r.encounter_id AND ack.referred_at=r.referred_at AND ack.acknowledged_by=r.doctor_id
         WHERE e.org_id=:org AND e.clinic_id=? AND
           ((?='bed' AND c.revoked_at IS NULL) OR (?='bay' AND e.status='emergency' AND (c.revoked_at IS NULL OR ${anonymousEmergency})))
           AND NOT EXISTS(SELECT 1 FROM care_admissions a WHERE a.org_id=e.org_id AND a.clinic_id=e.clinic_id AND a.encounter_id=e.id AND a.discharged_at IS NULL)
-          AND (? IS NULL OR EXISTS (SELECT 1 FROM casualty_referrals r WHERE r.org_id=e.org_id AND r.clinic_id=e.clinic_id AND r.encounter_id=e.id AND r.doctor_id=?))
+          AND (? IS NULL OR r.doctor_id=?)
         ORDER BY e.created_at DESC LIMIT 50`,
+              kind,
               p.clinicId,
               kind,
               kind,
@@ -244,6 +252,7 @@ function makeCareRouter(kind: CareKind) {
 }
 
 wardRouter.route("/", makeCareRouter("bed"));
+wardRouter.route("/", wardTransfers);
 bedsRouter.route("/", makeCareRouter("bay"));
 
 bedsRouter.post("/referrals", bayWriters, async (c) => {
@@ -276,6 +285,26 @@ bedsRouter.post("/referrals", bayWriters, async (c) => {
       message: "Emergency encounter or clinician unavailable",
     });
   return c.json(referral, 201);
+});
+
+bedsRouter.post("/referrals/:id/acknowledge", staffAccess("DOCTOR"), async (c) => {
+  const p = c.get("principal");
+  const encounterId = z.uuid().parse(c.req.param("id"));
+  const { referredAt } = await staffBody(c.req.raw, z.strictObject({ referredAt: z.iso.datetime() }));
+  const acknowledged = await tenantDb({ db: c.env.DB, orgId: p.orgId }).statement(
+    `INSERT INTO casualty_referral_acknowledgements(org_id,clinic_id,encounter_id,referred_at,acknowledged_by,acknowledged_at)
+     SELECT r.org_id,r.clinic_id,r.encounter_id,r.referred_at,r.doctor_id,?
+     FROM casualty_referrals r JOIN encounters e ON e.org_id=r.org_id AND e.clinic_id=r.clinic_id AND e.id=r.encounter_id
+     JOIN consents c ON c.org_id=e.org_id AND c.encounter_id=e.id AND c.purpose='care'
+     WHERE r.org_id=:org AND r.clinic_id=? AND r.encounter_id=? AND r.referred_at=? AND r.doctor_id=?
+       AND e.status='emergency' AND (c.revoked_at IS NULL OR ${anonymousEmergency})
+     ON CONFLICT(org_id,clinic_id,encounter_id,referred_at,acknowledged_by) DO UPDATE
+       SET acknowledged_at=casualty_referral_acknowledgements.acknowledged_at
+     RETURNING acknowledged_at AS acknowledgedAt`,
+    now(), p.clinicId, encounterId, referredAt, p.userId,
+  ).first();
+  if (!acknowledged) throw new HTTPException(404, { message: "Current emergency referral unavailable" });
+  return c.json(acknowledged);
 });
 
 wardRouter.post("/beds/:bedId/distress", staffAccess("NURSE"), async (c) => {
@@ -330,7 +359,7 @@ wardRouter.get("/distress/active", alertReaders, async (c) => {
     JOIN patients pt ON pt.org_id=e.org_id AND pt.id=e.patient_id
     JOIN consents consent ON consent.org_id=e.org_id AND consent.encounter_id=e.id AND consent.purpose='care'
     WHERE s.org_id=:org AND s.clinic_id=? AND s.resolved_at IS NULL
-    ORDER BY attending DESC,s.triggered_at DESC LIMIT 50`,
+    ORDER BY attending DESC,s.triggered_at DESC,s.id`,
       Number(admin),
       Number(admin),
       Number(admin),

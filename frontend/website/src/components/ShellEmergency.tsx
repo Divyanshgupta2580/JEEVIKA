@@ -42,6 +42,7 @@ export function ShellEmergency({
 }) {
   const [events, setEvents] = useState<ShellEmergencyEvent[]>([]);
   const [openId, setOpenId] = useState<string | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
   const [elapsed, setElapsed] = useState<number | null>(null);
@@ -53,7 +54,6 @@ export function ShellEmergency({
     "HOSPITAL_ADMIN",
     "CLINIC_ADMIN",
   ].includes(role ?? "");
-  const compactAdmin = role === "HOSPITAL_ADMIN" || role === "CLINIC_ADMIN";
   const attending =
     role === "DOCTOR"
       ? events.find((event) => event.attending && !event.acknowledgedAt)
@@ -62,12 +62,14 @@ export function ShellEmergency({
     role === "DOCTOR"
       ? events.find((event) => event.id === openId && event.attending)
       : undefined;
-  const displayed = opened ?? attending ?? events[0];
+  const selected = events.find((event) => event.id === selectedId);
+  const displayed = opened ?? selected ?? attending ?? events[0];
   const modalSeenKey = `jeevika-attending-${userId ?? ""}`;
 
   useEffect(() => {
     setEvents([]);
     setOpenId(null);
+    setSelectedId(null);
     if (!supported) return;
     const lifetime = new AbortController();
     let inFlight = false;
@@ -193,7 +195,19 @@ export function ShellEmergency({
   if (!supported) return null;
 
   const full = displayed && !opened && fullBanner(role, view);
-  const compact = displayed && !full && (compactAdmin || opened || attending);
+  const compact = displayed && !full;
+  const eventPicker = displayed && !opened && events.length > 1 && (
+    <select
+      aria-label="Active Code Blue alerts"
+      value={displayed.id}
+      onChange={(event) => setSelectedId(event.target.value)}
+      className="max-w-full rounded-lg border border-[#CEDAD3] bg-white px-2 py-1.5 text-sm font-medium text-[#0E2420]"
+    >
+      {events.map((event) => (
+        <option key={event.id} value={event.id}>{event.room} · {event.bed}</option>
+      ))}
+    </select>
+  );
 
   return (
     <>
@@ -213,7 +227,8 @@ export function ShellEmergency({
               </p>
             </div>
           </div>
-          <div className="flex flex-wrap gap-2">
+          <div className="flex min-w-0 flex-wrap gap-2">
+            {eventPicker}
             {!!displayed.attending && (
               <Button
                 variant="outline"
@@ -244,18 +259,19 @@ export function ShellEmergency({
           <StatusChip tone="emergency">
             Code Blue · {displayed.room} · {displayed.bed}
           </StatusChip>
-          {!opened && attending && (
+          {eventPicker}
+          {!opened && Boolean(displayed.attending) && (
             <Button
               variant="outline"
               size="sm"
-              onClick={() => setOpenId(attending.id)}
+              onClick={() => setOpenId(displayed.id)}
             >
               Open En Route
             </Button>
           )}
         </div>
       )}
-      {error && !opened && (compactAdmin || fullBanner(role, view)) && (
+      {error && !opened && (
         <p className="mx-4 mt-2 text-sm" role="status">
           {error}
         </p>

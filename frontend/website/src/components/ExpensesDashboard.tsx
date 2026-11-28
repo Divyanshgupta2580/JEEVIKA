@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import { staffApi, useStaffData } from '@/lib/staffApi';
 import { paiseToRupeesString, rupeesToPaise } from '@/lib/utils';
 import { 
@@ -21,6 +21,7 @@ type ExpenseType = 'ONE_TIME' | 'RECURRING';
 
 interface Expense {
     id: string;
+    journalId: string | null;
     clinic_id: string | null;
     category: string;
     amount_paise: number;
@@ -43,6 +44,9 @@ export function ExpensesDashboard() {
     const [selectedCategory, setSelectedCategory] = useState<string>('ALL');
     const [isAddModalOpen, setIsAddModalOpen] = useState(false);
     const [isSubmitting, setIsSubmitting] = useState(false);
+
+    const expenseRequest = useRef<{ body: string; key: string }>();
+    const [repeatExpense, setRepeatExpense] = useState<Expense | null>(null);
 
     useEffect(() => {
         fetchExpenses();
@@ -78,8 +82,13 @@ export function ExpensesDashboard() {
         };
 
         try {
-            await staffApi('/clinical/command/expenses', { method: 'POST', body: JSON.stringify(payload) });
-            
+            const body = JSON.stringify(payload);
+            if (expenseRequest.current?.body !== body) expenseRequest.current = { body, key: crypto.randomUUID() };
+            await staffApi('/clinical/command/expenses', {
+                method: 'POST', body, headers: { 'Idempotency-Key': expenseRequest.current.key },
+            });
+            expenseRequest.current = undefined;
+
             toast({ title: 'Success', description: 'Expense recorded successfully' });
             setIsAddModalOpen(false);
             fetchExpenses();
@@ -90,12 +99,31 @@ export function ExpensesDashboard() {
         }
     };
 
+    const recordOccurrence = async (event: React.FormEvent<HTMLFormElement>) => {
+        event.preventDefault();
+        if (!repeatExpense || isSubmitting) return;
+        const date = new FormData(event.currentTarget).get('date');
+        setIsSubmitting(true);
+        try {
+            await staffApi(`/clinical/command/expenses/${repeatExpense.id}/occurrences`, {
+                method: 'POST', body: JSON.stringify({ date }),
+            });
+            setRepeatExpense(null);
+            toast({ title: 'Expense occurrence posted' });
+            await fetchExpenses();
+        } catch (error: unknown) {
+            toast({ title: 'Occurrence could not be posted', description: error instanceof Error ? error.message : undefined, variant: 'destructive' });
+        } finally {
+            setIsSubmitting(false);
+        }
+    };
+
     const handleDeleteExpense = async (id: string) => {
-        if (!confirm('Are you sure you want to delete this expense record?')) return;
+        if (!confirm('Void this expense and reverse its journal if posted?')) return;
 
         try {
             await staffApi(`/clinical/command/expenses/${id}`, { method: 'DELETE' });
-            toast({ title: 'Success', description: 'Expense record deleted' });
+            toast({ title: 'Success', description: 'Expense record voided' });
             setExpenses(expenses.filter(e => e.id !== id));
         } catch (error: any) {
             toast({ title: 'Error', description: 'Failed to delete record', variant: 'destructive' });
@@ -412,6 +440,7 @@ export function ExpensesDashboard() {
                                         <td>
                                             <div className="font-bold text-[#0E2420]">{expense.category}</div>
                                             <div className="text-xs text-[#556C63] truncate max-w-[220px]">{expense.description}</div>
+                                            <div className="text-xs text-[#556C63]">{expense.journalId ? `Journal ${expense.journalId.slice(0, 8)}` : 'Historical expense · no journal'}</div>
                                         </td>
                                         <td className="text-[#3C544C]">
                                             {clinics.find(c => c.id === expense.clinic_id)?.name || 'Global'}
@@ -434,6 +463,11 @@ export function ExpensesDashboard() {
                                             )}
                                         </td>
                                         <td className="text-right">
+                                            {expense.expense_type === 'RECURRING' && (
+                                                <button type="button" onClick={() => setRepeatExpense(expense)} className="jvk-admin-secondary-btn">
+                                                    Record occurrence
+                                                </button>
+                                            )}
                                             <button 
                                                 type="button"
                                                 aria-label={`Delete ${expense.category} expense`}
@@ -450,6 +484,19 @@ export function ExpensesDashboard() {
                     </table>
                 </div>
             </div>
+            <Dialog open={Boolean(repeatExpense)} onOpenChange={(open) => { if (!open) setRepeatExpense(null); }}>
+                <DialogContent className="sm:max-w-[450px] bg-[#FFFDF8]">
+                    <DialogHeader><DialogTitle className="jvk-admin-serif">Record expense occurrence</DialogTitle></DialogHeader>
+                    <form onSubmit={recordOccurrence} className="space-y-4">
+                        <p className="text-sm text-[#556C63]">{repeatExpense?.category} · ₹{paiseToRupeesString(repeatExpense?.amount_paise ?? 0)}</p>
+                        <label className="block text-sm font-medium text-[#2A423A]">
+                            Occurrence date
+                            <input type="date" name="date" required className="mt-1 w-full px-3 py-2 bg-white border border-[#CEDAD3] rounded-lg" />
+                        </label>
+                        <button type="submit" disabled={isSubmitting} className="jvk-admin-primary-btn">Post occurrence</button>
+                    </form>
+                </DialogContent>
+            </Dialog>
         </div>
     );
 }

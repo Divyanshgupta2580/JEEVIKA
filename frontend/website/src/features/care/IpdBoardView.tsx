@@ -1,4 +1,4 @@
-import { useRef, type FormEvent } from "react";
+import { useRef, type FormEvent, type ReactNode } from "react";
 import {
   BedDouble,
   Building2,
@@ -31,10 +31,11 @@ interface IpdBoardViewProps {
   distressLocation: string;
   setDistressLocation: (locationId: string) => void;
   onRefresh: () => void;
+  billing?: ReactNode;
   onRun: (
     path: string,
     success: string,
-    body?: Record<string, FormDataEntryValue>,
+    body?: Record<string, string | number | boolean | File>,
   ) => Promise<void>;
   onForm: (
     event: FormEvent<HTMLFormElement>,
@@ -58,6 +59,7 @@ export function IpdBoardView({
   onRefresh,
   onRun,
   onForm,
+  billing,
 }: IpdBoardViewProps) {
   const admitSectionRef = useRef<HTMLDivElement>(null);
 
@@ -255,6 +257,11 @@ export function IpdBoardView({
                 const admission = data.admissions.find(
                   (item) => item.location_id === location.id,
                 );
+                const destinations = data.locations.filter((bed) =>
+                  bed.id !== location.id && !bed.occupied && bed.state === "available",
+                );
+                const canChangeMaintenance = !location.occupied &&
+                  (location.state === "available" || location.state === "maintenance");
                 const state = location.occupied
                   ? "Occupied"
                   : location.state === "cleaning"
@@ -265,12 +272,14 @@ export function IpdBoardView({
                 return (
                   <div
                     key={location.id}
+                    role="group"
+                    aria-labelledby={`bed-heading-${location.id}`}
                     className={`p-4 space-y-3 ${
                       location.occupied ? "jvk-ca-card-rose" : "jvk-ca-card-white"
                     }`}
                   >
                     <div className="flex items-start justify-between gap-2">
-                      <h3 className="font-bold text-[#0E2420] text-base leading-snug">
+                      <h3 id={`bed-heading-${location.id}`} className="font-bold text-[#0E2420] text-base leading-snug">
                         {location.room} · {location.label}
                       </h3>
                       <StatusChip
@@ -308,7 +317,7 @@ export function IpdBoardView({
                             onClick={() =>
                               void onRun(
                                 `/admissions/${admission.id}/discharge`,
-                                "Location marked for cleaning.",
+                                "Bed marked for cleaning. Room charges are ready for billing review.",
                               )
                             }
                             className="rounded-xl border-[#CFDAD2] bg-white text-xs font-semibold text-[#0E2420] hover:bg-[#EEF6F0] cursor-pointer"
@@ -328,6 +337,18 @@ export function IpdBoardView({
                             <span>Report Code Blue</span>
                           </Button>
                         )}
+                        {canChangeMaintenance && (
+                          <Button type="button" variant="outline" disabled={busy}
+                            onClick={() => void onRun(
+                              `/locations/${location.id}/maintenance`,
+                              location.state === "maintenance" ? "Bed available." : "Bed marked for maintenance.",
+                              { enabled: location.state !== "maintenance" },
+                            )}
+                            className="rounded-xl border-[#CFDAD2] bg-white text-xs font-semibold text-[#0E2420] hover:bg-[#EEF6F0]"
+                          >
+                            {location.state === "maintenance" ? "End maintenance" : "Mark for maintenance"}
+                          </Button>
+                        )}
                         {location.state === "cleaning" && (
                           <Button
                             type="button"
@@ -345,6 +366,23 @@ export function IpdBoardView({
                           </Button>
                         )}
                       </div>
+                    )}
+                    {canWrite && admission && destinations.length > 0 && (
+                      <form className="flex flex-wrap items-end gap-2"
+                        onSubmit={(event) => onForm(event, `/admissions/${admission.id}/transfer`, "Transfer recorded. Previous bed requires cleaning.")}
+                      >
+                        <input type="hidden" name="fromLocationId" value={location.id} />
+                        <label className="min-w-0 flex-1 text-xs font-semibold text-[#2C4039]">
+                          Destination bed
+                          <select name="toLocationId" className={selectStyle} required defaultValue="">
+                            <option value="" disabled>Select available bed</option>
+                            {destinations.map((bed) => <option key={bed.id} value={bed.id}>{bed.room} · {bed.label}</option>)}
+                          </select>
+                        </label>
+                        <Button type="submit" variant="outline" disabled={busy} className="rounded-xl border-[#CFDAD2] bg-white text-xs font-semibold text-[#0E2420]">
+                          Transfer
+                        </Button>
+                      </form>
                     )}
                   </div>
                 );
@@ -566,6 +604,7 @@ export function IpdBoardView({
             )}
           </section>
         )}
+        {billing}
       </div>
 
       <CarePageWaveFooter />

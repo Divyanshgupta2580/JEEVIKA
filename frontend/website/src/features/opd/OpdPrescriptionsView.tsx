@@ -21,6 +21,7 @@ import {
   type PrescriptionQuote,
   type SavedPrescriptionDraft,
 } from "../../../../../packages/shared/operations";
+import type { AyushNote } from "../../../../../packages/shared/ayush";
 import { staffApi } from "@/lib/staffApi";
 import { paiseToRupeesString } from "@/lib/utils";
 import { SignPrescription } from "@/components/ClinicalPharmacy";
@@ -123,13 +124,30 @@ export function OpdPrescriptionsView() {
     setNewMed(INITIAL_NEW_MED);
   }, [activePatientKey]);
 
-  const activeInteractions = useMemo(() => checkHerbDrugInteractions(
-    activePatient?.soap.plan.filter((line) => line.drug.trim()) ?? [],
-    activePatient?.clinicalReview?.complementaryMedicines ?? [],
-  ), [activePatient?.soap.plan, activePatient?.clinicalReview]);
-
   const record = signedOrder?.encounterId === clinicalEncounterId ? signedOrder : undefined;
   const finalLines = record?.order?.lines;
+  const [ayushCase, setAyushCase] = useState<{ encounterId: string; formulations?: string[]; error?: true }>();
+  const reviewed = Boolean(activePatient?.savedSoapNote && activePatient.consentActive);
+  useEffect(() => {
+    if (!reviewed || !clinicalEncounterId) return;
+    const controller = new AbortController();
+    staffApi<{ note: AyushNote | null }>(`/ayush/cases/${clinicalEncounterId}`, { signal: controller.signal })
+      .then(({ note }) => {
+        if (!controller.signal.aborted) setAyushCase({
+          encounterId: clinicalEncounterId, formulations: note?.formulations.map(({ name }) => name) ?? [],
+        });
+      }, () => {
+        if (!controller.signal.aborted) setAyushCase({ encounterId: clinicalEncounterId, error: true });
+      });
+    return () => controller.abort();
+  }, [clinicalEncounterId, reviewed]);
+  const authorizedAyush = reviewed && ayushCase?.encounterId === clinicalEncounterId ? ayushCase : undefined;
+  const activeInteractions = useMemo(() => checkHerbDrugInteractions(
+    finalLines?.flatMap(({ brand, salt }) => [brand, salt]) ??
+      activePatient?.soap.plan.filter((line) => line.drug.trim()) ?? [],
+    [...(activePatient?.clinicalReview?.complementaryMedicines ?? []), ...(authorizedAyush?.formulations ?? [])],
+  ), [finalLines, activePatient?.soap.plan, activePatient?.clinicalReview, authorizedAyush?.formulations]);
+
   const signedQuote = record?.order?.quote;
   const priceLines = signedQuote?.lines ?? [];
   const hasComparablePrices = priceLines.some((line) => line.finalSku.id !== line.prescribedSku.id) &&
@@ -405,6 +423,9 @@ export function OpdPrescriptionsView() {
 
         <div className="jvk-opd-rx-side">
           {/* Section B — Clinical Safety & Prerequisite Verification */}
+          {authorizedAyush?.error && (
+            <p role="status" className="text-sm text-[#785515]">AYUSH case review unavailable. Verify recorded products in the pharmacy safety check.</p>
+          )}
           {(activeInteractions.length > 0 || isCardiacAcuity) && (
             <section aria-label="Clinical safety verification" className="jvk-opd-card space-y-3 p-4">
               <h4 className="jvk-opd-panel-title flex items-start gap-2">

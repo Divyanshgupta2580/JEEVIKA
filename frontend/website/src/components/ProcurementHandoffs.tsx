@@ -49,6 +49,7 @@ function useProcurementAction() {
     payload: unknown,
     success: string,
     form?: HTMLFormElement,
+    method = "POST",
   ) {
     if (running.current) return;
     running.current = true;
@@ -59,7 +60,7 @@ function useProcurementAction() {
     setResult({ pending: true, error: "", success: "" });
     try {
       await staffApi(`${procurement}${path}`, {
-        method: "POST",
+        method,
         body,
         headers: { "Idempotency-Key": request.current.key },
       });
@@ -86,14 +87,17 @@ function useProcurementAction() {
 export function PurchaseOrders({
   canWrite,
   goToReceipts,
+  goToSuppliers,
 }: {
   canWrite: boolean;
   goToReceipts: () => void;
+  goToSuppliers?: () => void;
 }) {
   const { revision, result, post } = useProcurementAction();
   const { data, error } = useStaffData<{
     orders: Order[];
     catalog: Array<{ id: string; brand: string }>;
+    suppliers: Array<{ id: string; name: string }>;
   }>(`${procurement}/orders`, revision);
   const [rows, setRows] = useState([0]);
   function create(event: FormEvent<HTMLFormElement>) {
@@ -102,7 +106,7 @@ export function PurchaseOrders({
     void post(
       "/orders",
       {
-        supplierReference: fields.get("supplier"),
+        supplierId: fields.get("supplier"),
         lines: rows.map((line) => ({
           skuId: fields.get(`sku-${line}`),
           units: Number(fields.get(`units-${line}`)),
@@ -158,16 +162,17 @@ export function PurchaseOrders({
             Purchase orders
           </h1>
         </div>
-        {canWrite && (
-          <button
+        <div className="flex flex-wrap gap-2">
+          {goToSuppliers && <button type="button" onClick={goToSuppliers} className="jvk-admin-secondary-btn">Suppliers</button>}
+          {canWrite && <button
             type="button"
             onClick={goToReceipts}
             className="jvk-admin-secondary-btn shrink-0"
           >
             <PackageCheck className="h-4 w-4 text-[#087466]" aria-hidden="true" />
             <span>Goods receipt</span>
-          </button>
-        )}
+          </button>}
+        </div>
       </header>
 
       {(error || result.error) && (
@@ -374,17 +379,17 @@ export function PurchaseOrders({
             </div>
           </div>
 
-          {data.catalog.length > 0 && (
+          {data.catalog.length > 0 && data.suppliers.length === 0 && (
+            <p className="text-sm text-[#52685F]">Approve a supplier at this clinic before creating an order.</p>
+          )}
+          {data.catalog.length > 0 && data.suppliers.length > 0 && (
             <form className="space-y-4" onSubmit={create}>
               <label className="block text-sm font-medium text-[#2A423A]" htmlFor="purchase-supplier">
-                Supplier reference
-                <Input
-                  id="purchase-supplier"
-                  name="supplier"
-                  required
-                  maxLength={150}
-                  className="mt-1 bg-white border-[#CEDAD3]"
-                />
+                Approved supplier
+                <select id="purchase-supplier" name="supplier" required defaultValue="" className={`${selectStyle} mt-1`}>
+                  <option value="" disabled>Select supplier</option>
+                  {data.suppliers.map((supplier) => <option key={supplier.id} value={supplier.id}>{supplier.name}</option>)}
+                </select>
               </label>
               {rows.map((line) => (
                 <fieldset
@@ -474,6 +479,52 @@ export function PurchaseOrders({
           )}
         </div>
       )}
+    </section>
+  );
+}
+
+export function Suppliers({ canWrite, goToOrders }: { canWrite: boolean; goToOrders: () => void }) {
+  const { result, revision, post } = useProcurementAction();
+  const { data, error } = useStaffData<{
+    suppliers: Array<{ id: string; name: string; archivedAt: string | null }>;
+  }>(`${procurement}/suppliers`, revision);
+  return (
+    <section className="jvk-admin-page jvk-clinic-ops-page mx-auto max-w-5xl space-y-5">
+      <header className="flex flex-wrap items-center justify-between gap-4">
+        <h1 className="jvk-clinic-ops-serif text-[26px] sm:text-[30px] font-bold text-[#103B32]">Suppliers</h1>
+        <button type="button" onClick={goToOrders} className="jvk-admin-secondary-btn">Purchase orders</button>
+      </header>
+      {(error || result.error) && <InlineBanner tone="warning" title={result.error || error || ""} />}
+      {result.success && <InlineBanner tone="success" title={result.success} />}
+      {!data && !error && <p role="status">Loading suppliers…</p>}
+      {canWrite && (
+        <form className="jvk-clinic-ops-card flex flex-wrap items-end gap-3 p-5" onSubmit={(event) => {
+          event.preventDefault();
+          const form = event.currentTarget;
+          void post("/suppliers", { name: new FormData(form).get("name") }, "Supplier approved.", form);
+        }}>
+          <label className="min-w-0 flex-1 text-sm font-medium text-[#2A423A]">
+            Supplier name
+            <Input name="name" required maxLength={150} className="mt-1 bg-white border-[#CEDAD3]" />
+          </label>
+          <button type="submit" disabled={result.pending} className="jvk-admin-primary-btn">Approve supplier</button>
+        </form>
+      )}
+      {data?.suppliers.length === 0 && (
+        <EmptyState title="No approved suppliers" description="Approved suppliers for this clinic appear here." />
+      )}
+      {data?.suppliers.map((supplier) => (
+        <div key={supplier.id} className="jvk-clinic-ops-card flex flex-wrap items-center gap-3 p-4">
+          <span className="flex-1 min-w-0 break-words font-semibold text-[#103B32]">{supplier.name}</span>
+          <StatusChip tone={supplier.archivedAt ? "warning" : "success"}>{supplier.archivedAt ? "Archived" : "Approved"}</StatusChip>
+          {canWrite && (
+            <button type="button" disabled={result.pending} className="jvk-admin-secondary-btn" onClick={() =>
+              void post(`/suppliers/${supplier.id}/status`, { active: Boolean(supplier.archivedAt) },
+                supplier.archivedAt ? "Supplier reactivated." : "Supplier archived.", undefined, "PUT")
+            }>{supplier.archivedAt ? "Reactivate" : "Archive"}</button>
+          )}
+        </div>
+      ))}
     </section>
   );
 }

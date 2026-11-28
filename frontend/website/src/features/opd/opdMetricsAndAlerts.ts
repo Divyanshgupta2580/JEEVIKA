@@ -246,12 +246,6 @@ const SEVERITY_RANK: Record<AlertSeverity, number> = {
   INFO: 3,
 };
 
-const COMPLEMENTARY_AYUSH_CHECK = [
-  { drug: "Triphala Guggulu" },
-  { drug: "Ashwagandha Churna" },
-  { drug: "Lasuna (Garlic Extract)" },
-];
-
 export function mapRawSeverityToBucket(raw: string): AlertSeverity {
   const normalized = raw.trim().toUpperCase();
   if (
@@ -432,7 +426,7 @@ export function buildClinicianAlerts(input: BuildAlertsInput): ClinicianAlert[] 
     if (patient.soap.plan.length > 0 && isActiveCare) {
       const interactions: HerbDrugInteraction[] = checkHerbDrugInteractions(
         patient.soap.plan,
-        patient.kioskIntake ? patient.clinicalReview?.complementaryMedicines ?? [] : COMPLEMENTARY_AYUSH_CHECK,
+        patient.clinicalReview?.complementaryMedicines ?? [],
       );
       for (const hdi of interactions) {
         const overridden = Boolean(input.hdiOverrides?.[pKey]);

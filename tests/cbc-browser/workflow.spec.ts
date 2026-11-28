@@ -134,6 +134,8 @@ async function openDashboard(page: Page) {
   await expect(
     page.getByRole("heading", { name: "Doctor Consultation (OPD)" }),
   ).toBeVisible();
+  await page.getByRole("button", { name: /CBC Reports/ }).click();
+  await expect(page).toHaveURL(/#\/app\/doctor\/cbc$/);
   const access = page.getByRole("region", { name: "CBC clinical access" });
   await access.getByLabel("Organization", { exact: true }).fill("demo");
   await access
@@ -211,9 +213,11 @@ test("real consultation: text PDF review, frozen model, reload and patient isola
   await page.getByText("Synthetic CBC Beta", { exact: true }).first().click();
   await expect(panel.getByLabel("WBC value")).toHaveValue("");
   await expect(panel.getByTestId("cbc-result")).toHaveCount(0);
+  await page.getByRole("button", { name: "Consultation", exact: true }).click();
   await expect(
     page.getByText("Intelligent AI SOAP Notes & Clinical Intake"),
   ).toBeVisible();
+  await page.getByRole("button", { name: "CBC Reports", exact: true }).click();
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(panel).toBeVisible();
   expect(
@@ -229,10 +233,11 @@ test("real local OCR processes a PNG and a raster-only PDF without third-party r
 }) => {
   const panel = await openDashboard(page);
   const foreign: string[] = [];
+  const origin = new URL(page.url()).origin;
   page.on("request", (request) => {
     if (
       /tesseract|traineddata|\.wasm/.test(request.url()) &&
-      !request.url().startsWith("http://127.0.0.1:8791/")
+      new URL(request.url()).origin !== origin
     )
       foreign.push(request.url());
   });

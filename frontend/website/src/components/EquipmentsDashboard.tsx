@@ -135,8 +135,8 @@ export function EquipmentsDashboard() {
     }, [sortedAndFiltered]);
 
     const handleGenerateAssetReport = () => {
-        if (equipments.length === 0) {
-            toast({ title: 'No Data', description: 'No equipment records found to generate report', variant: 'destructive' });
+        if (sortedAndFiltered.length === 0) {
+            toast({ title: 'No Data', description: 'No equipment matches the current filters', variant: 'destructive' });
             return;
         }
 
@@ -180,7 +180,7 @@ export function EquipmentsDashboard() {
         y += 8;
 
         doc.setFont('helvetica', 'normal');
-        equipments.forEach((item) => {
+        sortedAndFiltered.forEach((item) => {
             if (y > 270) {
                 doc.addPage();
                 y = 20;
@@ -557,7 +557,7 @@ export function EquipmentsDashboard() {
                     <div className="relative z-10 space-y-2">
                         <h4 className="jvk-admin-serif text-xl font-bold text-white">Inventory Insight</h4>
                         <p className="text-sm text-white/90 leading-relaxed">
-                            You have {stats.totalItems} distinct hardware assets registered in the hospital registry.
+                            {stats.totalItems} equipment units match the current filters.
                         </p>
                     </div>
                     <div className="relative z-10 pt-5">
