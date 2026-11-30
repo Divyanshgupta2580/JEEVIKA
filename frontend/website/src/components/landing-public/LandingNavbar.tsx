@@ -237,13 +237,13 @@ export function LandingNavbar() {
       </a>
 
       <header className="sticky top-0 z-40 border-b border-[#EAE6DC] bg-[#FEFBF6]/95 backdrop-blur-md">
-        <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-3 px-4 sm:px-6 lg:px-8">
+        <div className="flex h-16 w-full items-center px-4 max-[420px]:px-3 sm:px-6 lg:px-4 xl:px-8">
           <nav
             aria-label="Public navigation"
-            className="flex w-full items-center justify-between gap-2 lg:gap-4"
+            className="flex w-full items-center justify-between gap-2 max-[420px]:gap-1 lg:gap-1 xl:gap-4"
           >
             {/* Left Group: JEEVIKA Logo + Menu */}
-            <div className="flex shrink-0 items-center gap-2.5 sm:gap-3.5">
+            <div className="flex shrink-0 items-center gap-2.5 max-[420px]:gap-1.5 sm:gap-3.5">
               <Link
                 to="/"
                 aria-label="JEEVIKA home"
@@ -261,7 +261,7 @@ export function LandingNavbar() {
                   alt="JEEVIKA"
                   width={114}
                   height={38}
-                  className="h-8 w-auto object-contain sm:h-9"
+                  className="h-8 w-auto object-contain max-[420px]:h-6 sm:h-9"
                 />
               </Link>
 
@@ -271,16 +271,16 @@ export function LandingNavbar() {
                 aria-expanded={menuOpen}
                 aria-controls={drawerId}
                 onClick={openMenu}
-                className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-[#E4DEC9] bg-[#F4EFE4] px-3 py-1.5 text-sm font-semibold text-[#132924] shadow-[0_1px_2px_rgba(14,36,32,0.04)] transition-colors hover:bg-[#EAE3D3] cursor-pointer"
+                className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-[#E4DEC9] bg-[#F4EFE4] px-3 py-1.5 text-base font-semibold text-[#132924] shadow-[0_1px_2px_rgba(14,36,32,0.04)] transition-colors hover:bg-[#EAE3D3] cursor-pointer max-[420px]:px-2"
               >
                 <HamburgerLinesIcon className="size-4 text-[#182E29]" />
                 <span>Menu</span>
-                <ChevronDown aria-hidden="true" className="size-3.5 text-[#51645E]" />
+                <ChevronDown aria-hidden="true" className="size-3.5 text-[#51645E] max-[420px]:hidden" />
               </button>
             </div>
 
             {/* Center Inline Navigation Links (Desktop >= 1024px matching approved order) */}
-            <ul className="hidden lg:flex items-center gap-3.5 xl:gap-7 whitespace-nowrap text-[13.5px] xl:text-[14px] font-medium text-[#182B27]">
+            <ul className="hidden items-center gap-1 whitespace-nowrap text-[15px] font-medium text-[#182B27] lg:flex xl:gap-7 xl:text-base">
               <li
                 ref={platformWrapRef}
                 className="relative"
@@ -403,7 +403,7 @@ export function LandingNavbar() {
               <Link
                 to={destinations.patientSignIn.to}
                 state={destinations.patientSignIn.state}
-                className="jvk-motion-action hidden sm:inline-flex min-h-10 items-center gap-1.5 whitespace-nowrap rounded-xl border border-[#BBD8CC] bg-[#EEF8F3] px-3 py-1.5 text-[13.5px] font-semibold text-[#11312B] hover:bg-[#E1F3EA] xl:px-3.5 xl:text-sm"
+                className="jvk-motion-action hidden sm:inline-flex min-h-10 items-center gap-1.5 whitespace-nowrap rounded-xl border border-[#BBD8CC] bg-[#EEF8F3] px-3 py-1.5 text-base font-semibold text-[#11312B] hover:bg-[#E1F3EA] xl:px-3.5"
               >
                 <SignInDoorIcon className="size-4 text-[#047C61]" />
                 <span>Patient sign-in</span>
@@ -412,10 +412,10 @@ export function LandingNavbar() {
               <Link
                 to={destinations.enterWorkspace.to}
                 state={destinations.enterWorkspace.state}
-                className="jvk-motion-action inline-flex min-h-10 items-center gap-1.5 whitespace-nowrap rounded-xl bg-[#047C61] px-3 py-1.5 text-xs font-semibold text-white shadow-xs hover:bg-[#036450] sm:px-3.5 sm:text-[13.5px] xl:px-4 xl:text-sm"
+                className="jvk-motion-action inline-flex min-h-10 items-center gap-1.5 whitespace-nowrap rounded-xl bg-[#047C61] px-3 py-1.5 text-sm font-semibold text-white shadow-xs hover:bg-[#036450] max-[420px]:px-2 sm:px-3.5 sm:text-base xl:px-4"
               >
                 <span>Enter workspace</span>
-                <ArrowRight aria-hidden="true" className="jvk-motion-arrow size-3.5 sm:size-4" />
+                <ArrowRight aria-hidden="true" className="jvk-motion-arrow size-3.5 max-[360px]:hidden sm:size-4" />
               </Link>
             </div>
           </nav>
