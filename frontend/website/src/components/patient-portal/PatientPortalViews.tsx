@@ -31,7 +31,7 @@ import { checkInSchema } from "../../../../../packages/shared/patient-experience
 import { Button, Input } from "@/components/ui/basic";
 import { EmptyState, InlineBanner } from "@/components/ui/design-primitives";
 import { DocumentReview, VoiceControls } from "@/features/patient/capture";
-import { patientRequest, patientToken, usePatientData } from "@/lib/patientApi";
+import { patientRequest, patientToken, usePatientData, usePatientSessionToken } from "@/lib/patientApi";
 import { PatientGoldUnderline } from "./PatientPortalShell";
 
 const ENDPOINT = "/home/companion";
@@ -193,17 +193,53 @@ function getThreadMeta(title: string, source: string) {
   };
 }
 
+type ThreadPage = {
+  events: Array<{
+    id: string;
+    title: string;
+    source: string;
+    occurredAt: string;
+  }>;
+  nextAction: "check-in" | null;
+  nextCursor: string | null;
+};
+
 /** PAGE 01 — HEALTH THREAD (#/app/home/thread) */
 export function ThreadView() {
-  const result = usePatientData<{
-    events: Array<{
-      id: string;
-      title: string;
-      source: string;
-      occurredAt: string;
-    }>;
-    nextAction: "check-in" | null;
-  }>(`${ENDPOINT}/thread`);
+  const token = usePatientSessionToken();
+  return <ThreadPages key={token ?? ""} token={token} />;
+}
+
+function ThreadPages({ token }: { token: string | null }) {
+  const result = usePatientData<ThreadPage>(`${ENDPOINT}/thread`);
+  const [older, setOlder] = useState<ThreadPage>();
+  const [pending, setPending] = useState(false);
+  const [paginationError, setPaginationError] = useState("");
+  const paging = useRef(false);
+  const cursor = older ? older.nextCursor : result.data?.nextCursor;
+
+  async function loadOlder() {
+    if (!cursor || !token || paging.current) return;
+    paging.current = true;
+    setPending(true);
+    setPaginationError("");
+    try {
+      const page = await patientRequest<ThreadPage>(
+        `${ENDPOINT}/thread?${new URLSearchParams({ cursor })}`, { token },
+      );
+      if (patientToken() === token)
+        setOlder((previous) => ({
+          ...page,
+          events: [...(previous?.events ?? []), ...page.events],
+        }));
+    } catch (error) {
+      if (patientToken() === token)
+        setPaginationError(error instanceof Error ? error.message : "Older events could not be loaded.");
+    } finally {
+      paging.current = false;
+      setPending(false);
+    }
+  }
 
   return (
     <PortalLoaded result={result}>
@@ -248,11 +284,11 @@ export function ThreadView() {
           <div className={nextAction ? "lg:col-span-8 lg:order-1" : "w-full"}>
             {events.length ? (
               <ol className="relative pl-6 sm:pl-7 space-y-4 before:absolute before:left-2 sm:before:left-2.5 before:top-4 before:bottom-4 before:w-px before:bg-[#D2DFD7]">
-                {events.map((event) => {
+                {[...events, ...(older?.events ?? [])].map((event) => {
                   const meta = getThreadMeta(event.title, event.source);
                   const SourceIcon = meta.sourceIcon;
                   return (
-                    <li key={event.id} className="relative">
+                    <li key={`${event.title}/${event.id}`} className="relative">
                       {/* Connected timeline circular node */}
                       <span
                         aria-hidden="true"
@@ -327,6 +363,12 @@ export function ThreadView() {
                   description="Clinic visits, prescriptions, dispensing and completed check-ins appear here."
                 />
               </div>
+            )}
+            {paginationError && <InlineBanner tone="critical" title={paginationError} />}
+            {cursor && (
+              <Button type="button" variant="outline" className="mt-4" disabled={pending} onClick={() => void loadOlder()}>
+                {pending ? "Loading older events…" : "Load older events"}
+              </Button>
             )}
           </div>
         </div>

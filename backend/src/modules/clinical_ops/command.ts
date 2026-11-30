@@ -9,9 +9,11 @@ import { roundDivide } from "../../../../packages/shared/operations";
 import { hqRouter } from "./hq";
 import { tokenHash } from "../../security";
 import { checkInForShift } from "./attendance";
+import { notificationsRouter } from "./notifications";
 
 export const commandRouter = new Hono<IntegrationContext>();
 commandRouter.route("/hq", hqRouter);
+commandRouter.route("/notifications", notificationsRouter);
 const hospitalAccess = staffAccess("HOSPITAL_ADMIN");
 const rosterAccess = staffAccess("HOSPITAL_ADMIN", "CLINIC_ADMIN");
 const safeId = z.string().min(1).max(100);

@@ -3,7 +3,7 @@ import { createContext, useContext, useEffect, useState, ReactNode } from 'react
 import { authService as auth, type StaffUser } from '@/lib/authService';
 import { dataService as db } from '@/lib/dataService';
 import { useSubscription, SubscriptionContextValue } from '@/hooks/useSubscription';
-import { showNotification } from '@/lib/notifications';
+import { useOperationalNotifications, type Notification } from '@/hooks/useOperationalNotifications';
 import { getStartOfTodayIST } from '@/lib/utils';
 
 // Define Types
@@ -49,18 +49,6 @@ type InventoryItem = {
     [key: string]: any;
 };
 
-export interface Notification {
-    id: string;
-    type: 'sale' | 'low_stock' | 'consultation' | 'pharmacy';
-    title: string;
-    message: string;
-    timestamp: string;
-    clinicName?: string;
-    icon: string;
-    color: string;
-    data?: any;
-}
-
 interface HospitalContextType {
     session: StaffUser | null;
     profile: Profile | null;
@@ -88,7 +76,8 @@ interface HospitalContextType {
     setPendingPOItem: (item: any | null) => void;
     notifications: Notification[];
     unseenCount: number;
-    markNotificationsAsSeen: () => void;
+    notificationStatus: ReturnType<typeof useOperationalNotifications>['notificationStatus'];
+    setNotificationsOpen: (open: boolean) => void;
     revenueSummary: any[];
     expiringItems: any[];
     activeIPDCount: number;
@@ -108,8 +97,7 @@ export function HospitalProvider({ children }: { children: ReactNode }) {
     const [isPasswordRecovery, setIsPasswordRecovery] = useState(false);
     const [pendingRestockId, setPendingRestockId] = useState<string | null>(null);
     const [pendingPOItem, setPendingPOItem] = useState<any | null>(null);
-    const [notifications, setNotifications] = useState<Notification[]>([]);
-    const [lastSeenAt, setLastSeenAt] = useState<string>(() => localStorage.getItem('last_seen_notifications_at') || '2000-01-01T00:00:00.000Z');
+    const operationalNotifications = useOperationalNotifications(session);
     const [revenueSummary, setRevenueSummary] = useState<any[]>([]);
     const [expiringItems, setExpiringItems] = useState<any[]>([]);
     const [activeIPDCount, setActiveIPDCount] = useState(0);
@@ -167,7 +155,6 @@ export function HospitalProvider({ children }: { children: ReactNode }) {
             setManagedClinic(null);
             setClinics([]);
             setInventory([]);
-            setNotifications([]);
             setRevenueSummary([]);
             setExpiringItems([]);
             setActiveIPDCount(0);
@@ -191,134 +178,6 @@ export function HospitalProvider({ children }: { children: ReactNode }) {
             window.removeEventListener('jeevika_demo_logout', clearSession);
         };
     }, []);
-
-    const fetchNotifications = async () => {
-        if (!profile?.hospital_id) return;
-
-        const notifs: Notification[] = [];
-        const today = new Date().toISOString().split('T')[0];
-        const isHospitalLevel = ['HOSPITAL_ADMIN', 'SUPER_ADMIN', 'OWNER'].includes(profile.role || '');
-
-        try {
-            // 1. Recent Sales
-            const salesData = await db.list('sales', {
-                filters: [
-                    { column: 'timestamp', operator: 'gte', value: `${today}T00:00:00` }
-                ],
-                sort: { column: 'timestamp', ascending: false },
-                limit: 10,
-                select: '*, clinics(name)'
-            }, !isHospitalLevel && profile.clinic_id ? { clinic_id: profile.clinic_id } : undefined);
-
-            if (salesData) {
-                salesData.forEach((sale: any) => {
-                    const clinicName = Array.isArray(sale.clinics) ? sale.clinics[0]?.name : sale.clinics?.name;
-                    const isConsultation = sale.sale_type === 'CONSULTATION';
-
-                    notifs.push({
-                        id: `sale-${sale.id}`,
-                        type: isConsultation ? 'consultation' : 'pharmacy',
-                        title: isConsultation ? 'Consultation Fee Collected' : 'Pharmacy Sale',
-                        message: `₹${sale.amount?.toLocaleString()} • ${sale.patient_name} • ${sale.doctor_name}`,
-                        timestamp: sale.timestamp,
-                        clinicName: isHospitalLevel ? clinicName : undefined,
-                        icon: isConsultation ? 'stethoscope' : 'medication',
-                        color: isConsultation ? 'blue' : 'emerald',
-                        data: sale
-                    });
-                });
-            }
-
-            // 2. Aggregated Low Stock
-            const clinicInventory = isHospitalLevel
-                ? inventory
-                : inventory.filter(i => i.clinic_id === profile.clinic_id);
-
-            const aggregatedInventory = new Map();
-            clinicInventory.forEach(item => {
-                const key = `${item.item_name}-${item.clinic_id}`;
-                if (!aggregatedInventory.has(key)) {
-                    aggregatedInventory.set(key, { ...item, total_quantity: 0 });
-                }
-                const record = aggregatedInventory.get(key);
-                record.total_quantity += (item.quantity || 0);
-            });
-
-            const globalThreshold = hospital?.settings?.global_low_stock_threshold || 10;
-            const lowStockItems = Array.from(aggregatedInventory.values()).filter((i: any) =>
-                (i.total_quantity / (i.units_per_pack || 1)) < (i.threshold || globalThreshold)
-            );
-
-            lowStockItems.forEach((item: any) => {
-                const clinic = clinics.find(c => c.id === item.clinic_id);
-                const packsAvailable = (item.total_quantity / (item.units_per_pack || 1)).toFixed(1);
-                notifs.push({
-                    id: `stock-${item.item_name}-${item.clinic_id}`,
-                    type: 'low_stock',
-                    title: 'Low Stock Alert',
-                    message: `${item.item_name} \u2014 only ${packsAvailable} packs left`,
-                    timestamp: item.updated_at || new Date().toISOString(),
-                    clinicName: isHospitalLevel ? clinic?.name : undefined,
-                    icon: 'warning',
-                    color: 'orange',
-                    data: item
-                });
-            });
-
-            notifs.sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
-            setNotifications(notifs.filter(({ type }) => !/^(codeblue|sos|distress|ipddistress|tierenroute|tier2enroute)$/.test(type.toLowerCase().replace(/[^a-z0-9]/g, ''))));
-        } catch (e) {
-            console.error('Error fetching context notifications:', e);
-        }
-    };
-
-    useEffect(() => {
-        if (!loading && profile) {
-            fetchNotifications();
-        }
-    }, [inventory, profile, loading]);
-
-    const markNotificationsAsSeen = () => {
-        const now = new Date().toISOString();
-        setLastSeenAt(now);
-        localStorage.setItem('last_seen_notifications_at', now);
-    };
-
-    const unseenCount = notifications.filter(n =>
-        new Date(n.timestamp).getTime() > new Date(lastSeenAt).getTime()
-    ).length;
-
-    // Monitoring inventory for low stock notifications
-    useEffect(() => {
-        if (!loading && inventory.length > 0 && profile) {
-            const globalThreshold = hospital?.settings?.global_low_stock_threshold || 10;
-            const lowStockItems = inventory.filter(item => {
-                const isRelevant = profile.role === 'HOSPITAL_ADMIN' || profile.role === 'ADMIN' || item.clinic_id === profile.clinic_id;
-                const packs = item.quantity / (item.units_per_pack || 1);
-                return isRelevant && packs < (item.threshold || globalThreshold);
-            });
-
-            // Prevent duplicate notifications in the same session by tracking notified item IDs
-            const notifiedIds = new Set(JSON.parse(sessionStorage.getItem('notified_low_stock') || '[]'));
-            let updated = false;
-
-            lowStockItems.forEach(item => {
-                if (!notifiedIds.has(item.id)) {
-                    const packsAvailable = (item.quantity / (item.units_per_pack || 1)).toFixed(1);
-                    showNotification('Low Stock Alert', {
-                        body: `${item.item_name} is running low (${packsAvailable} packs left).`,
-                        tag: `low-stock-${item.id}`
-                    });
-                    notifiedIds.add(item.id);
-                    updated = true;
-                }
-            });
-
-            if (updated) {
-                sessionStorage.setItem('notified_low_stock', JSON.stringify(Array.from(notifiedIds)));
-            }
-        }
-    }, [inventory, loading, profile]);
 
     const fetchDashboardStats = async (
         hospitalId?: string,
@@ -426,25 +285,10 @@ export function HospitalProvider({ children }: { children: ReactNode }) {
         if (!profile?.hospital_id) return;
 
         const subs = [
-            // Handle sales for both notifications and dashboard stats
+            // Keep legacy dashboard totals responsive to their own data source.
             db.subscribe('sales', (newSale) => {
                 if (newSale.hospital_id !== profile.hospital_id) return;
-
-                // Update notifications
-                fetchNotifications();
-                // Update stats
                 fetchDashboardStats(profile.hospital_id);
-
-                // Show push notification
-                const isConsultation = newSale.sale_type === 'CONSULTATION';
-                if ((profile.role === 'CLINIC_ADMIN' && newSale.clinic_id === profile.clinic_id) ||
-                    ['HOSPITAL_ADMIN', 'ADMIN', 'OWNER'].includes(profile.role)) {
-                    showNotification(isConsultation ? 'New Consultation' : 'New Pharmacy Sale', {
-                        body: `₹${newSale.amount?.toLocaleString()} • ${newSale.patient_name} • Dr. ${newSale.doctor_name}`,
-                        tag: `sale-${newSale.id}`,
-                        icon: isConsultation ? '/stethoscope.png' : '/medication.png'
-                    });
-                }
             }, '*'),
 
             // Handle IPD admissions for stats update
@@ -621,9 +465,7 @@ export function HospitalProvider({ children }: { children: ReactNode }) {
             setPendingRestockId,
             pendingPOItem,
             setPendingPOItem,
-            notifications,
-            unseenCount,
-            markNotificationsAsSeen,
+            ...operationalNotifications,
             revenueSummary,
             expiringItems,
             activeIPDCount,

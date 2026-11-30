@@ -33,6 +33,7 @@ import {
 import { tokenHash } from "../../security";
 import { clinicalOriginAllowed } from "../../staff-session";
 import { kioskSpeech } from "./kiosk-speech";
+import { patientThread } from "./thread";
 import { recordRecoveryOutreach, recoveryTrend, urgentCheckIn } from "../continuity/recovery";
 import { cancelPatientRefill, requestRefill } from "../continuity/refills";
 import { revokeWellness, shareWellness, shareWellnessSchema, wellnessShareOptions } from "../continuity/wellness-sharing";
@@ -431,89 +432,7 @@ const rxSelect = `WITH scope AS (SELECT :org AS org_id,? AS patient_id,? AS curr
 
 companionRouter.get("/thread", async (c) => {
   const { orgId, patientId } = c.get("patient");
-  const db = tenantDb({ db: c.env.DB, orgId });
-  const [visits, checks, signed, fulfilled] = await Promise.all([
-    db
-      .statement(
-        `SELECT e.id,e.status,e.created_at,e.reviewed_at,k.token_number FROM encounters e
-      JOIN consents c ON c.org_id=e.org_id AND c.encounter_id=e.id AND c.purpose='care' AND c.revoked_at IS NULL
-      LEFT JOIN kiosk_intakes k ON k.org_id=e.org_id AND k.encounter_id=e.id
-      WHERE e.org_id=:org AND e.patient_id=? ORDER BY e.created_at DESC LIMIT 50`,
-        patientId,
-      )
-      .all<{
-        id: string;
-        created_at: string;
-        reviewed_at: string | null;
-        token_number: string | null;
-      }>(),
-    db
-      .statement(
-        "SELECT day,created_at FROM patient_check_ins WHERE org_id=:org AND patient_id=? ORDER BY day DESC LIMIT 50",
-        patientId,
-      )
-      .all<{ day: string; created_at: string }>(),
-    db
-      .statement(
-        `SELECT DISTINCT r.id,r.signed_at
-      FROM signed_prescriptions r JOIN encounters e ON e.org_id=r.org_id AND e.id=r.encounter_id
-      JOIN consents c ON c.org_id=e.org_id AND c.encounter_id=e.id AND c.purpose='care' AND c.revoked_at IS NULL
-      WHERE e.org_id=:org AND e.patient_id=? ORDER BY r.signed_at DESC LIMIT 50`,
-        patientId,
-      )
-      .all<{ id: string; signed_at: string }>(),
-    db.statement(
-      `SELECT sale_id,prescription_id,created_at FROM continuity_fulfillments
-       WHERE org_id=:org AND patient_id=? ORDER BY created_at DESC,sale_id LIMIT 50`, patientId,
-    ).all<{ sale_id: string; prescription_id: string; created_at: string }>(),
-  ]);
-  const events = [
-    ...visits.results.flatMap((visit) => [
-      {
-        id: visit.id,
-        title: visit.token_number ? "Kiosk intake" : "Clinic intake",
-        source: visit.token_number ? "Kiosk" : "Clinic",
-        occurredAt: visit.created_at,
-      },
-      ...(visit.reviewed_at
-        ? [
-            {
-              id: `${visit.id}-review`,
-              title: "Consultation reviewed",
-              source: "Clinic",
-              occurredAt: visit.reviewed_at,
-            },
-          ]
-        : []),
-    ]),
-    ...checks.results.map((check) => ({
-      id: check.day,
-      title: "Daily check-in",
-      source: "Patient",
-      occurredAt: check.created_at,
-    })),
-    ...signed.results.map((rx) => ({
-      id: rx.id,
-      title: "Prescription signed",
-      source: "Pharmacy record",
-      occurredAt: rx.signed_at,
-    })),
-    ...fulfilled.results.map((sale) => ({
-      id: sale.sale_id,
-      prescriptionId: sale.prescription_id,
-      title: "Medicine dispensed",
-      source: "Pharmacy record",
-      occurredAt: sale.created_at,
-    })),
-  ]
-    .sort((a, b) => b.occurredAt.localeCompare(a.occurredAt))
-    .slice(0, 80);
-  return c.json({
-    events,
-    nextAction: checks.results.some((check) => check.day === day())
-      ? null
-      : "check-in",
-  });
+  return c.json(await patientThread(c.env.DB, orgId, patientId, day(), c.req.query("cursor")));
 });
 
 companionRouter.get("/prescriptions", async (c) => {

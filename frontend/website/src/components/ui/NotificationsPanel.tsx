@@ -1,13 +1,14 @@
 import { SymbolIcon } from "@/components/ui/SymbolIcon";
 import { useState, useEffect, useRef, type CSSProperties } from 'react'
 import { createPortal } from 'react-dom'
-import { useHospital, Notification as ContextNotification } from '@/context/HospitalContext'
+import { useHospital } from '@/context/HospitalContext'
+import type { Notification as ContextNotification } from '@/hooks/useOperationalNotifications'
 import { useOptionalOpdWorkspace } from '@/features/opd/opdContext'
-import { X, Stethoscope, AlertTriangle, ArrowRight, User, Clock, MapPin, Tablet } from 'lucide-react'
+import { X, AlertTriangle, ArrowRight, Clock, MapPin, Tablet } from 'lucide-react'
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
 
 export function NotificationsPanel({ open, onClose, onNavigate }: { open: boolean; onClose: () => void; onNavigate?: (view: string) => void }) {
-    const { profile, clinics, notifications, setPendingRestockId, markNotificationsAsSeen } = useHospital()
+    const { profile, notifications, notificationStatus, setPendingRestockId, setNotificationsOpen } = useHospital()
     const opd = useOptionalOpdWorkspace()
     const [selectedNotification, setSelectedNotification] = useState<ContextNotification | null>(null)
     const [panelTopPx, setPanelTopPx] = useState<number>(64)
@@ -19,11 +20,16 @@ export function NotificationsPanel({ open, onClose, onNavigate }: { open: boolea
     const role = profile?.role
     const isHospitalLevel = ['HOSPITAL_ADMIN', 'SUPER_ADMIN', 'OWNER'].includes(role || '')
 
+    const canOpenStock = ['HOSPITAL_ADMIN', 'CLINIC_ADMIN', 'CASHIER'].includes(role || '');
+
     useEffect(() => {
-        if (open) {
-            markNotificationsAsSeen()
-        }
-    }, [open])
+        setNotificationsOpen(open);
+        return () => setNotificationsOpen(false);
+    }, [open, setNotificationsOpen]);
+
+    useEffect(() => {
+        setSelectedNotification(null);
+    }, [profile?.id, profile?.clinic_id, profile?.hospital_id, role]);
 
     useEffect(() => {
         if (!open || typeof window === 'undefined') return;
@@ -210,11 +216,20 @@ export function NotificationsPanel({ open, onClose, onNavigate }: { open: boolea
                             )}
                         </div>
                     )}
+                    {notificationStatus === 'unavailable' && (
+                        <p role="alert" className="p-3 text-xs text-rose-800">Operational notifications are unavailable. Reopen the panel to retry.</p>
+                    )}
+                    {notificationStatus === 'read-error' && (
+                        <p role="alert" className="p-3 text-xs text-rose-800">Read status could not be saved. Reopen the panel to retry.</p>
+                    )}
+                    {notificationStatus === 'loading' && (
+                        <p role="status" className="p-3 text-xs text-slate-500">Loading notifications…</p>
+                    )}
                     {notifications.length === 0 ? (
-                        !opd && (
+                        !opd && notificationStatus === 'ready' && (
                         <div className="text-center py-12 px-4">
                             <SymbolIcon className="material-symbols-outlined text-4xl text-slate-300">notifications_off</SymbolIcon>
-                            <p className="text-sm text-slate-400 mt-2 font-medium">No notifications yet today</p>
+                            <p className="text-sm text-slate-400 mt-2 font-medium">No recent notifications</p>
                         </div>
                         )
                     ) : (
@@ -245,7 +260,7 @@ export function NotificationsPanel({ open, onClose, onNavigate }: { open: boolea
                                                         </>
                                                     )}
                                                 </div>
-                                                {notif.type === 'low_stock' && (
+                                                {notif.type === 'low_stock' && canOpenStock && (
                                                     <button
                                                         onClick={(e) => {
                                                             e.stopPropagation();
@@ -273,7 +288,7 @@ export function NotificationsPanel({ open, onClose, onNavigate }: { open: boolea
                 {notifications.length > 0 && (
                     <div className="jvk-notif-footer shrink-0 p-3 border-t border-slate-100 bg-slate-50">
                         <p className="text-[10px] text-center text-slate-400 font-medium">
-                            Showing {isHospitalLevel ? 'all clinics' : 'your clinic'} • Today&apos;s activity
+                            Showing recent activity for {isHospitalLevel ? 'all clinics' : 'your clinic'}
                         </p>
                     </div>
                 )}
@@ -322,17 +337,17 @@ export function NotificationsPanel({ open, onClose, onNavigate }: { open: boolea
                                             <p className="text-sm font-mono text-slate-900 mt-1">{selectedNotification.data?.batch_number}</p>
                                         </div>
                                         <div className="p-3 bg-slate-50 rounded-xl border border-slate-100">
-                                            <p className="text-[10px] font-bold text-slate-500 uppercase">Current Stock (Packs)</p>
+                                            <p className="text-[10px] font-bold text-slate-500 uppercase">Stock at Alert (Units)</p>
                                             <p className="text-lg font-bold text-orange-600 mt-1">
-                                                {(selectedNotification.data?.quantity / (selectedNotification.data?.units_per_pack || 1)).toFixed(1)}
+                                                {selectedNotification.data.quantity}
                                             </p>
                                         </div>
                                         <div className="p-3 bg-slate-50 rounded-xl border border-slate-100">
-                                            <p className="text-[10px] font-bold text-slate-500 uppercase">Threshold (Packs)</p>
-                                            <p className="text-lg font-bold text-slate-900 mt-1">{selectedNotification.data?.threshold || 10}</p>
+                                            <p className="text-[10px] font-bold text-slate-500 uppercase">Threshold (Units)</p>
+                                            <p className="text-lg font-bold text-slate-900 mt-1">10</p>
                                         </div>
                                     </div>
-                                    <button
+                                    {canOpenStock && <button
                                         onClick={() => {
                                             if (selectedNotification.data?.id) {
                                                 setPendingRestockId(selectedNotification.data.id);
@@ -343,7 +358,7 @@ export function NotificationsPanel({ open, onClose, onNavigate }: { open: boolea
                                         className="w-full flex items-center justify-center px-4 py-3 bg-indigo-600 text-white rounded-xl font-bold hover:bg-indigo-700 transition-colors mt-4 shadow-lg shadow-indigo-100 hover:-translate-y-0.5 active:translate-y-0"
                                     >
                                         Restock Now
-                                    </button>
+                                    </button>}
                                 </div>
                             ) : (
                                 <div className="space-y-4">
@@ -352,24 +367,10 @@ export function NotificationsPanel({ open, onClose, onNavigate }: { open: boolea
                                             <Tablet className="w-5 h-5 text-emerald-600" />
                                             <p className="text-sm font-medium text-emerald-800">Revenue Generated</p>
                                         </div>
-                                        <p className="text-xl font-bold text-emerald-700">₹{selectedNotification.data?.amount?.toLocaleString()}</p>
+                                        <p className="text-xl font-bold text-emerald-700">{selectedNotification.data.amount}</p>
                                     </div>
 
                                     <div className="space-y-3">
-                                        <div className="flex items-center gap-3 p-3 bg-slate-50 rounded-xl border border-slate-100">
-                                            <User className="w-4 h-4 text-slate-400" />
-                                            <div>
-                                                <p className="text-[10px] font-bold text-slate-500 uppercase">Patient</p>
-                                                <p className="text-sm font-bold text-slate-900">{selectedNotification.data?.patient_name}</p>
-                                            </div>
-                                        </div>
-                                        <div className="flex items-center gap-3 p-3 bg-slate-50 rounded-xl border border-slate-100">
-                                            <Stethoscope className="w-4 h-4 text-slate-400" />
-                                            <div>
-                                                <p className="text-[10px] font-bold text-slate-500 uppercase">Treating Doctor</p>
-                                                <p className="text-sm font-bold text-slate-900">{selectedNotification.data?.doctor_name}</p>
-                                            </div>
-                                        </div>
                                         <div className="flex items-center gap-3 p-3 bg-slate-50 rounded-xl border border-slate-100">
                                             <Clock className="w-4 h-4 text-slate-400" />
                                             <div>
@@ -383,7 +384,7 @@ export function NotificationsPanel({ open, onClose, onNavigate }: { open: boolea
 
                             <div className="mt-2 flex items-center gap-2 text-xs text-slate-500 bg-slate-50 p-3 rounded-lg border border-slate-100">
                                 <MapPin className="w-3.5 h-3.5" />
-                                <span>Clinic: {clinics.find(c => c.id === selectedNotification.data?.clinic_id)?.name || 'Main Centre'}</span>
+                                <span>Clinic: {selectedNotification.clinicName}</span>
                             </div>
                         </div>
                     </div>
