@@ -17,6 +17,7 @@ import type { IntegrationContext } from "../../context";
 import { tenantDb } from "../../database";
 import { equalHash, tokenHash } from "../../security";
 import { staffAccess, staffBody } from "../../staff-access";
+import { validateStaffSession } from "../../staff-session";
 import { clinicalDay, profileAllergies, recordedAllergies, reviewPrescription } from "./prescription-review";
 import { stockWriteoffs } from "./stock-writeoffs";
 import { completedClinicalReceipt } from "./receipt";
@@ -30,6 +31,15 @@ type RxHeader = Omit<
 > & { allergiesJson: string; profileAllergiesJson: string | null; reviewedAllergiesJson: string | null };
 const today = clinicalDay;
 const posRoles = staffAccess("CASHIER", "CLINIC_ADMIN");
+const checkoutRetryLimit = 2;
+const checkoutRetryWindowMs = 150;
+
+function isCheckoutStockConflict(error: unknown): boolean {
+  // Local SQLite emits the trigger message directly. D1 adds its constraint envelope.
+  return error instanceof Error &&
+    (error.message === "STOCK_CONFLICT" ||
+      /^D1_ERROR: STOCK_CONFLICT: SQLITE_CONSTRAINT(?: \(extended: SQLITE_CONSTRAINT_TRIGGER\))?$/.test(error.message));
+}
 const cashierCheckout = z.strictObject({
   prescriptionId: z.uuid(),
   expectedTotalPaise: z.number().int().positive().safe(),
@@ -403,150 +413,175 @@ clinicalPharmacyRouter.post("/checkout", posRoles, async (c) => {
   }
   const prior = await replay();
   if (prior) return reply(prior, 200);
-  const [rx, stock] = await Promise.all([
-    prescription(db, p.clinicId, payload.prescriptionId),
-    batches(db, p.clinicId),
-  ]);
-  if (!rx) {
-    const winner = await replay();
-    if (winner) return reply(winner, 200);
-    throw new HTTPException(404, { message: "Prescription unavailable" });
-  }
-  const plan = dispensingPlan(rx, { batches: stock }, today());
-  if (!plan.complete || plan.totalPaise !== payload.expectedTotalPaise) {
-    const winner = await replay();
-    if (winner) return reply(winner, 200);
-    throw new HTTPException(409, {
-      message: "Stock or prices changed. Review a fresh quote.",
-    });
-  }
-  const byBatch = new Map(stock.map((batch) => [batch.id, batch]));
-  const tax = plan.allocation.reduce((sum, line) => {
-    const rate = byBatch.get(line.batchId)?.gstBps ?? 0;
-    return (
-      sum +
-      roundDivide(
-        BigInt(line.units) * BigInt(line.unitPricePaise) * BigInt(rate),
-        BigInt(10000 + rate),
-      )
-    );
-  }, 0);
-  const cogs = plan.allocation.reduce((sum, line) => sum + line.costPaise, 0);
-  const net = plan.totalPaise - tax;
-  const cgst = payload.taxMode === "intra" ? roundDivide(BigInt(tax), 2n) : 0;
-  const sgst = payload.taxMode === "intra" ? tax - cgst : 0;
-  const igst = payload.taxMode === "inter" ? tax : 0;
-  const reservation = crypto.randomUUID();
-  const id = crypto.randomUUID();
-  const journal = crypto.randomUUID();
-  const at = new Date();
-  const stamp = at.toISOString();
-  const amounts: Array<[string, number, number]> = [
-    ["cash", plan.totalPaise, 0],
-    ["revenue", 0, net],
-    ["gst_payable", 0, tax],
-    ["cogs", cogs, 0],
-    ["inventory", 0, cogs],
-  ];
-  try {
-    await db.batch([
-      db.statement(
-        `INSERT INTO reservations(org_id,id,prescription_id,clinic_id,created_by,created_at,expires_at,status)
-        VALUES(:org,?,?,?,?,?,?,'held')`,
-        reservation,
-        rx.id,
-        p.clinicId,
-        p.userId,
-        stamp,
-        new Date(at.getTime() + 60_000).toISOString(),
-      ),
-      ...plan.allocation.map((line) =>
+  const retryDeadline = performance.now() + checkoutRetryWindowMs;
+  const retryAllowed = () => !c.req.raw.signal.aborted && performance.now() < retryDeadline;
+  const conflict = (code: string, message: string) =>
+    c.json({ error: { code, message, requestId: c.get("requestId") } }, 409);
+
+  for (let attempt = 0; attempt <= checkoutRetryLimit; attempt += 1) {
+    if (attempt > 0) {
+      if (!retryAllowed()) break;
+      const authorization = c.req.header("Authorization");
+      const session = authorization?.startsWith("Bearer ")
+        ? await validateStaffSession(c.env, authorization.slice(7))
+        : null;
+      if (!session) throw new HTTPException(401, { message: "Staff session required" });
+      const current = session.principal;
+      if (current.orgId !== p.orgId || current.clinicId !== p.clinicId ||
+          current.userId !== p.userId || current.role !== p.role) {
+        throw new HTTPException(403, { message: "Checkout access changed" });
+      }
+    }
+    const [rx, stock] = await Promise.all([
+      prescription(db, p.clinicId, payload.prescriptionId),
+      batches(db, p.clinicId),
+    ]);
+    if (!rx) {
+      const winner = await replay();
+      if (winner) return reply(winner, 200);
+      throw new HTTPException(404, { message: "Prescription unavailable" });
+    }
+    const plan = dispensingPlan(rx, { batches: stock }, today());
+    if (!plan.complete || plan.totalPaise !== payload.expectedTotalPaise) {
+      const winner = await replay();
+      if (winner) return reply(winner, 200);
+      return conflict(
+        "CHECKOUT_QUOTE_CHANGED",
+        "Prescription eligibility, stock, or price changed. Review a fresh quote.",
+      );
+    }
+    const byBatch = new Map(stock.map((batch) => [batch.id, batch]));
+    const tax = plan.allocation.reduce((sum, line) => {
+      const rate = byBatch.get(line.batchId)?.gstBps ?? 0;
+      return (
+        sum +
+        roundDivide(
+          BigInt(line.units) * BigInt(line.unitPricePaise) * BigInt(rate),
+          BigInt(10000 + rate),
+        )
+      );
+    }, 0);
+    const cogs = plan.allocation.reduce((sum, line) => sum + line.costPaise, 0);
+    const net = plan.totalPaise - tax;
+    const cgst = payload.taxMode === "intra" ? roundDivide(BigInt(tax), 2n) : 0;
+    const sgst = payload.taxMode === "intra" ? tax - cgst : 0;
+    const igst = payload.taxMode === "inter" ? tax : 0;
+    const reservation = crypto.randomUUID();
+    const id = crypto.randomUUID();
+    const journal = crypto.randomUUID();
+    const at = new Date();
+    const stamp = at.toISOString();
+    const amounts: Array<[string, number, number]> = [
+      ["cash", plan.totalPaise, 0],
+      ["revenue", 0, net],
+      ["gst_payable", 0, tax],
+      ["cogs", cogs, 0],
+      ["inventory", 0, cogs],
+    ];
+    if (attempt > 0 && !retryAllowed()) break;
+    try {
+      await db.batch([
         db.statement(
-          `INSERT INTO reservation_lines(org_id,reservation_id,line_id,batch_id,units,unit_price_paise,unit_cost_paise)
-        VALUES(:org,?,?,?,?,?,?)`,
+          `INSERT INTO reservations(org_id,id,prescription_id,clinic_id,created_by,created_at,expires_at,status)
+          VALUES(:org,?,?,?,?,?,?,'held')`,
           reservation,
-          line.lineId,
-          line.batchId,
-          line.units,
-          line.unitPricePaise,
-          byBatch.get(line.batchId)?.costPaise ?? 0,
+          rx.id,
+          p.clinicId,
+          p.userId,
+          stamp,
+          new Date(at.getTime() + 60_000).toISOString(),
         ),
-      ),
-      db.statement(
-        `INSERT INTO sales(org_id,id,reservation_id,clinic_id,created_by,created_at,status,total_paise,net_paise,tax_paise,cgst_paise,sgst_paise,igst_paise,cost_paise)
-        VALUES(:org,?,?,?,?,?,'pending',?,?,?,?,?,?,?)`,
-        id,
-        reservation,
-        p.clinicId,
-        p.userId,
-        stamp,
-        plan.totalPaise,
-        net,
-        tax,
-        cgst,
-        sgst,
-        igst,
-        cogs,
-      ),
-      db.statement(
-        "INSERT INTO sale_payments(org_id,sale_id,method,amount_paise) VALUES(:org,?,'cash',?)",
-        id,
-        plan.totalPaise,
-      ),
-      db.statement(
-        "INSERT INTO journals(org_id,id,clinic_id,ref_type,ref_id,date,status) VALUES(:org,?,?,'sale',?,?,'draft')",
-        journal,
-        p.clinicId,
-        id,
-        today(at),
-      ),
-      ...amounts
-        .filter(([, debit, credit]) => debit || credit)
-        .map(([account, debit, credit]) =>
+        ...plan.allocation.map((line) =>
           db.statement(
-            "INSERT INTO journal_lines(org_id,id,journal_id,account,debit_paise,credit_paise) VALUES(:org,?,?,?,?,?)",
-            crypto.randomUUID(),
-            journal,
-            account,
-            debit,
-            credit,
+            `INSERT INTO reservation_lines(org_id,reservation_id,line_id,batch_id,units,unit_price_paise,unit_cost_paise)
+          VALUES(:org,?,?,?,?,?,?)`,
+            reservation,
+            line.lineId,
+            line.batchId,
+            line.units,
+            line.unitPricePaise,
+            byBatch.get(line.batchId)?.costPaise ?? 0,
           ),
         ),
-      db.statement(
-        "UPDATE journals SET status='posted' WHERE org_id=:org AND clinic_id=? AND id=?",
-        p.clinicId,
-        journal,
-      ),
-      db.statement(
-        "UPDATE reservations SET status='dispensed' WHERE org_id=:org AND clinic_id=? AND id=?",
-        p.clinicId,
-        reservation,
-      ),
-      db.statement(
-        "UPDATE sales SET status='completed' WHERE org_id=:org AND clinic_id=? AND id=?",
-        p.clinicId,
-        id,
-      ),
-      db.statement(
-        "INSERT INTO command_receipts(org_id,actor_id,kind,key,request_hash,result_id) VALUES(:org,?,'checkout',?,?,?)",
-        p.userId,
-        key.data,
-        hash,
-        id,
-      ),
-    ]);
-  } catch {
-    const winner = await replay();
-    if (winner) return reply(winner, 200);
-    throw new HTTPException(409, {
-      message:
-        "Checkout could not be posted. Review stock and accounting status.",
-    });
+        db.statement(
+          `INSERT INTO sales(org_id,id,reservation_id,clinic_id,created_by,created_at,status,total_paise,net_paise,tax_paise,cgst_paise,sgst_paise,igst_paise,cost_paise)
+          VALUES(:org,?,?,?,?,?,'pending',?,?,?,?,?,?,?)`,
+          id,
+          reservation,
+          p.clinicId,
+          p.userId,
+          stamp,
+          plan.totalPaise,
+          net,
+          tax,
+          cgst,
+          sgst,
+          igst,
+          cogs,
+        ),
+        db.statement(
+          "INSERT INTO sale_payments(org_id,sale_id,method,amount_paise) VALUES(:org,?,'cash',?)",
+          id,
+          plan.totalPaise,
+        ),
+        db.statement(
+          "INSERT INTO journals(org_id,id,clinic_id,ref_type,ref_id,date,status) VALUES(:org,?,?,'sale',?,?,'draft')",
+          journal,
+          p.clinicId,
+          id,
+          today(at),
+        ),
+        ...amounts
+          .filter(([, debit, credit]) => debit || credit)
+          .map(([account, debit, credit]) =>
+            db.statement(
+              "INSERT INTO journal_lines(org_id,id,journal_id,account,debit_paise,credit_paise) VALUES(:org,?,?,?,?,?)",
+              crypto.randomUUID(),
+              journal,
+              account,
+              debit,
+              credit,
+            ),
+          ),
+        db.statement(
+          "UPDATE journals SET status='posted' WHERE org_id=:org AND clinic_id=? AND id=?",
+          p.clinicId,
+          journal,
+        ),
+        db.statement(
+          "UPDATE reservations SET status='dispensed' WHERE org_id=:org AND clinic_id=? AND id=?",
+          p.clinicId,
+          reservation,
+        ),
+        db.statement(
+          "UPDATE sales SET status='completed' WHERE org_id=:org AND clinic_id=? AND id=?",
+          p.clinicId,
+          id,
+        ),
+        db.statement(
+          "INSERT INTO command_receipts(org_id,actor_id,kind,key,request_hash,result_id) VALUES(:org,?,'checkout',?,?,?)",
+          p.userId,
+          key.data,
+          hash,
+          id,
+        ),
+      ]);
+    } catch (error) {
+      const winner = await replay();
+      if (winner) return reply(winner, 200);
+      if (isCheckoutStockConflict(error)) continue;
+      throw new HTTPException(409, {
+        message: "Checkout could not be posted. Review stock and accounting status.",
+      });
+    }
+    return reply(
+      { request_hash: hash, id, totalPaise: plan.totalPaise, createdAt: stamp },
+      201,
+    );
   }
-  return reply(
-    { request_hash: hash, id, totalPaise: plan.totalPaise, createdAt: stamp },
-    201,
-  );
+  const winner = await replay();
+  if (winner) return reply(winner, 200);
+  return conflict("CHECKOUT_STOCK_CONFLICT", "Stock changed during checkout. Review a fresh quote.");
 });
 
 export const postedLedgerRouter = new Hono<IntegrationContext>();
