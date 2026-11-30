@@ -271,7 +271,7 @@ export function LandingNavbar() {
                 aria-expanded={menuOpen}
                 aria-controls={drawerId}
                 onClick={openMenu}
-                className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-[#E4DEC9] bg-[#F4EFE4] px-3 py-1.5 text-base font-semibold text-[#132924] shadow-[0_1px_2px_rgba(14,36,32,0.04)] transition-colors hover:bg-[#EAE3D3] cursor-pointer max-[420px]:px-2"
+                className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-[#E4DEC9] bg-[#F4EFE4] px-3 py-1.5 text-base font-semibold text-[#132924] xl:text-[17px] shadow-[0_1px_2px_rgba(14,36,32,0.04)] transition-colors hover:bg-[#EAE3D3] cursor-pointer max-[420px]:px-2"
               >
                 <HamburgerLinesIcon className="size-4 text-[#182E29]" />
                 <span>Menu</span>
@@ -280,7 +280,7 @@ export function LandingNavbar() {
             </div>
 
             {/* Center Inline Navigation Links (Desktop >= 1024px matching approved order) */}
-            <ul className="hidden items-center gap-1 whitespace-nowrap text-[15px] font-medium text-[#182B27] lg:flex xl:gap-7 xl:text-base">
+            <ul className="hidden items-center gap-1 whitespace-nowrap text-[15px] font-medium text-[#182B27] lg:flex xl:gap-7 xl:text-[17px]">
               <li
                 ref={platformWrapRef}
                 className="relative"
@@ -346,7 +346,7 @@ export function LandingNavbar() {
                   <button
                     type="button"
                     onClick={() => jumpToSection("workspaces")}
-                    className="jvk-motion-control flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-left text-sm font-semibold text-[#0E2420] hover:bg-[#D8EFE2] hover:text-[#035442] cursor-pointer"
+                    className="jvk-motion-control flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-left text-[15px] font-semibold text-[#0E2420] hover:bg-[#D8EFE2] hover:text-[#035442] cursor-pointer"
                   >
                     <span>Five connected workspaces</span>
                     <ArrowRight aria-hidden="true" className="size-3.5" />
@@ -354,14 +354,14 @@ export function LandingNavbar() {
                   <button
                     type="button"
                     onClick={() => jumpToSection("journey")}
-                    className="jvk-motion-control flex w-full items-center justify-between rounded-xl px-3 py-2 text-left text-sm font-medium text-[#2A3F3A] hover:bg-[#D8EFE2] hover:text-[#035442] cursor-pointer"
+                    className="jvk-motion-control flex w-full items-center justify-between rounded-xl px-3 py-2 text-left text-[15px] font-medium text-[#2A3F3A] hover:bg-[#D8EFE2] hover:text-[#035442] cursor-pointer"
                   >
                     <span>Connected patient journey</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => jumpToSection("engines")}
-                    className="jvk-motion-control flex w-full items-center justify-between rounded-xl px-3 py-2 text-left text-sm font-medium text-[#2A3F3A] hover:bg-[#D8EFE2] hover:text-[#035442] cursor-pointer"
+                    className="jvk-motion-control flex w-full items-center justify-between rounded-xl px-3 py-2 text-left text-[15px] font-medium text-[#2A3F3A] hover:bg-[#D8EFE2] hover:text-[#035442] cursor-pointer"
                   >
                     <span>Four intelligence engines</span>
                   </button>
@@ -403,7 +403,7 @@ export function LandingNavbar() {
               <Link
                 to={destinations.patientSignIn.to}
                 state={destinations.patientSignIn.state}
-                className="jvk-motion-action hidden sm:inline-flex min-h-10 items-center gap-1.5 whitespace-nowrap rounded-xl border border-[#BBD8CC] bg-[#EEF8F3] px-3 py-1.5 text-base font-semibold text-[#11312B] hover:bg-[#E1F3EA] xl:px-3.5"
+                className="jvk-motion-action hidden sm:inline-flex min-h-10 items-center gap-1.5 whitespace-nowrap rounded-xl border border-[#BBD8CC] bg-[#EEF8F3] px-3 py-1.5 text-base font-semibold text-[#11312B] hover:bg-[#E1F3EA] xl:px-3.5 xl:text-[17px]"
               >
                 <SignInDoorIcon className="size-4 text-[#047C61]" />
                 <span>Patient sign-in</span>
@@ -412,7 +412,7 @@ export function LandingNavbar() {
               <Link
                 to={destinations.enterWorkspace.to}
                 state={destinations.enterWorkspace.state}
-                className="jvk-motion-action inline-flex min-h-10 items-center gap-1.5 whitespace-nowrap rounded-xl bg-[#047C61] px-3 py-1.5 text-sm font-semibold text-white shadow-xs hover:bg-[#036450] max-[420px]:px-2 sm:px-3.5 sm:text-base xl:px-4"
+                className="jvk-motion-action inline-flex min-h-10 items-center gap-1.5 whitespace-nowrap rounded-xl bg-[#047C61] px-3 py-1.5 text-sm font-semibold text-white shadow-xs hover:bg-[#036450] max-[420px]:px-2 sm:px-3.5 sm:text-base xl:px-4 xl:text-[17px]"
               >
                 <span>Enter workspace</span>
                 <ArrowRight aria-hidden="true" className="jvk-motion-arrow size-3.5 max-[360px]:hidden sm:size-4" />
@@ -453,7 +453,7 @@ export function LandingNavbar() {
               autoFocus
               aria-label="Close menu"
               onClick={closeMenu}
-              className="inline-flex min-h-11 min-w-11 items-center justify-center gap-1.5 rounded-xl border border-[#E4DEC9] bg-[#F4EFE4] px-3 text-sm font-semibold text-[#132924] transition-colors hover:bg-[#EAE3D3] cursor-pointer"
+              className="inline-flex min-h-11 min-w-11 items-center justify-center gap-1.5 rounded-xl border border-[#E4DEC9] bg-[#F4EFE4] px-3 text-[15px] font-semibold text-[#132924] transition-colors hover:bg-[#EAE3D3] cursor-pointer"
             >
               <X aria-hidden="true" className="size-4 text-[#047C61]" />
               <span>Close</span>
@@ -471,7 +471,7 @@ export function LandingNavbar() {
                   <button
                     type="button"
                     onClick={() => jumpToSection("phase-01")}
-                    className="flex min-h-11 w-full items-center justify-between rounded-xl px-3 text-left text-sm font-semibold text-[#0E2420] hover:bg-[#EEF8F3] hover:text-[#047C61] cursor-pointer"
+                    className="flex min-h-11 w-full items-center justify-between rounded-xl px-3 text-left text-[15px] font-semibold text-[#0E2420] hover:bg-[#EEF8F3] hover:text-[#047C61] cursor-pointer"
                   >
                     <span>Healthcare Overview</span>
                   </button>
@@ -480,7 +480,7 @@ export function LandingNavbar() {
                   <button
                     type="button"
                     onClick={() => jumpToSection("journey")}
-                    className="flex min-h-11 w-full items-center justify-between rounded-xl px-3 text-left text-sm font-semibold text-[#0E2420] hover:bg-[#EEF8F3] hover:text-[#047C61] cursor-pointer"
+                    className="flex min-h-11 w-full items-center justify-between rounded-xl px-3 text-left text-[15px] font-semibold text-[#0E2420] hover:bg-[#EEF8F3] hover:text-[#047C61] cursor-pointer"
                   >
                     <span>Our approach — Patient Journey</span>
                   </button>
@@ -489,7 +489,7 @@ export function LandingNavbar() {
                   <button
                     type="button"
                     onClick={() => jumpToSection("workspaces")}
-                    className="flex min-h-11 w-full items-center justify-between rounded-xl px-3 text-left text-sm font-semibold text-[#0E2420] hover:bg-[#EEF8F3] hover:text-[#047C61] cursor-pointer"
+                    className="flex min-h-11 w-full items-center justify-between rounded-xl px-3 text-left text-[15px] font-semibold text-[#0E2420] hover:bg-[#EEF8F3] hover:text-[#047C61] cursor-pointer"
                   >
                     <span>Platform — Five Workspaces</span>
                   </button>
@@ -498,7 +498,7 @@ export function LandingNavbar() {
                   <button
                     type="button"
                     onClick={() => jumpToSection("engines")}
-                    className="flex min-h-11 w-full items-center justify-between rounded-xl px-3 text-left text-sm font-semibold text-[#0E2420] hover:bg-[#EEF8F3] hover:text-[#047C61] cursor-pointer"
+                    className="flex min-h-11 w-full items-center justify-between rounded-xl px-3 text-left text-[15px] font-semibold text-[#0E2420] hover:bg-[#EEF8F3] hover:text-[#047C61] cursor-pointer"
                   >
                     <span>Intelligence Engines</span>
                   </button>
@@ -507,7 +507,7 @@ export function LandingNavbar() {
                   <button
                     type="button"
                     onClick={() => jumpToSection("trust")}
-                    className="flex min-h-11 w-full items-center justify-between rounded-xl px-3 text-left text-sm font-semibold text-[#0E2420] hover:bg-[#EEF8F3] hover:text-[#047C61] cursor-pointer"
+                    className="flex min-h-11 w-full items-center justify-between rounded-xl px-3 text-left text-[15px] font-semibold text-[#0E2420] hover:bg-[#EEF8F3] hover:text-[#047C61] cursor-pointer"
                   >
                     <span>Trust &amp; care</span>
                   </button>
@@ -527,7 +527,7 @@ export function LandingNavbar() {
                       <Link
                         to={item.route}
                         onClick={closeMenu}
-                        className="flex min-h-11 items-center justify-between rounded-xl border border-[#DCEAE2] bg-[#F5FBF8] px-3.5 text-sm font-semibold text-[#0E2420] hover:border-[#047C61] hover:text-[#047C61]"
+                        className="flex min-h-11 items-center justify-between rounded-xl border border-[#DCEAE2] bg-[#F5FBF8] px-3.5 text-[15px] font-semibold text-[#0E2420] hover:border-[#047C61] hover:text-[#047C61]"
                       >
                         <span>{item.label}</span>
                         <ArrowRight aria-hidden="true" className="size-4 text-[#047C61]" />
@@ -559,7 +559,7 @@ export function LandingNavbar() {
                         </div>
                         <div className="min-w-0 flex-1">
                           <div className="flex items-center justify-between gap-2">
-                            <span className="truncate text-sm font-semibold text-[#0E2420]">
+                            <span className="truncate text-[15px] font-semibold text-[#0E2420]">
                               {item.title}
                             </span>
                             <span className="shrink-0 rounded-full bg-[#F3EFE6] px-2 py-0.5 text-[11px] font-medium text-[#4B5D57]">
@@ -583,7 +583,7 @@ export function LandingNavbar() {
                 to={destinations.patientSignIn.to}
                 state={destinations.patientSignIn.state}
                 onClick={closeMenu}
-                className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-[#BBD8CC] bg-[#EEF8F3] px-3 py-2 text-sm font-semibold text-[#11312B] hover:bg-[#E1F3EA]"
+                className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-[#BBD8CC] bg-[#EEF8F3] px-3 py-2 text-[15px] font-semibold text-[#11312B] hover:bg-[#E1F3EA]"
               >
                 <SignInDoorIcon className="size-4 text-[#047C61]" />
                 <span>{hasPatientSession ? "Patient portal" : "Patient sign-in"}</span>
@@ -592,7 +592,7 @@ export function LandingNavbar() {
                 to={destinations.enterWorkspace.to}
                 state={destinations.enterWorkspace.state}
                 onClick={closeMenu}
-                className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl bg-[#047C61] px-3 py-2 text-sm font-semibold text-white hover:bg-[#036450]"
+                className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl bg-[#047C61] px-3 py-2 text-[15px] font-semibold text-white hover:bg-[#036450]"
               >
                 <span>{hasStaffSession ? "Open workspace" : "Enter workspace"}</span>
                 <ArrowRight aria-hidden="true" className="size-4" />

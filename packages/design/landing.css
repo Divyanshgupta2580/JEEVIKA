@@ -22,8 +22,7 @@
 }
 .ds-site .ds-nav {
   height: 64px;
-  max-width: 1440px;
-  margin: auto;
+  width: 100%;
   padding: 0 5%;
   display: flex;
   align-items: center;
@@ -36,7 +35,7 @@
   display: flex;
   gap: 28px;
   color: #50645b;
-  font-size: 13px;
+  font-size: 15px;
   font-weight: 600;
 }
 .ds-nav nav a:hover {
@@ -71,7 +70,7 @@
 .ds-site .ds-button-small {
   min-height: 38px;
   padding: 8px 16px;
-  font-size: 12px;
+  font-size: 14px;
 }
 .ds-site .ds-button-secondary {
   color: var(--ayu-ink);
@@ -621,7 +620,7 @@
   }
   .ds-site .ds-button-small {
     padding: 7px 12px;
-    font-size: 11px;
+    font-size: 13px;
     min-height: 36px;
   }
   .ds-hero-inner {

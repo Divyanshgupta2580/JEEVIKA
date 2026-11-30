@@ -395,14 +395,14 @@ export function KioskIntake() {
                 true,
               )
             }
-            className="jvk-kiosk-urgent-btn jvk-kiosk-compact-btn inline-flex items-center gap-2 rounded-xl bg-[#EE3D3D] px-4 py-2.5 text-[15px] font-semibold text-white shadow-[0_6px_16px_rgba(238,61,61,0.22)] transition-colors hover:bg-[#D72C2C] active:bg-[#B91C1C] cursor-pointer"
+            className="jvk-kiosk-urgent-btn jvk-kiosk-compact-btn inline-flex items-center gap-2 rounded-xl bg-[#EE3D3D] px-4 py-2.5 text-base font-semibold text-white shadow-[0_6px_16px_rgba(238,61,61,0.22)] transition-colors hover:bg-[#D72C2C] active:bg-[#B91C1C] cursor-pointer"
           >
             <PhoneCall aria-hidden="true" className="size-4 shrink-0" />
             <span>{guide[8]}</span>
           </button>
         )}
       </header>
-      <div className="jvk-kiosk-card">
+      <div className="jvk-kiosk-card mx-auto w-full max-w-[872px]">
         {step === 7 && (
           <img
             src="/assets/kiosk/kiosk-token-botanical.png"

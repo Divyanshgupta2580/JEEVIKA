@@ -120,7 +120,7 @@ class _PortalSelectionScreenState extends ConsumerState<PortalSelectionScreen> {
           ],
         ),
       ),
-      bottomNavigationBar: _buildFloatingBottomBar(context),
+      bottomNavigationBar: _buildBottomBar(context),
     );
   }
 
@@ -642,24 +642,23 @@ class _PortalSelectionScreenState extends ConsumerState<PortalSelectionScreen> {
   // ---------------------------------------------------------------------------
   // HOSPITAL & CLINICAL OPERATIONS ACCORDION
   // ---------------------------------------------------------------------------
-  Widget _buildFloatingBottomBar(BuildContext context) {
-    return SafeArea(
-      top: false,
-      child: Container(
-        margin: const EdgeInsets.fromLTRB(10, 0, 10, 10),
-        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(28),
-          border: Border.all(color: const Color(0xFFE2E8F0)),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.08),
-              blurRadius: 18,
-              offset: const Offset(0, 4),
-            ),
-          ],
-        ),
+  Widget _buildBottomBar(BuildContext context) {
+    return Container(
+      margin: const EdgeInsets.only(bottom: 10),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        border: const Border(top: BorderSide(color: Color(0xFFE2E8F0))),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.08),
+            blurRadius: 18,
+            offset: const Offset(0, 4),
+          ),
+        ],
+      ),
+      child: SafeArea(
+        top: false,
+        minimum: const EdgeInsets.all(4),
         child: Row(
           children: [
             Expanded(
@@ -722,7 +721,7 @@ class _PortalSelectionScreenState extends ConsumerState<PortalSelectionScreen> {
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
-                fontSize: 9.5,
+                fontSize: 12,
                 fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
                 color: color,
               ),
