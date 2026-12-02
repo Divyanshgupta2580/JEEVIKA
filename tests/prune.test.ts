@@ -1,5 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { app } from "../backend/src/index";
+import { singleFlight } from "../backend/src/modules/prune/single-flight";
+import { tokenHash } from "../backend/src/security";
 import { phase4Fixture } from "./phase4-fixture";
 
 let fixture: Awaited<ReturnType<typeof phase4Fixture>>;
@@ -206,13 +208,20 @@ describe("Prune AI Gateway", () => {
       provider.mockRestore();
     }
   });
-  it("does not persist a provider response completed after a concurrent cache clear", async () => {
+  it("does not deliver or persist a provider response completed after a concurrent cache clear", async () => {
     const outgoing = pendingResult<void>();
     const upstream = pendingResult<Response>();
-    const provider = vi.spyOn(globalThis, "fetch").mockImplementation(() => {
-      outgoing.resolve(undefined);
-      return upstream.promise;
-    });
+    const provider = vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementationOnce(() => {
+        outgoing.resolve(undefined);
+        return upstream.promise;
+      })
+      .mockImplementation(async () =>
+        Response.json({
+          choices: [{ message: { content: "New generation." } }],
+        }),
+      );
     const bindings = {
       PRUNE_API_KEY: "test-provider-key",
       PRUNE_MODEL: "concurrency-fixture",
@@ -229,17 +238,33 @@ describe("Prune AI Gateway", () => {
         method: "DELETE",
       });
       expect(clear.status).toBe(200);
+      const fresh = await fixture.request("/prune/gateway/check", {
+        token: superAdmin,
+        method: "POST",
+        bindings,
+      });
+      expect(await fresh.json()).toMatchObject({ response: "New generation." });
       upstream.resolve(
         Response.json({
           choices: [{ message: { content: "Provider check completed." } }],
         }),
       );
-      expect((await pending).status).toBe(200);
+      expect((await pending).status).toBe(503);
+      expect(provider).toHaveBeenCalledTimes(2);
       expect(
         await (
           await fixture.request("/prune/cache", { token: superAdmin })
         ).json(),
-      ).toMatchObject({ entries: 0 });
+      ).toMatchObject({ entries: 1 });
+      const warm = await fixture.request("/prune/gateway/check", {
+        token: superAdmin,
+        method: "POST",
+        bindings,
+      });
+      expect(await warm.json()).toMatchObject({
+        response: "New generation.",
+        provenance: "LOCAL_CACHE",
+      });
     } finally {
       upstream.resolve(new Response(null, { status: 503 }));
       provider.mockRestore();
@@ -251,6 +276,14 @@ describe("Prune AI Gateway", () => {
       .spyOn(globalThis, "fetch")
       .mockResolvedValue(new Response(null, { status: 503 }));
     try {
+      expect(
+        (
+          await fixture.request("/prune/cache", {
+            token: superAdmin,
+            method: "DELETE",
+          })
+        ).status,
+      ).toBe(200);
       const response = await fixture.request("/prune/gateway/check", {
         token: superAdmin,
         method: "POST",
@@ -272,6 +305,416 @@ describe("Prune AI Gateway", () => {
       provider.mockRestore();
     }
   });
+
+  it.each([5, 10, 25])(
+    "serves %i equivalent cold requests with one provider call",
+    async (concurrency) => {
+      using provider = vi
+        .spyOn(globalThis, "fetch")
+        .mockImplementation(async () => {
+          await new Promise((resolve) => setTimeout(resolve, 80));
+          return Response.json({
+            choices: [{ message: { content: "Contact the clinic." } }],
+          });
+        });
+      const check = () =>
+        fixture.request("/prune/gateway/check", {
+          method: "POST",
+          token: superAdmin,
+          bindings: {
+            PRUNE_API_KEY: "test-provider-key",
+            PRUNE_MODEL: `burst-${concurrency}`,
+          },
+        });
+      const status = async () =>
+        (await fixture.request("/prune/status", { token: superAdmin })).json<{
+          requests: number;
+          coalescedWaiters: number;
+          upstreamRequests: number;
+          upstreamSuccesses: number;
+          cacheWrites: number;
+          localCacheHits: number;
+        }>();
+      const before = await status();
+      const responses = await Promise.all(
+        Array.from({ length: concurrency }, check),
+      );
+      expect(responses.map((response) => response.status)).toEqual(
+        Array(concurrency).fill(200),
+      );
+      expect(provider).toHaveBeenCalledTimes(1);
+      expect(await (await check()).json()).toMatchObject({
+        provenance: "LOCAL_CACHE",
+      });
+      expect(provider).toHaveBeenCalledTimes(1);
+      expect(await status()).toMatchObject({
+        requests: before.requests + concurrency + 1,
+        coalescedWaiters: before.coalescedWaiters + concurrency - 1,
+        upstreamRequests: before.upstreamRequests + 1,
+        upstreamSuccesses: before.upstreamSuccesses + 1,
+        cacheWrites: before.cacheWrites + 1,
+        localCacheHits: before.localCacheHits + 1,
+      });
+    },
+  );
+  it.each([
+    401,
+    429,
+    500,
+    503,
+    "redirect",
+    "invalid JSON",
+    "unsupported",
+    "oversized",
+  ] as const)(
+    "coalesces upstream failure %s without caching it and recovers",
+    async (fault) => {
+      const failingResponse = () => {
+        if (typeof fault === "number")
+          return new Response(null, { status: fault });
+        if (fault === "redirect")
+          return Response.redirect("https://fixture.invalid/no-egress", 302);
+        if (fault === "invalid JSON") return new Response("{");
+        if (fault === "unsupported") return Response.json({ choices: [] });
+        return new Response(" ".repeat(32_769));
+      };
+      const success = () =>
+        Response.json({
+          choices: [{ message: { content: "Contact the clinic." } }],
+        });
+      let failing = true;
+      using provider = vi
+        .spyOn(globalThis, "fetch")
+        .mockImplementation(async () => {
+          await new Promise((resolve) => setTimeout(resolve, 50));
+          return failing ? failingResponse() : success();
+        });
+      const check = () =>
+        fixture.request("/prune/gateway/check", {
+          token: superAdmin,
+          method: "POST",
+          bindings: {
+            PRUNE_API_KEY: "test-provider-key",
+            PRUNE_MODEL: `fault-${fault}`,
+          },
+        });
+      const count = () =>
+        fixture.db
+          .prepare(
+            "SELECT COUNT(*) AS n FROM prune_gateway_cache WHERE org_id = 'demo'",
+          )
+          .first();
+      const before = await count();
+      const failed = await Promise.all(Array.from({ length: 5 }, check));
+      expect(failed.map((result) => result.status)).toEqual(Array(5).fill(503));
+      for (const response of failed)
+        expect(await response.json()).toEqual({
+          error: "Prune did not return a usable response.",
+        });
+      expect(provider).toHaveBeenCalledTimes(1);
+      expect(await count()).toEqual(before);
+      failing = false;
+      expect((await check()).status).toBe(200);
+      expect(provider).toHaveBeenCalledTimes(2);
+    },
+  );
+
+  it("partitions simultaneous checks by tenant, model, provider credential and egress policy", async () => {
+    using provider = vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementation(async (_url, options) => {
+        const request = JSON.parse(String(options?.body)) as { model: string };
+        await new Promise((resolve) => setTimeout(resolve, 75));
+        return Response.json({
+          choices: [{ message: { content: request.model } }],
+        });
+      });
+    const check = (
+      token: string,
+      model: string,
+      credential: string,
+      bindings = {},
+    ) =>
+      fixture.request("/prune/gateway/check", {
+        token,
+        method: "POST",
+        bindings: {
+          PRUNE_API_KEY: credential,
+          PRUNE_MODEL: model,
+          ...bindings,
+        },
+      });
+    const all = await Promise.all([
+      check(superAdmin, "partition-a", "fixture-a"),
+      check(superAdmin, "partition-b", "fixture-a"),
+      check(superAdmin, "partition-a", "fixture-b"),
+      check(superAdmin, "partition-a", "fixture-a", { ENVIRONMENT: "staging" }),
+      check(foreignAdmin, "partition-a", "fixture-a", {
+        PLATFORM_SUPER_ADMINS: "other-org/admin",
+      }),
+      check(superAdmin, "partition-a", "fixture-a", {
+        ENVIRONMENT: "production",
+      }),
+      check(superAdmin, "partition-a", "fixture-a", {
+        PRUNE_BASE_URL: "https://fixture.invalid",
+      }),
+      fixture.request("/prune/gateway/chat", {
+        token: superAdmin,
+        method: "POST",
+        body: { prompt: "Different synthetic input." },
+        bindings: { PRUNE_API_KEY: "fixture-a", PRUNE_MODEL: "partition-a" },
+      }),
+    ]);
+    expect(all.map(({ status }) => status)).toEqual([
+      200, 200, 200, 200, 200, 503, 503, 503,
+    ]);
+    expect(await all[1]?.json()).toMatchObject({ response: "partition-b" });
+    expect(provider).toHaveBeenCalledTimes(5);
+    expect(
+      await (await check(superAdmin, "partition-a", "fixture-b")).json(),
+    ).toMatchObject({ provenance: "LOCAL_CACHE" });
+    expect(provider).toHaveBeenCalledTimes(5);
+  });
+
+  it("keeps a second authorized user and a changed clinic out of an existing flight", async () => {
+    const started = pendingResult<void>();
+    const originalResult = pendingResult<Response>();
+    using provider = vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementationOnce(() => {
+        started.resolve(undefined);
+        return originalResult.promise;
+      })
+      .mockImplementation(async () =>
+        Response.json({
+          choices: [{ message: { content: "Separate scope." } }],
+        }),
+      );
+    const grant = "demo/admin,demo/sc06-admin";
+    const check = (token: string) =>
+      fixture.request("/prune/gateway/check", {
+        token,
+        method: "POST",
+        bindings: {
+          PLATFORM_SUPER_ADMINS: grant,
+          PRUNE_API_KEY: "test-provider-key",
+          PRUNE_MODEL: "staff-scope",
+        },
+      });
+    fixture.db.raw.exec(`INSERT INTO users (org_id, id, clinic_id, email, role, password_salt, password_hash)
+      SELECT org_id, 'sc06-admin', clinic_id, 'sc06-admin@demo.test', role, password_salt, password_hash
+      FROM users WHERE org_id = 'demo' AND id = 'admin'`);
+    const second = (await fixture.login("sc06-admin")).token;
+    const initial = fixture.db.raw
+      .prepare(
+        "SELECT clinic_id FROM users WHERE org_id = 'demo' AND id = 'admin'",
+      )
+      .get();
+    const alternate = fixture.db.raw
+      .prepare(
+        "SELECT id FROM clinics WHERE org_id = 'demo' AND id <> ? LIMIT 1",
+      )
+      .get(String(initial?.clinic_id));
+    expect(alternate?.id).toBeTypeOf("string");
+    const move = fixture.db.raw.prepare(
+      "UPDATE users SET clinic_id = ? WHERE org_id = 'demo' AND id = 'admin'",
+    );
+    const old = check(superAdmin);
+    await started.promise;
+    try {
+      expect(await (await check(second)).json()).toMatchObject({
+        response: "Separate scope.",
+      });
+      move.run(String(alternate?.id));
+      expect(await (await check(superAdmin)).json()).toMatchObject({
+        response: "Separate scope.",
+      });
+      originalResult.resolve(
+        Response.json({
+          choices: [{ message: { content: "Previous clinic." } }],
+        }),
+      );
+      expect((await old).status).toBe(403);
+      expect(provider).toHaveBeenCalledTimes(3);
+    } finally {
+      originalResult.resolve(new Response(null, { status: 503 }));
+      await old;
+      move.run(String(initial?.clinic_id));
+    }
+  });
+
+  it.each(["revoked", "expired"] as const)(
+    "revalidates a %s coalesced session independently",
+    async (state) => {
+      const waiterToken = (await fixture.login("admin")).token;
+      const providerStarted = pendingResult<void>();
+      const finish = pendingResult<Response>();
+      using provider = vi.spyOn(globalThis, "fetch").mockImplementation(() => {
+        providerStarted.resolve(undefined);
+        return finish.promise;
+      });
+      const check = (token: string) =>
+        fixture.request("/prune/gateway/check", {
+          token,
+          method: "POST",
+          bindings: {
+            PRUNE_API_KEY: "test-provider-key",
+            PRUNE_MODEL: `session-${state}`,
+          },
+        });
+      const authReads: string[] = [];
+      const prepare = fixture.db.prepare.bind(fixture.db);
+      using _db = vi.spyOn(fixture.db, "prepare").mockImplementation((sql) => {
+        if (sql.includes("s.token_hash")) authReads.push(sql);
+        return prepare(sql);
+      });
+      const leader = check(superAdmin);
+      await providerStarted.promise;
+      const priorReads = authReads.length;
+      const waiter = check(waiterToken);
+      try {
+        await vi.waitFor(() => expect(authReads.length).toBe(priorReads + 2), {
+          interval: 5,
+        });
+        const hash = await tokenHash(waiterToken);
+        if (state === "revoked") {
+          fixture.db.raw
+            .prepare(
+              "DELETE FROM sessions WHERE org_id = 'demo' AND token_hash = ?",
+            )
+            .run(hash);
+        } else {
+          fixture.db.raw
+            .prepare(
+              "UPDATE sessions SET expires_at = '2000-01-01' WHERE org_id = 'demo' AND token_hash = ?",
+            )
+            .run(hash);
+        }
+      } finally {
+        finish.resolve(
+          Response.json({
+            choices: [{ message: { content: "Contact the clinic." } }],
+          }),
+        );
+      }
+      expect((await leader).status).toBe(200);
+      expect((await waiter).status).toBe(401);
+      expect(provider).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it("allows another caller to complete when the flight owner cancels", async () => {
+    const providerStarted = pendingResult<void>();
+    const finish = pendingResult<Response>();
+    using provider = vi.spyOn(globalThis, "fetch").mockImplementation(() => {
+      providerStarted.resolve(undefined);
+      return finish.promise;
+    });
+    const cancelled = new AbortController();
+    const check = (signal?: AbortSignal) =>
+      app.request(
+        "http://127.0.0.1/api/v1/prune/gateway/check",
+        {
+          method: "POST",
+          signal,
+          headers: { Authorization: `Bearer ${superAdmin}` },
+        },
+        {
+          DB: fixture.db,
+          ENVIRONMENT: "test",
+          PLATFORM_SUPER_ADMINS: "demo/admin",
+          PRUNE_API_KEY: "test-provider-key",
+          PRUNE_MODEL: "request-cancellation",
+        },
+      );
+    const owner = check(cancelled.signal);
+    await providerStarted.promise;
+    const other = check();
+    try {
+      cancelled.abort();
+      expect((await owner).status).toBe(503);
+    } finally {
+      finish.resolve(
+        Response.json({
+          choices: [{ message: { content: "Contact the clinic." } }],
+        }),
+      );
+    }
+    expect((await other).status).toBe(200);
+    expect(provider).toHaveBeenCalledTimes(1);
+  });
+
+  it("fails closed on cache read errors and serves usable output after a cache write error", async () => {
+    using provider = vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementation(async () =>
+        Response.json({
+          choices: [{ message: { content: "Contact the clinic." } }],
+        }),
+      );
+    const check = () =>
+      fixture.request("/prune/gateway/check", {
+        token: superAdmin,
+        method: "POST",
+        bindings: {
+          PRUNE_API_KEY: "test-provider-key",
+          PRUNE_MODEL: "cache-database-failure",
+        },
+      });
+    const prepare = fixture.db.prepare.bind(fixture.db);
+    let failSql = "cache.response FROM tenant";
+    using _db = vi.spyOn(fixture.db, "prepare").mockImplementation((sql) => {
+      if (sql.includes(failSql)) throw new Error("Injected cache I/O failure");
+      return prepare(sql);
+    });
+    expect((await check()).status).toBe(503);
+    expect(provider).not.toHaveBeenCalled();
+    failSql = "INSERT INTO prune_gateway_cache";
+    expect((await check()).status).toBe(200);
+    expect(provider).toHaveBeenCalledTimes(1);
+    failSql = "nonexistent statement";
+    expect((await check()).status).toBe(200);
+    expect(provider).toHaveBeenCalledTimes(2);
+    expect(await (await check()).json()).toMatchObject({
+      provenance: "LOCAL_CACHE",
+    });
+    expect(provider).toHaveBeenCalledTimes(2);
+  });
+});
+
+it("bounds active keys and callers, releases capacity, and does not retry rejected work", async () => {
+  const join = singleFlight("unavailable");
+  const control = new AbortController();
+  const completion = pendingResult<string>();
+  const run = vi.fn(() => completion.promise);
+  const accept = (key: string, signal = control.signal) =>
+    join(key, signal, run, () => {});
+  const first = Array.from({ length: 16 }, (_, index) => accept(String(index)));
+  const cancelled = new AbortController();
+  const sameKey = Array.from({ length: 31 }, () =>
+    accept("0", cancelled.signal),
+  );
+  expect(await accept("0")).toMatchObject({ disposition: "saturated" });
+  expect(await accept("overflow")).toMatchObject({ disposition: "saturated" });
+  expect(run).toHaveBeenCalledTimes(16);
+  cancelled.abort();
+  expect(
+    (await Promise.all(sameKey)).every(
+      ({ disposition }) => disposition === "cancelled",
+    ),
+  ).toBe(true);
+  const replacement = accept("0");
+  completion.resolve("complete");
+  expect(
+    (await Promise.all([...first, replacement])).every(
+      ({ result }) => result === "complete",
+    ),
+  ).toBe(true);
+  expect(await accept("overflow")).toMatchObject({
+    result: "complete",
+    coalesced: false,
+  });
+  expect(run).toHaveBeenCalledTimes(17);
 });
 
 describe("POS inventory invariants", () => {
