@@ -13,11 +13,18 @@ const result = spawnSync(
     "deploy",
     "--config",
     productionConfig ? "wrangler.jsonc" : "backend/wrangler.jsonc",
-    ...(!deploy ? [
-      "--dry-run", "--outdir",
-      resolve(productionConfig ? "dist/worker-bundle" : "dist/integration-worker"),
-    ] : []),
-    ...(revision ? ["--define", `JEEVIKA_BUILD_REVISION:${JSON.stringify(revision)}`] : []),
+    ...(!deploy
+      ? [
+          "--dry-run",
+          "--outdir",
+          resolve(
+            productionConfig ? "dist/worker-bundle" : "dist/integration-worker",
+          ),
+        ]
+      : []),
+    ...(revision
+      ? ["--define", `JEEVIKA_BUILD_REVISION:${JSON.stringify(revision)}`]
+      : []),
   ],
   { stdio: "inherit", env: { ...process.env, WRANGLER_SEND_METRICS: "false" } },
 );

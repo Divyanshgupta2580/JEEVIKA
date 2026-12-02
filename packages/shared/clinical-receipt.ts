@@ -13,7 +13,10 @@ export type ClinicalReceipt = {
   cgstPaise: number;
   sgstPaise: number;
   igstPaise: number;
-  payments: { method: "cash" | "upi" | "card" | "credit"; amountPaise: number }[];
+  payments: {
+    method: "cash" | "upi" | "card" | "credit";
+    amountPaise: number;
+  }[];
   lines: {
     batchId: string;
     batchNo: string;

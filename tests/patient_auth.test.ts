@@ -1,13 +1,14 @@
 import { afterAll, describe, expect, it } from "vitest";
-import backendApp from "../backend/src/index";
 import { LocalDatabase } from "../backend/local/database";
 import { migrateLocal } from "../backend/local/migrate";
+import backendApp from "../backend/src/index";
 
 const db = new LocalDatabase();
 migrateLocal(db);
 afterAll(() => db.close());
 const env = { DB: db, ENVIRONMENT: "test", PATIENT_SIGNUP_ORG: "org_test" };
-const request = (path: string, init: RequestInit) => backendApp.request(path, init, env);
+const request = (path: string, init: RequestInit) =>
+  backendApp.request(path, init, env);
 
 describe("Mobile Patient Auth & Profile Customization API", () => {
   const testPhone = "+919876543219";
@@ -121,19 +122,19 @@ describe("Mobile Patient Auth & Profile Customization API", () => {
   });
 
   it("updates extended profile via /api/v1/patient/:id/profile", async () => {
-    const res = await request(
-      `/api/v1/patient/${patientId}/profile`,
-      {
-        method: "PUT",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${sessionToken}` },
-        body: JSON.stringify({
-          bloodGroup: "B+",
-          allergies: ["Peanuts", "Dust"],
-          chronicConditions: ["PCOS"],
-          emergencyContact: "+919876543210",
-        }),
+    const res = await request(`/api/v1/patient/${patientId}/profile`, {
+      method: "PUT",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${sessionToken}`,
       },
-    );
+      body: JSON.stringify({
+        bloodGroup: "B+",
+        allergies: ["Peanuts", "Dust"],
+        chronicConditions: ["PCOS"],
+        emergencyContact: "+919876543210",
+      }),
+    });
 
     expect(res.status).toBe(200);
     const data = (await res.json()) as any;
@@ -143,23 +144,20 @@ describe("Mobile Patient Auth & Profile Customization API", () => {
   });
 
   it("updates app preferences via /api/v1/patient/:id/preferences", async () => {
-    const res = await request(
-      `/api/v1/patient/${patientId}/preferences`,
-      {
-        method: "PUT",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${sessionToken}`,
-        },
-        body: JSON.stringify({
-          primaryFocus: "womens_health",
-          primaryModules: ["her", "prescriptions", "yoga"],
-          themeMode: "dark",
-          colorAccent: "her_rose",
-          language: "hi",
-        }),
+    const res = await request(`/api/v1/patient/${patientId}/preferences`, {
+      method: "PUT",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${sessionToken}`,
       },
-    );
+      body: JSON.stringify({
+        primaryFocus: "womens_health",
+        primaryModules: ["her", "prescriptions", "yoga"],
+        themeMode: "dark",
+        colorAccent: "her_rose",
+        language: "hi",
+      }),
+    });
 
     expect(res.status).toBe(200);
     const data = (await res.json()) as any;
@@ -169,47 +167,41 @@ describe("Mobile Patient Auth & Profile Customization API", () => {
   });
 
   it("saves and retrieves Ayurvedic Prakriti profile via /api/v1/patient/:id/ayurveda", async () => {
-    const res = await request(
-      `/api/v1/patient/${patientId}/ayurveda`,
-      {
-        method: "PUT",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${sessionToken}`,
-        },
-        body: JSON.stringify({
-          primaryDosha: "PITTA_KAPHA",
-          secondaryDosha: "VATA",
-          prakritiSummary:
-            "Pitta-dominant constitution with strong metabolic fire and steady stamina.",
-          agniType: "TIKSHNAGNI",
-          koshthaType: "MRIDU",
-          dietaryGuidelines: [
-            "Cooling foods",
-            "Avoid excess chili",
-            "Fresh coconut water",
-          ],
-          yogaRecommendations: [
-            "Sheetali Pranayama",
-            "Moon Salutations",
-            "Sitali Breath",
-          ],
-        }),
+    const res = await request(`/api/v1/patient/${patientId}/ayurveda`, {
+      method: "PUT",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${sessionToken}`,
       },
-    );
+      body: JSON.stringify({
+        primaryDosha: "PITTA_KAPHA",
+        secondaryDosha: "VATA",
+        prakritiSummary:
+          "Pitta-dominant constitution with strong metabolic fire and steady stamina.",
+        agniType: "TIKSHNAGNI",
+        koshthaType: "MRIDU",
+        dietaryGuidelines: [
+          "Cooling foods",
+          "Avoid excess chili",
+          "Fresh coconut water",
+        ],
+        yogaRecommendations: [
+          "Sheetali Pranayama",
+          "Moon Salutations",
+          "Sitali Breath",
+        ],
+      }),
+    });
 
     expect(res.status).toBe(200);
     const data = (await res.json()) as any;
     expect(data.success).toBe(true);
     expect(data.ayurveda.primaryDosha).toBe("PITTA_KAPHA");
 
-    const getRes = await request(
-      `/api/v1/patient/${patientId}/ayurveda`,
-      {
-        method: "GET",
-        headers: { Authorization: `Bearer ${sessionToken}` },
-      },
-    );
+    const getRes = await request(`/api/v1/patient/${patientId}/ayurveda`, {
+      method: "GET",
+      headers: { Authorization: `Bearer ${sessionToken}` },
+    });
     expect(getRes.status).toBe(200);
     const getData = (await getRes.json()) as any;
     expect(getData.ayurveda.primaryDosha).toBe("PITTA_KAPHA");

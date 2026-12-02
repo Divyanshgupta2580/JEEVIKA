@@ -98,9 +98,13 @@ test("mobile intake has no horizontal overflow and server errors are visible", a
       if (failQueue && typeof frame === "string") {
         const request = JSON.parse(frame);
         if (request.method === "GET" && request.path === "/encounters") {
-          socket.send(JSON.stringify({
-            id: request.id, status: 503, body: { error: { message: "Backend temporarily unavailable" } },
-          }));
+          socket.send(
+            JSON.stringify({
+              id: request.id,
+              status: 503,
+              body: { error: { message: "Backend temporarily unavailable" } },
+            }),
+          );
           return;
         }
       }
@@ -136,8 +140,9 @@ test("mobile intake has no horizontal overflow and server errors are visible", a
   );
 });
 
-
-test("socket opens after login, reconnects after interruption, and closes on logout", async ({ page }) => {
+test("socket opens after login, reconnects after interruption, and closes on logout", async ({
+  page,
+}) => {
   const connections: import("@playwright/test").WebSocketRoute[] = [];
   let clientCloses = 0;
   await page.routeWebSocket("**/api/v1/socket", (socket) => {
@@ -156,13 +161,22 @@ test("socket opens after login, reconnects after interruption, and closes on log
   await page.getByLabel("Password", { exact: true }).fill("Dhaaga-demo-2026!");
   await page.getByRole("button", { name: "Sign in to workspace" }).click();
   await expect(page).toHaveURL(/#\/kiosk$/);
-  await page.getByRole("link", { name: "Clinician queue", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Clinic queue", exact: true })).toBeVisible();
+  await page
+    .getByRole("link", { name: "Clinician queue", exact: true })
+    .click();
+  await expect(
+    page.getByRole("heading", { name: "Clinic queue", exact: true }),
+  ).toBeVisible();
   await expect.poll(() => connections.length).toBe(1);
-  await connections[0]?.close({ code: 1012, reason: "Test connection restart" });
+  await connections[0]?.close({
+    code: 1012,
+    reason: "Test connection restart",
+  });
   await expect.poll(() => connections.length).toBe(2);
   await page.getByRole("button", { name: "Refresh", exact: false }).click();
-  await expect(page.getByRole("heading", { name: "Clinic queue", exact: true })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Clinic queue", exact: true }),
+  ).toBeVisible();
   const beforeLogout = clientCloses;
   await page.getByRole("button", { name: "Sign out", exact: false }).click();
   await expect(page).toHaveURL(/#\/login$/);

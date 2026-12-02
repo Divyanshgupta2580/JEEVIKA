@@ -380,13 +380,26 @@ it("posts received stock, dispenses one signed prescription, and balances the le
     };
     const quote = await post(`${pharmacy}/prescriptions/quote`, token, draft);
     if (!quote.ok) {
-      expect((await post(`${pharmacy}/prescriptions`, token, {
-        draft, checkedAt: new Date().toISOString(), approval: "0".repeat(64),
-      })).status).toBe(quote.status);
+      expect(
+        (
+          await post(`${pharmacy}/prescriptions`, token, {
+            draft,
+            checkedAt: new Date().toISOString(),
+            approval: "0".repeat(64),
+          })
+        ).status,
+      ).toBe(quote.status);
       return quote;
     }
-    const { checkedAt, approval } = await quote.json() as { checkedAt: string; approval: string };
-    return post(`${pharmacy}/prescriptions`, token, { draft, checkedAt, approval });
+    const { checkedAt, approval } = (await quote.json()) as {
+      checkedAt: string;
+      approval: string;
+    };
+    return post(`${pharmacy}/prescriptions`, token, {
+      draft,
+      checkedAt,
+      approval,
+    });
   };
   expect((await sign(doctor, deniedEncounter)).status).toBe(404);
   expect((await sign(eastDoctor, patientEncounter)).status).toBe(404);

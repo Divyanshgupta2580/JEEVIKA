@@ -1,11 +1,11 @@
 import { afterEach, beforeEach, expect, it } from "vitest";
+import { demoPassword } from "../backend/local/seed";
 import type {
   HqFinance,
   HqFleet,
   HqStock,
   HqTransfer,
 } from "../packages/shared/hq-command";
-import { demoPassword } from "../backend/local/seed";
 import { phase4Fixture } from "./phase4-fixture";
 
 const hq = "/clinical/command/hq";

@@ -8,7 +8,9 @@ function git(...args: string[]) {
 }
 
 export function buildRevision(): string | null {
-  const supplied = process.env.VERCEL_GIT_COMMIT_SHA ?? process.env.CF_PAGES_COMMIT_SHA ??
+  const supplied =
+    process.env.VERCEL_GIT_COMMIT_SHA ??
+    process.env.CF_PAGES_COMMIT_SHA ??
     process.env.BUILD_REVISION;
   const checkout = validateReleaseRevision(git("rev-parse", "HEAD"));
   if (!checkout) return validateReleaseRevision(supplied);
@@ -22,7 +24,13 @@ export function releaseMetadata(): Plugin {
     name: "jeevika-release-metadata",
     transformIndexHtml() {
       return revision
-        ? [{ tag: "meta", attrs: { name: "jeevika-build-revision", content: revision }, injectTo: "head" }]
+        ? [
+            {
+              tag: "meta",
+              attrs: { name: "jeevika-build-revision", content: revision },
+              injectTo: "head",
+            },
+          ]
         : [];
     },
   };

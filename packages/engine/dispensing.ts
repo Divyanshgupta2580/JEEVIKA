@@ -8,8 +8,10 @@ export function hasRecordedMedicineAllergy(
 ) {
   return allergies.some((entry) => {
     const name = entry.trim().toLowerCase();
-    return name === medicine.salt.trim().toLowerCase() ||
-      name === medicine.brand.trim().toLowerCase();
+    return (
+      name === medicine.salt.trim().toLowerCase() ||
+      name === medicine.brand.trim().toLowerCase()
+    );
   });
 }
 
@@ -39,7 +41,10 @@ export function dispensingPlan(
       continue;
     }
     if (hasRecordedMedicineAllergy(prescription.allergies, line)) {
-      issues.push({ lineId: line.id, reason: "Recorded medicine allergy: clinician review required" });
+      issues.push({
+        lineId: line.id,
+        reason: "Recorded medicine allergy: clinician review required",
+      });
       continue;
     }
     const equivalent = inventory.batches.filter(
@@ -49,7 +54,8 @@ export function dispensingPlan(
         batch.strengthMg === line.strengthMg &&
         batch.form === line.form &&
         !hasRecordedMedicineAllergy(prescription.allergies, batch) &&
-        (batch.skuId === line.skuId || (line.allowEquivalent && !line.nti && !batch.nti)),
+        (batch.skuId === line.skuId ||
+          (line.allowEquivalent && !line.nti && !batch.nti)),
     );
     if (equivalent.length > 200) {
       issues.push({
@@ -93,9 +99,7 @@ export function dispensingPlan(
     }
     const cutoff = courseExpiryCutoff(line.courseEnd);
     const eligible = equivalent.filter(
-      (batch) =>
-        batch.expiry >= cutoff &&
-        batch.available > 0,
+      (batch) => batch.expiry >= cutoff && batch.available > 0,
     );
     function fefo(batches: Inventory["batches"]) {
       let remaining = line.units;

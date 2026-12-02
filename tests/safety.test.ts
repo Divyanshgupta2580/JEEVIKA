@@ -1,13 +1,18 @@
 import { expect, it } from "vitest";
 import { redact, sourceSummary } from "../packages/ai/gateway";
-import { driftRadar, rxToShelf, sentinel, checkHerbDrugInteractions } from "../packages/engine";
+import {
+  checkHerbDrugInteractions,
+  driftRadar,
+  rxToShelf,
+  sentinel,
+} from "../packages/engine";
 import { words } from "../packages/i18n";
 import { demoPlan } from "../packages/shared/demo";
 
 it("herb-drug interaction: flags Aspirin + Guggulu as CONTRAINDICATED", () => {
   const interactions = checkHerbDrugInteractions(
     [{ drug: "Aspirin 300mg" }, { drug: "Clopidogrel 300mg" }],
-    [{ drug: "Triphala Guggulu" }]
+    [{ drug: "Triphala Guggulu" }],
   );
   expect(interactions.length).toBeGreaterThanOrEqual(1);
   expect(interactions.some((i) => i.severity === "CONTRAINDICATED")).toBe(true);
@@ -16,7 +21,7 @@ it("herb-drug interaction: flags Aspirin + Guggulu as CONTRAINDICATED", () => {
 it("herb-drug interaction: flags Metformin + Karela as MODERATE_CAUTION", () => {
   const interactions = checkHerbDrugInteractions(
     [{ drug: "Metformin 500mg" }],
-    [{ drug: "Karela Churna" }]
+    [{ drug: "Karela Churna" }],
   );
   expect(interactions.length).toBe(1);
   expect(interactions[0]?.severity).toBe("MODERATE_CAUTION");

@@ -196,10 +196,21 @@ it("serves the authorized clinic's actual queue and patient directory without fa
       },
     ],
   };
-  const preview = await post("/clinical/pharmacy/prescriptions/quote", doctor, draft);
+  const preview = await post(
+    "/clinical/pharmacy/prescriptions/quote",
+    doctor,
+    draft,
+  );
   expect(preview.status).toBe(200);
-  const { checkedAt, approval } = await preview.json() as { checkedAt: string; approval: string };
-  const signed = await post("/clinical/pharmacy/prescriptions", doctor, { draft, checkedAt, approval });
+  const { checkedAt, approval } = (await preview.json()) as {
+    checkedAt: string;
+    approval: string;
+  };
+  const signed = await post("/clinical/pharmacy/prescriptions", doctor, {
+    draft,
+    checkedAt,
+    approval,
+  });
   expect(signed.status).toBe(201);
   const { id: rx } = (await signed.json()) as { id: string };
   expect(

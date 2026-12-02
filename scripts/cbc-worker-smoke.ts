@@ -13,7 +13,10 @@ import {
   encounterSchema,
   loginResponseSchema,
 } from "../packages/shared/integration";
-import { packSocketDocument, unpackSocketDocument } from "../packages/shared/socket-binary";
+import {
+  packSocketDocument,
+  unpackSocketDocument,
+} from "../packages/shared/socket-binary";
 import oracle from "../tests/fixtures/cbc/parity.json";
 
 mkdirSync(".local", { recursive: true });
@@ -123,12 +126,20 @@ try {
   const protocol = "jeevika.data.v1";
   for (const credential of [undefined, "mock-jwt-token"]) {
     const rejected = await worker.dispatchFetch(socketUrl, {
-      headers: { Upgrade: "websocket", "Sec-WebSocket-Protocol": credential ? `${protocol}, session.${credential}` : protocol },
+      headers: {
+        Upgrade: "websocket",
+        "Sec-WebSocket-Protocol": credential
+          ? `${protocol}, session.${credential}`
+          : protocol,
+      },
     });
     assert.equal(rejected.status, 401);
   }
   const upgraded = await worker.dispatchFetch(socketUrl, {
-    headers: { Upgrade: "websocket", "Sec-WebSocket-Protocol": `${protocol}, session.${token}` },
+    headers: {
+      Upgrade: "websocket",
+      "Sec-WebSocket-Protocol": `${protocol}, session.${token}`,
+    },
   });
   assert.equal(upgraded.status, 101);
   assert.equal(upgraded.headers.get("Sec-WebSocket-Protocol"), protocol);
@@ -154,11 +165,35 @@ try {
     assert.equal(typeof result, "string");
     return JSON.parse(String(result)) as { status: number };
   }
-  assert.equal((await textFrame(JSON.stringify({ id: "queue", path: "/encounters", method: "GET" }))).status, 200);
-  assert.equal((await textFrame(JSON.stringify({ id: "denied", path: "/patients", method: "GET" }))).status, 403);
-  const upload = await textFrame(packSocketDocument({
-    id: "retain", path: documentPath, method: "PUT", retainSource: true, documentType: "application/pdf",
-  }, new TextEncoder().encode("%PDF-1.7\n%synthetic storage boundary fixture").buffer));
+  assert.equal(
+    (
+      await textFrame(
+        JSON.stringify({ id: "queue", path: "/encounters", method: "GET" }),
+      )
+    ).status,
+    200,
+  );
+  assert.equal(
+    (
+      await textFrame(
+        JSON.stringify({ id: "denied", path: "/patients", method: "GET" }),
+      )
+    ).status,
+    403,
+  );
+  const upload = await textFrame(
+    packSocketDocument(
+      {
+        id: "retain",
+        path: documentPath,
+        method: "PUT",
+        retainSource: true,
+        documentType: "application/pdf",
+      },
+      new TextEncoder().encode("%PDF-1.7\n%synthetic storage boundary fixture")
+        .buffer,
+    ),
+  );
   assert.equal(upload.status, 200, JSON.stringify(upload));
   const published = oracle[0];
   assert.ok(published);
@@ -185,11 +220,21 @@ try {
     ?.prediction;
   assert.ok(predicted);
   assert.ok(Math.abs(predicted.score - 0.6528833817519397) <= 1e-12);
-  const source = await frame(JSON.stringify({ id: "source", path: documentPath, method: "GET" }));
-  const buffer = ArrayBuffer.isView(source) ? Uint8Array.from(new Uint8Array(source.buffer, source.byteOffset, source.byteLength)).buffer : source;
+  const source = await frame(
+    JSON.stringify({ id: "source", path: documentPath, method: "GET" }),
+  );
+  const buffer = ArrayBuffer.isView(source)
+    ? Uint8Array.from(
+        new Uint8Array(source.buffer, source.byteOffset, source.byteLength),
+      ).buffer
+    : source;
   assert.ok(buffer instanceof ArrayBuffer);
   const downloaded = unpackSocketDocument(buffer);
-  assert.deepEqual(downloaded.metadata, { id: "source", status: 200, documentType: "application/pdf" });
+  assert.deepEqual(downloaded.metadata, {
+    id: "source",
+    status: 200,
+    documentType: "application/pdf",
+  });
   assert.ok(new TextDecoder().decode(downloaded.bytes).startsWith("%PDF"));
   const denied = await worker.dispatchFetch(
     `http://local/api/v1/cbc/reports/${report.id}/document`,
@@ -202,16 +247,33 @@ try {
   assert.equal(removed.status, 200);
   const bucket = await worker.getR2Bucket("CBC_DOCUMENTS");
   assert.equal((await bucket.list()).objects.length, 0);
-  const logout = await worker.dispatchFetch("http://local/api/v1/auth/logout", { method: "POST", headers });
+  const logout = await worker.dispatchFetch("http://local/api/v1/auth/logout", {
+    method: "POST",
+    headers,
+  });
   assert.equal(logout.status, 200);
   const closed = new Promise<number>((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error("Socket remained open after session revocation")), 5000);
-    socket.addEventListener("close", (event) => {
-      clearTimeout(timer);
-      resolve(event.code);
-    }, { once: true });
+    const timer = setTimeout(
+      () => reject(new Error("Socket remained open after session revocation")),
+      5000,
+    );
+    socket.addEventListener(
+      "close",
+      (event) => {
+        clearTimeout(timer);
+        resolve(event.code);
+      },
+      { once: true },
+    );
   });
-  assert.equal((await textFrame(JSON.stringify({ id: "revoked", path: "/encounters", method: "GET" }))).status, 401);
+  assert.equal(
+    (
+      await textFrame(
+        JSON.stringify({ id: "revoked", path: "/encounters", method: "GET" }),
+      )
+    ).status,
+    401,
+  );
   assert.equal(await closed, 1008);
   console.log(
     "PASS: actual Worker + authenticated WebSocket + D1 + private R2 upload/download + confirmation + frozen inference + source deletion",

@@ -28,7 +28,9 @@ test("public overview and the sessionless kiosk support local Indic fonts and me
   await page.setViewportSize({ width: 1024, height: 768 });
   await page.goto("/erp.html");
   const nav = page.getByRole("navigation", { name: "Public navigation" });
-  await expect(nav.getByRole("link", { name: "Enter workspace" })).toBeVisible();
+  await expect(
+    nav.getByRole("link", { name: "Enter workspace" }),
+  ).toBeVisible();
   await expect(
     nav.getByRole("link", { name: "Patient sign-in" }),
   ).toBeVisible();
@@ -79,8 +81,14 @@ test("public overview and the sessionless kiosk support local Indic fonts and me
   ).toHaveAttribute("lang", "mr-IN");
   await page.getByRole("button", { name: "English" }).click();
   await page.getByRole("button", { name: "Continue", exact: true }).click();
-  await page.getByRole("checkbox", { name: "Use my information for direct care and examination" }).check();
-  await expect(page.getByRole("checkbox", { name: /authorized to consent/ })).toHaveCount(0);
+  await page
+    .getByRole("checkbox", {
+      name: "Use my information for direct care and examination",
+    })
+    .check();
+  await expect(
+    page.getByRole("checkbox", { name: /authorized to consent/ }),
+  ).toHaveCount(0);
   await page.getByRole("button", { name: "Continue", exact: true }).click();
   await page.getByRole("button", { name: "Scan ABHA QR" }).click();
   await expect(
@@ -110,7 +118,9 @@ test("public overview and the sessionless kiosk support local Indic fonts and me
     .click();
   await page.getByRole("button", { name: "Continue", exact: true }).click();
   await expect(
-    page.getByRole("paragraph").filter({ hasText: /Does the pain spread to your left arm/ }),
+    page
+      .getByRole("paragraph")
+      .filter({ hasText: /Does the pain spread to your left arm/ }),
   ).toBeVisible();
   await page.getByRole("button", { name: "Yes", exact: true }).click();
   await expect(page.getByText(/^EMERG-/)).toBeVisible();
@@ -213,8 +223,14 @@ test("a routine kiosk visit can read an image locally, review its text and print
     "BUTTON",
   );
   await page.getByRole("button", { name: "Continue", exact: true }).click();
-  await page.getByRole("checkbox", { name: "Use my information for direct care and examination" }).check();
-  await expect(page.getByRole("checkbox", { name: /authorized to consent/ })).toHaveCount(0);
+  await page
+    .getByRole("checkbox", {
+      name: "Use my information for direct care and examination",
+    })
+    .check();
+  await expect(
+    page.getByRole("checkbox", { name: /authorized to consent/ }),
+  ).toHaveCount(0);
   await page.getByRole("button", { name: "Continue", exact: true }).click();
   await page
     .getByRole("button", { name: "Continue without verification" })

@@ -5,7 +5,11 @@ import {
   evaluatePatientVital,
   type OpdQueueItem,
 } from "../frontend/website/src/features/opd/opdMetricsAndAlerts";
-import { landingRoute, routeAccess, staffNavItems } from "../frontend/website/src/lib/rbac";
+import {
+  landingRoute,
+  routeAccess,
+  staffNavItems,
+} from "../frontend/website/src/lib/rbac";
 
 function makeQueueItem(overrides: Partial<OpdQueueItem> = {}): OpdQueueItem {
   return {
@@ -48,7 +52,10 @@ describe("OPD vitals, metrics, alerts, and RBAC isolation", () => {
     expect(bp.displayValue).toBe("Not recorded");
 
     const hypoxic = evaluatePatientVital(
-      makeQueueItem({ kioskIntake: false, vitals: { bp: "120/80 mmHg", pulse: 80, spo2: 89, temp: "98.6°F" } }),
+      makeQueueItem({
+        kioskIntake: false,
+        vitals: { bp: "120/80 mmHg", pulse: 80, spo2: 89, temp: "98.6°F" },
+      }),
       "spo2",
     );
     expect(hypoxic.status).toBe("critical");
@@ -62,7 +69,10 @@ describe("OPD vitals, metrics, alerts, and RBAC isolation", () => {
       name: "Emergency Case",
       status: "STAT_ALERT",
       symptoms: ["Chest pain"],
-      clinicalReview: { revision: 1, complementaryMedicines: ["Triphala Guggulu"] },
+      clinicalReview: {
+        revision: 1,
+        complementaryMedicines: ["Triphala Guggulu"],
+      },
       soap: {
         subjective: "Chest pain",
         objective: "Recorded",
@@ -103,20 +113,44 @@ describe("OPD vitals, metrics, alerts, and RBAC isolation", () => {
         },
       ],
       casualtyEncounters: [
-        { id: "enc-emergency", name: "Emergency Case", status: "emergency", tokenNumber: "OPD-99" },
+        {
+          id: "enc-emergency",
+          name: "Emergency Case",
+          status: "emergency",
+          tokenNumber: "OPD-99",
+        },
       ],
       casualtyAdmissions: [],
     });
 
-    const statAlerts = alerts.filter((a) => a.encounterId === "enc-emergency" && a.severity === "EMERGENCY");
-    expect(statAlerts.filter((a) => a.sourceModule.includes("Triage Sentinel"))).toHaveLength(1);
-    expect(alerts.some((a) => a.id === "distress:dist-1" && a.severity === "EMERGENCY")).toBe(true);
-    expect(alerts.some((a) => a.id === "outreach:enc-outreach" && a.severity === "HIGH")).toBe(true);
-    expect(alerts.some((a) => a.rawSeverity === "CONTRAINDICATED" && a.severity === "EMERGENCY")).toBe(true);
+    const statAlerts = alerts.filter(
+      (a) => a.encounterId === "enc-emergency" && a.severity === "EMERGENCY",
+    );
+    expect(
+      statAlerts.filter((a) => a.sourceModule.includes("Triage Sentinel")),
+    ).toHaveLength(1);
+    expect(
+      alerts.some(
+        (a) => a.id === "distress:dist-1" && a.severity === "EMERGENCY",
+      ),
+    ).toBe(true);
+    expect(
+      alerts.some(
+        (a) => a.id === "outreach:enc-outreach" && a.severity === "HIGH",
+      ),
+    ).toBe(true);
+    expect(
+      alerts.some(
+        (a) =>
+          a.rawSeverity === "CONTRAINDICATED" && a.severity === "EMERGENCY",
+      ),
+    ).toBe(true);
 
     // Highest priority alerts sort before Medium and Info
     const severities = alerts.map((a) => a.severity);
-    expect(severities.indexOf("INFO")).toBeGreaterThan(severities.indexOf("EMERGENCY"));
+    expect(severities.indexOf("INFO")).toBeGreaterThan(
+      severities.indexOf("EMERGENCY"),
+    );
   });
 
   it("reports honest unavailable metrics on fetch failure and keeps Awaiting Admission unfabricated", () => {
@@ -134,12 +168,26 @@ describe("OPD vitals, metrics, alerts, and RBAC isolation", () => {
     expect(routeAccess("/app/doctor/queue", "DOCTOR")).toBe("Full");
     expect(routeAccess("/app/doctor/consultation", "DOCTOR")).toBe("Full");
 
-    for (const nonDoctor of ["NURSE", "STAT_NURSE", "CASHIER", "HOSPITAL_ADMIN", "CLINIC_ADMIN", "SUPER_ADMIN", "PATIENT"]) {
+    for (const nonDoctor of [
+      "NURSE",
+      "STAT_NURSE",
+      "CASHIER",
+      "HOSPITAL_ADMIN",
+      "CLINIC_ADMIN",
+      "SUPER_ADMIN",
+      "PATIENT",
+    ]) {
       expect(routeAccess("/app/alerts", nonDoctor)).toBe("None");
       expect(routeAccess("/app/doctor/queue", nonDoctor)).toBe("None");
     }
 
     const docNav = staffNavItems("DOCTOR").map((item) => item.label);
-    expect(docNav).toEqual(["OPD Cockpit", "IPD", "Casualty", "AYUSH", "Alerts"]);
+    expect(docNav).toEqual([
+      "OPD Cockpit",
+      "IPD",
+      "Casualty",
+      "AYUSH",
+      "Alerts",
+    ]);
   });
 });
