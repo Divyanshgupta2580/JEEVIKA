@@ -18,9 +18,9 @@ Deterministic rule engines govern safety. Clinicians retain legal and ethical co
 [![React 18](https://img.shields.io/badge/Web-React%2018%20%2B%20Vite-149ECA?logo=react&logoColor=white)](frontend/website)
 [![Flutter](https://img.shields.io/badge/Android%20%2F%20iOS-Flutter-02569B?logo=flutter&logoColor=white)](frontend/app)
 [![Hono API](https://img.shields.io/badge/API-Hono%20%7C%20Node%20%3E%3D%2022.13-E36002?logo=hono&logoColor=white)](backend)
-[![Vitest Passing](https://img.shields.io/badge/Vitest-219%2F219%20Passing-00C853?logo=vitest&logoColor=white)](tests)
+[![Vitest Passing](https://img.shields.io/badge/Vitest-328%2F328%20Local-00C853?logo=vitest&logoColor=white)](tests)
 [![Research](https://img.shields.io/badge/Research-CBC%20%2B%20BreathSense-7256AD)](#research)
-[![ABDM Ready](https://img.shields.io/badge/NHA-ABDM%20Milestone%202%20FHIR%20R4-orange)](packages/engine)
+[![ABDM Demo](https://img.shields.io/badge/ABDM-Demo%20and%20FHIR%20R4-orange)](packages/shared)
 
 [Explore Online](https://jeevika-beta.vercel.app/) · [Explore the product](#product) · [Screenshots](#screenshots) · [Features](#features) · [Architecture](#architecture) · [Algorithms](#algorithms) · [Research](#research) · [Run locally](#run-locally) · [Evidence](#evidence)
 
@@ -38,14 +38,14 @@ Deterministic rule engines govern safety. Clinicians retain legal and ethical co
 <a id="product"></a>
 ## The idea
 
-A person's healthcare story typically fractures at every organizational boundary: walk-in intake fails to reach the physician, prescription forms are blind to real-time dispensary inventory, inpatient room distress calls encounter notification lag, and at-home recovery readings lose clinical grounding. **JEEVIKA preserves continuity of care as one consented, cryptographically verified Patient Thread.** It unites self-service kiosks, outpatient clinician cockpits, inpatient bedside distress cascades, casualty triage sentries, AYUSH clinical support, pharmacy dispensing, and home follow-up while placing deterministic safety rules ahead of generative text models.
+A person's healthcare story typically fractures at every organizational boundary: walk-in intake fails to reach the physician, prescription forms are blind to real-time dispensary inventory, inpatient room distress calls encounter notification lag, and at-home recovery readings lose clinical grounding. **JEEVIKA preserves continuity of care as a consent-controlled Patient Thread.** It unites self-service kiosks, outpatient clinician cockpits, inpatient bedside distress cascades, casualty triage sentries, AYUSH clinical support, pharmacy dispensing, and home follow-up while placing deterministic safety rules ahead of generative text models.
 
 | The thread | What the platform demonstrates | Distinctive mechanism |
 |---|---|---|
-| **Listen and triage** | 9 Indic language voice intake, transcription/translation review, adaptive questions, Phase 1 Autonomous Triage Sentry | Differential safety modal screening ambiguous acidity/gastric complaints for acute myocardial infarction (STEMI) with sub-15ms priority elevation to Casualty Resuscitation Bay 1 |
-| **Review and prescribe** | Clinician consultation queue, source-linked SOAP notes, vitals telemetry, research-only CBC review, Jan Aushadhi generic substitution | Mandatory clinician sign-off; CBC research score is fully isolated from diagnosis and active prescriptions; PMBJP generic substitution yields up to 88% patient savings |
-| **Emergency and inpatient** | Inpatient (IPD) Bedside SOS trigger, two-tier hospital Code Blue cascade, Nurse STAT reporter, Doctor En Route latency telemetry | Direct room-to-bed-to-doctor mapping; sub-5-second floor crash cart dispatch coupled with simultaneous doctor interrupt popover |
-| **Fulfil safely** | Inventory, batch eligibility, generic savings, FEFO dispensing, CDSCO Form 20/21 receipts, and integer-paise POS | Exact salt/strength/form matching, full-course stock constraints, and expiry validation before price ranking; zero float rounding leakage |
+| **Listen and triage** | Multilingual intake, speech review, and adaptive questions | Red-flag rules identify answers that require urgent human review |
+| **Review and prescribe** | Clinician consultation queue, source-linked SOAP notes, vitals telemetry, research-only CBC review, Jan Aushadhi generic substitution | Clinician sign-off, a separate CBC research score, and rules for reviewing eligible generics |
+| **Emergency and inpatient** | Inpatient (IPD) Bedside SOS trigger, two-tier hospital Code Blue cascade, Nurse STAT reporter, Doctor En Route latency telemetry | Bed-linked distress events and authorized clinical acknowledgment |
+| **Fulfil safely** | Inventory, batch eligibility, FEFO dispensing, receipt printing, and integer-paise POS | Exact salt/strength/form matching, full-course stock constraints, and expiry validation before price ranking; zero float rounding leakage |
 | **Stay connected** | Regimen schedules, home biometric observations, nurse review queue, and refill exhaustion risk | Personal baseline change detection (one-sided CUSUM Drift Radar) paired with independent absolute emergency thresholds |
 | **Support daily health** | HER women's health cycle and symptom tracking; Vitalis healthspan metrics; personalized gentle yoga | Explicit contraindication gates, data coverage auditing, and provenance validation before ranking lifestyle advice |
 | **Authenticate and protect** | Public healthcare overview (`/#/`), dedicated Staff Sign-In (`/#/login`), Patient OTP Sign-In (`/#/home/sign-in`), and Role-Based Access Control (RBAC) | Dual authentication portals with demo evaluator roles (`Doctor (OPD)`, `Admin`, `Nurse (IPD)`, `STAT Nurse`, `Clinic Admin`, `Cashier (POS)`) and synthetic ABHA/mobile OTP verification |
@@ -190,7 +190,7 @@ The interfaces below capture the current live JEEVIKA UI across startup initiali
       </a>
       <br />
       <strong>14. Prune AI Gateway (<code>/#/app/prune</code>)</strong><br />
-      <sub>Edge gateway telemetry monitoring AI semantic caching, firewall blocks, latency bounds, and redaction safeguards.</sub>
+      <sub>Synthetic gateway checks, cache telemetry, firewall events, and local redaction preview.</sub>
     </td>
   </tr>
 </table>
@@ -227,7 +227,7 @@ The interfaces below capture the current live JEEVIKA UI across startup initiali
     <tr>
       <td valign="top"><strong>Patient Kiosk (Phase 1)</strong></td>
       <td valign="top">Self-service multilingual hospital reception</td>
-      <td valign="top">9-language audio-guided intake; consent capture; ABHA verification; STEMI red-flag interceptor; QR queue token issuance</td>
+      <td valign="top">Multilingual audio-guided intake, consent capture, simulated ABHA verification, red-flag screening, and QR queue tokens</td>
       <td valign="top"><a href="frontend/website/src/features/patient/KioskIntake.tsx"><code>KioskIntake.tsx</code></a>, <a href="packages/engine"><code>packages/engine</code></a></td>
     </tr>
     <tr>
@@ -257,7 +257,7 @@ The interfaces below capture the current live JEEVIKA UI across startup initiali
     <tr>
       <td valign="top"><strong>Clinic Operations &amp; Pharmacy POS</strong></td>
       <td valign="top">Single-clinic operations &amp; FEFO dispensing</td>
-      <td valign="top">Prescription-to-shelf FEFO allocation, loose tablet dispensing, barcode verification, GST billing, and CDSCO Form 20/21 compliance</td>
+      <td valign="top">Prescription-to-shelf FEFO allocation, inventory and receipt traceability, GST billing, and journal reconciliation</td>
       <td valign="top"><a href="frontend/website/src/components/ClinicalPharmacy.tsx"><code>ClinicalPharmacy.tsx</code></a>, <a href="frontend/website/src/components/ClinicAdminDashboard.tsx"><code>ClinicAdminDashboard.tsx</code></a></td>
     </tr>
     <tr>
@@ -269,7 +269,7 @@ The interfaces below capture the current live JEEVIKA UI across startup initiali
     <tr>
       <td valign="top"><strong>Maritime Swarm &amp; Prune AI</strong></td>
       <td valign="top">Background safety &amp; AI privacy gateway</td>
-      <td valign="top">Clinical/vernacular/supply sentinel swarm plus semantic prompt cache, injection WAF, and PII scrubbing</td>
+      <td valign="top">Labelled clinical, language, and supply simulations plus a synthetic Prune availability check, prompt firewall, and local redaction preview</td>
       <td valign="top"><a href="frontend/website/src/components/MaritimeAgentMesh.tsx"><code>MaritimeAgentMesh.tsx</code></a>, <a href="frontend/website/src/components/PruneGatewayDashboard.tsx"><code>PruneGatewayDashboard.tsx</code></a></td>
     </tr>
   </tbody>
@@ -338,7 +338,7 @@ flowchart TB
   end
 
   subgraph GatewayTier["Security, AI Gateway &amp; WAF Tier"]
-    PRUNE["Prune AI Gateway<br/>Semantic Cache · Prompt WAF · PII Redactor"]:::compute
+    PRUNE["Prune AI Gateway<br/>Synthetic Check · Cache · Prompt Firewall"]:::compute
   end
 
   subgraph ComputeTier["Edge Compute &amp; API Tier"]
@@ -348,7 +348,7 @@ flowchart TB
   end
 
   subgraph AgentTier["Background Audit Swarm"]
-    MARITIME["Maritime Mesh Swarm<br/>Sentinel · Vernacular · Supply Watchdogs"]:::agent
+    MARITIME["Maritime Mesh<br/>Labelled Synthetic Audits"]:::agent
   end
 
   subgraph StorageTier["Resilient Storage Tier"]
@@ -375,7 +375,7 @@ flowchart TB
 | `/api/v1/ops`, `/api/v1/bridge` | Operational inventory control, FEFO batch selection, POS sales, and double-entry ledger | [`backend/src/modules/ops/routes.ts`](backend/src/modules/ops/routes.ts), [`bridge/routes.ts`](backend/src/modules/bridge/routes.ts) |
 | `/api/v1/home`, `/api/v1/patient`, `/api/v1/auth/patient/*` | Patient ABHA/mobile OTP sessions and home companion thread telemetry | [`backend/src/modules/home/routes.ts`](backend/src/modules/home/routes.ts), [`patient_auth/routes.ts`](backend/src/modules/patient_auth/routes.ts) |
 | `/api/v1/maritime` | Maritime sentinel swarm status, telemetry, and synthetic batch clinical audits | [`backend/src/modules/maritime/index.ts`](backend/src/modules/maritime/index.ts) |
-| `/api/v1/prune` | AI semantic caching, prompt firewall evaluation, and PII masking controls | [`backend/src/modules/prune/index.ts`](backend/src/modules/prune/index.ts) |
+| `/api/v1/prune` | Synthetic appointment check with bounded cache reuse, prompt firewall, and local redaction preview | [`backend/src/modules/prune/index.ts`](backend/src/modules/prune/index.ts) |
 | `/api/v1/cbc` | Doctor-authorized synthetic CBC laboratory extraction and research model scoring | [`backend/src/modules/cbc/routes.ts`](backend/src/modules/cbc/routes.ts) |
 | `/api/v1/her`, `/api/v1/vitalis` | Women's health cycle rules (A0–A4) and Vitalis healthspan toolkit (V0–V14) | [`backend/src/modules/her/routes.ts`](backend/src/modules/her/routes.ts), [`vitalis/routes.ts`](backend/src/modules/vitalis/routes.ts) |
 | `/api/v1/platform`, `/api/v1/abdm`, `/api/v1/insurance` | Staff authentication, role validation, ABDM Milestone 2 health records, and claims | [`backend/src/modules/platform/routes.ts`](backend/src/modules/platform/routes.ts) |
@@ -424,7 +424,7 @@ sequenceDiagram
 
 - **Validation:** Zod schemas enforce rigid contract boundaries across all API endpoints. Role-Based Access Control (RBAC) verifies identity on all clinical routes.
 - **Tenant isolation:** Data access enforces strict `org_id` isolation. Clinical encounters are partitioned per registered facility.
-- **Zero-knowledge PII protection:** In-flight regex filters detect and scrub 12-digit Aadhaar and 10-digit mobile numbers prior to any upstream AI model invocation, ensuring DPDP Act 2023 compliance.
+- **Provider privacy:** Prune allows one fixed synthetic prompt for external processing. Redaction preview runs locally. Keep clinical notes, credentials, and identifiers out of diagnostic logs and external test traffic.
 - **Financial precision:** Every price, charge, and ledger transaction is computed in integer paise ($\text{Rupees} \times 100$). Floating-point arithmetic is strictly prohibited in financial paths.
 - **Safety priority:** Red-flag rules possess veto power over generative suggestions. AI models cannot write diagnoses, submit prescriptions, or assign triage priority without explicit clinician authorization.
 
@@ -501,7 +501,7 @@ Rather than outputting a single estimated exhaustion date, ThreadPulse models ad
 | **Tier 1 Floor Alarm Latency** | $< 5.0 \text{ seconds}$ | Immediate crash cart arrival at Room 105 Bed 1 within the golden resus window |
 | **Tier 2 Doctor Notification** | Simultaneous broadcast | Consultant alerted regardless of screen location via non-dismissable interrupt banner |
 | **Telemetry SLA** | Sub-second timestamping | Cryptographically records doctor "En Route" acknowledgment time for clinical audits |
-| **Double-Entry Accounting** | $\sum \text{Debits} = \sum \text{Credits}$ | Integer-paise ledger ensures zero financial discrepancies across OPD/IPD billing |
+| **Double-Entry Accounting** | $\sum \text{Debits} = \sum \text{Credits}$ | Integer-paise ledger and journal balance checks |
 
 ---
 
@@ -564,10 +564,10 @@ BreathSense X investigates non-invasive volatile organic compound (VOC) pattern 
 | **Local-First Storage** | **SQLite (WAL Mode)** | Persistent local encounter, patient, bed, and pharmacy database | Guarantees **local-first operational continuity** during development and offline integration |
 | **Cloud Storage** | **Cloudflare D1** | Distributed multi-tenant edge SQL database | Serverless edge SQL database with strict `org_id` tenant scoping |
 | **Styling & Theme** | **TailwindCSS** | Responsive warm clinical design system | Zero CSS runtime overhead, accessible contrast tokens, and cross-device consistency |
-| **Indic Speech Engine** | **Web Speech API** | Client-side speech recognition and text-to-speech across 9 languages | Runs **on-device in the browser** with server-backed localization strings |
-| **AI Cost & WAF Gateway** | **Prune Pro Gateway** | Clinical semantic caching, prompt injection WAF, and PII redactor | Reduces LLM token costs while scrubbing PII and neutralizing adversarial prompts |
-| **Autonomous Agent Mesh** | **Maritime Cloud Swarm** | Background clinical watchdog (`backend/src/modules/maritime/index.ts`) | Audits AYUSH herb–drug interactions, scribing, and inventory anomalies |
-| **Automated Testing** | **Vitest** | Comprehensive unit, integration, and regulatory test suite | High-performance ESM test runner (219 tests across 25 files execute in ~3.5 seconds) |
+| **Indic Speech Engine** | **Web Speech API** | Browser speech controls and localized guidance | Availability and processing depend on the browser and adapter |
+| **AI Gateway** | **Prune** | Fixed synthetic availability check, isolated cache, and prompt firewall | Bounds provider requests and records attempts, timeouts, and cache reuse |
+| **Workflow simulation** | **Maritime** | Local, labelled synthetic handoff audits | Exercises replay protection and role checks in the simulation |
+| **Automated Testing** | **Vitest** | Unit and integration regression checks | Clinical, API, finance, and provider fixtures |
 | **Bilingual PDF Output** | **jsPDF** | Client-side prescription and emergency token slip generation | Generates crisp clinical tokens and documents directly in the browser |
 
 ---
@@ -585,12 +585,14 @@ BreathSense X investigates non-invasive volatile organic compound (VOC) pattern 
 ```bash
 git clone https://github.com/Divyanshgupta2580/JEEVIKA.git
 cd JEEVIKA
-npm install
+npm ci
+npm ci --prefix frontend/website --ignore-scripts
 ```
 
 ### 2. Verify test suite & type safety
 ```bash
-# Execute all 219 tests across 25 unit and integration suites
+# Check lint and run the regression suite
+npm run lint
 npm test
 
 # Verify strict TypeScript type compliance (root, backend, CBC worker config)
@@ -630,7 +632,7 @@ Open **`http://localhost:8790/#/`** (Option A) or **`http://localhost:5174/#/`**
 | **Public Overview** | `/#/` | Editorial public landing page, workspace tours, and navigation header |
 | **Staff Sign-In Gateway** | `/#/login` | Staff credential authentication & 6 evaluator demo role buttons |
 | **Patient OTP Sign-In** | `/#/home/sign-in` | 14-digit ABHA & mobile OTP login (or password access) for patients |
-| **Patient Kiosk (Phase 1)** | `/#/kiosk` | 9-language voice intake, consent, ABHA verification, STEMI interceptor, & QR token |
+| **Patient Kiosk (Phase 1)** | `/#/kiosk` | Multilingual intake, consent, simulated ABHA, red flags, and QR tokens |
 | **Doctor OPD Cockpit** | `/#/app/doctor` | Attending queue, Speech-to-SOAP notes, generic substitution, & CBC explorer |
 | **Clinical & Operational Alerts** | `/#/app/alerts` | Emergency, High, Medium, and Info clinical warnings feed |
 | **Inpatient Ward (IPD)** | `/#/app/ipd` | Ward bed census, admission workflow, and bedside distress monitoring |
@@ -638,8 +640,8 @@ Open **`http://localhost:8790/#/`** (Option A) or **`http://localhost:5174/#/`**
 | **AYUSH Support Portal** | `/#/app/ayush` | Integrative Ayurveda Prakriti/Agni notes and herb–drug collision safety |
 | **Clinic Operations & POS** | `/#/app/pos` · `/#/app/inventory` | Single-clinic operations, FEFO inventory batches, and pharmacy POS |
 | **Hospital Command Center** | `/#/app/command` | Multi-clinic network governance, bed census, and integer-paise ledger |
-| **Maritime Agent Swarm** | `/#/app/swarm` | Watchdog console for pharmacovigilance, scribing, and supply checks |
-| **Prune AI Gateway** | `/#/app/prune` | Semantic caching dashboard, firewall blocks, and PII redaction metrics |
+| **Maritime Agent Swarm** | `/#/app/swarm` | Labelled workflow simulation and telemetry |
+| **Prune AI Gateway** | `/#/app/prune` | Synthetic provider check, cache telemetry, firewall events, and local redaction preview |
 | **Patient Recovery Thread** | `/#/app/home/thread` | Longitudinal at-home health thread, daily check-ins, HER, and Vitalis |
 
 ---
@@ -647,28 +649,21 @@ Open **`http://localhost:8790/#/`** (Option A) or **`http://localhost:5174/#/`**
 <a id="evidence"></a>
 ## Evidence, status and limitations
 
-The metrics below represent **synthetic mechanism verification benchmarks** measured under test seed conditions, not prospective clinical trial claims. Reproducible with `npm test`.
+Local verification used synthetic fixtures. Clinical validation, regulatory certification, deployment parity, and service capacity in production remain unverified.
 
-| Synthetic benchmark check | JEEVIKA mechanism | Naive comparator | Impact / Delta |
-|---|---:|---:|---|
-| **Unsafe stock selections under allergy/expiry** | **0** | 276 | 100% elimination of unsafe pharmaceutical dispenses |
-| **Injected BP ramps flagged by Drift Radar** | **250 / 250** | 0 | 100% detection of gradual hypertensive drift patterns |
-| **Unchanged BP streams flagged (false alarm)** | **4 / 250** | 0 | 1.6% false positive baseline rate |
-| **Triage Sentry STEMI intercept latency** | **&lt; 15 ms** | &gt; 2.5 hours | Immediate casualty routing vs waiting room collapse |
-| **Bedside SOS Code Blue cascade latency** | **&lt; 5 seconds** | Minutes | Sub-5s crash cart alarm + doctor interrupt notification |
-| **Prune AI semantic cache hit rate** | **76.3%** | 0.0% | Over ₹18,440/month saved per Primary Health Centre |
-| **Adversarial prompt injection interception** | **100%** | 14.2% | Sub-9ms WAF neutralizer barring illegal narcotic overrides |
+| Local check | Measured result |
+|---|---|
+| Vitest | 328 tests passed across 43 files |
+| Chrome lab, matched mobile conditions | Median landing LCP 2.456 s with CLS 0. Median warm doctor workspace reload improved from 519.3 ms to 421.8 ms |
+| Workerd/D1, five-minute mixed clinical workload | 1,500/1,500 completed at five workflows/s, including partial receipts. Ordinary API P95 14.4 ms |
+| Workerd/D1, Prune fixed-prompt check | Five equivalent simultaneous cold requests made one simulated provider call within one isolate. Warm repeats made zero calls |
 
-### Present state vs next steps
+### Integration boundaries
 
-| Capability | Present implemented state | Next clinical milestone |
-|---|---|---|
-| **Core Sentinel & Triage Sentry** | Deterministic TypeScript engine, 9 Indic languages audio guidance, differential safety check modal | Multi-center prospective emergency department validation study |
-| **Doctor Cockpit & Ambient Scribe** | Web Speech API speech-to-SOAP generation, ICD-11 & NAMASTE coding, Jan Aushadhi bioequivalence | Integration with hospital EMR systems and clinical voice models |
-| **IPD Bedside SOS & Code Blue** | Multi-bed distress mapping, two-tier alert cascade, sub-second doctor acknowledgment latency log | Physical nurse call hardware integration and wearable telemetry |
-| **Rx-to-Shelf FEFO Dispensing** | Exact salt/dosage match, integer-paise double-entry ledger, CDSCO receipt generation | Automated central warehouse wholesale supplier API links |
-| **Maritime Agent Cloud** | Distributed sentinel cluster (`backend/src/modules/maritime/index.ts`) auditing AYUSH collisions and scribing | Expanded regional vernacular dialect acoustic model fine-tuning |
-| **Prune AI Cost Gateway** | Vector semantic caching, PII masking, and prompt injection firewall | Automated edge routing across multi-cloud inference providers |
+- **Prune** sends one fixed synthetic appointment prompt when the provider is configured in an eligible environment. Clinical free text stays outside its provider path. Live provider cost and quotas remain unverified.
+- **Maritime and identity** use labelled synthetic demonstrations. Verify real contracts, credentials, and deployment boundaries before enabling live workflows.
+- **Billing** exercises synthetic sandbox checkout, receipts, replay, and entitlements. Live charges need separate authorization.
+- **Clinical decisions** require authorized staff. Research scores and synthetic checks are kept separate from active prescribing. Review the [deployment and migration runbook](docs/DEPLOYMENT.md) for hosted environment prerequisites.
 
 > [!CAUTION]
 > Do not upload real patient records or protected health information (PHI) to development environments or public repositories. This repository represents software architecture, clinical engineering, and algorithmic design intent; it does not replace the licensed medical judgment of a Registered Medical Practitioner.
@@ -692,8 +687,8 @@ JEEVIKA/
 │       ├── ops/ & bridge/         # Inventory, billing & double-entry ledger
 │       ├── home/ & patient_auth/  # Patient OTP login & recovery companion API
 │       ├── her/ & vitalis/        # Women's health (A0-A4) & healthspan (V0-V14) APIs
-│       ├── maritime/              # Background sentinel swarm endpoints
-│       ├── prune/                 # AI semantic caching & prompt firewall
+│       ├── maritime/              # Labelled synthetic workflow audit endpoints
+│       ├── prune/                 # Synthetic provider check, cache & prompt firewall
 │       ├── platform/              # Staff auth, RBAC, ABDM & insurance endpoints
 │       └── cbc/                   # Research-only CBC analysis & OCR endpoints
 ├── frontend/
@@ -712,7 +707,7 @@ JEEVIKA/
 │   ├── benchmarks/                # Synthetic verification results and raw telemetry
 │   ├── images/                    # Platform hero banner and continuity diagrams
 │   └── screenshots/               # Current verified clinical interface showcase
-└── tests/                         # Vitest test suite (25 test files, 219 tests)
+└── tests/                         # Unit and integration regression suites
 ```
 
 ### Read further
