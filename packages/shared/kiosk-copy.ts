@@ -22,7 +22,7 @@ export function kioskSpeechText(
   locale: KioskLanguage,
   prompt: string,
 ): string | undefined {
-  if (Object.hasOwn(spokenHeadings, prompt)) {
+  if (Object.getOwnPropertyDescriptor(spokenHeadings, prompt)) {
     return kioskPrompts[locale][
       spokenHeadings[prompt as keyof typeof spokenHeadings]
     ];

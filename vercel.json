@@ -1,4 +1,5 @@
 {
+  "git": { "deploymentEnabled": false },
   "buildCommand": "npm install --prefix frontend/website && npm run integration:build",
   "outputDirectory": "dist/integration",
   "framework": "vite",

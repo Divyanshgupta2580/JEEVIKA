@@ -17,10 +17,14 @@ jobs:
         run: npm ci
       - name: Install website dependencies
         run: npm ci --prefix frontend/website --ignore-scripts
-      - name: Verify TypeScript Compilation (Strict Mode)
-        run: npm run typecheck
-      - name: Run 172 Clinical Vitest Test Suite
+      - name: Check lint
+        run: npm run lint
+      - name: Type-check and build the website
+        run: npm run integration:build
+      - name: Run Vitest
         run: npm test
+      - name: Bundle the production Worker without deploying
+        run: npm run build:worker
 
   mobile-typecheck:
     name: Mobile Typecheck

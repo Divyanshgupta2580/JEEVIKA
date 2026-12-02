@@ -1,4 +1,5 @@
-import { sourceRevision } from "../../packages/shared/release-revision";
+import { clinicalSchemaTarget } from "../../packages/shared/clinical-migrations";
+import { apiCompatibility, sourceRevision } from "../../packages/shared/release-revision";
 import { sandboxCredentials, sandboxOrg } from "./modules/billing/razorpay";
 import { billingRouter } from "./modules/billing";
 import { Hono, type Context } from "hono";
@@ -382,7 +383,7 @@ export function createIntegrationApp() {
         ? error.status
         : 500;
     if (status === 500) {
-      console.error("[INTEGRATION ERROR]", c.req.path.startsWith("/api/v1/cbc") ? "CBC request failed" : error);
+      console.error(JSON.stringify({ event: "integration-request-failed", status, requestId: c.get("requestId") }));
     }
     return c.json(
       {
@@ -791,6 +792,12 @@ export function createIntegrationApp() {
 
 const app = new Hono<{ Bindings: Env }>();
 
+app.use("/api/v1/*", async (c, next) => {
+  const start = performance.now();
+  await next();
+  c.header("Server-Timing", `app;dur=${(performance.now() - start).toFixed(1)}`);
+});
+
 app.get(dataSocketPath, async (c) => {
   if (typeof WebSocketPair === "undefined") {
     return c.json({ error: "WebSocket upgrade required" }, 426);
@@ -848,6 +855,8 @@ app.get("/healthz", (c) => {
     version: "1.0.0",
     revision: c.env?.CF_VERSION_METADATA?.id ?? null,
     sourceRevision,
+    apiCompatibility,
+    schemaTarget: clinicalSchemaTarget,
     timestamp: new Date().toISOString(),
   });
 });

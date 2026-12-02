@@ -1,10 +1,60 @@
 # Deployment and cost guard
 
-No public deployment exists yet. AWS CLI reports missing credentials; the template
-has not been applied to an AWS account. Local container build/health verification
-is separate from cloud provisioning. No AWS credits have been consumed by this work.
+The current platform uses the [Vercel frontend](https://jeevika-beta.vercel.app/)
+and [Cloudflare Worker API](https://jeevika-api.jeevika-health.workers.dev/healthz).
+Hosted data, provider limits, and deployment parity require separate verification.
 
-## Local demo
+## Build and verify locally
+
+```sh
+npm ci
+npm ci --prefix frontend/website --ignore-scripts
+npm run lint
+npm test
+npm run integration:build
+npm run build:worker
+```
+
+The Worker build is a Wrangler dry run. For a separate local Workerd and D1
+fixture, use `npm run integration:worker:migrate` and then
+`npm run integration:worker:dev`. The Node integration server uses its own
+SQLite adapter. Use synthetic records for either test environment.
+
+## Environment boundaries and promotion
+
+Both Vercel rewrite files target the production Worker. Git auto-deploy is
+disabled in both files, and the website build rejects Vercel's preview
+environment. Provision or identify a separate staging Worker, D1 database and
+provider sandbox before enabling hosted previews or running mutating tests.
+Verify the actual bindings and routes in the hosting accounts before relying on
+the repository configuration.
+
+For a controlled promotion, verify CI and build a clean, reviewed commit.
+Record the current frontend deployment, Worker version, and D1 migration state.
+Compare the frontend HTML release tags and Worker `/healthz` with the candidate.
+The source revision identifies the build input, the Worker revision identifies
+its Cloudflare version, and `schemaTarget` describes the expected migration.
+Read the real migration ledger with `wrangler d1 migrations list DB --remote`
+against the verified account and configuration.
+
+Rehearse the migration against a populated synthetic staging database and
+validate a restore before applying any production schema changes. Confirm the
+backup or recovery point, current application compatibility, and an agreed
+write-pause plan for any restore that could discard committed records. Apply
+compatible additive migrations first, then verify the Worker before promoting
+the frontend. Preserve the previous build references. Roll back the application
+only while it is compatible with the installed schema. Verify the public health
+check and approved workflows after promotion.
+
+API responses include `Server-Timing` for handler duration. Prune reports
+cache hits, joins, attempts, timeouts and failures in tenant-scoped telemetry.
+Production metrics, billing, recovery drills and provider capacity need account
+access and approved staging evidence.
+
+## Historical standalone demo
+
+The following Docker, AWS, and Expo instructions apply to the legacy standalone
+demo. The AWS template was never provisioned or billed as part of this work.
 
 Node >=20.19 and npm: `make demo`. Open http://127.0.0.1:8787. This installs locked
 platform packages, builds and starts the synthetic demo. `make up` uses Docker.

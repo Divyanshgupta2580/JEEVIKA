@@ -1,6 +1,10 @@
 import { spawnSync } from "node:child_process";
 import type { Plugin } from "vite";
-import { validateReleaseRevision } from "../packages/shared/release-revision";
+import { clinicalSchemaTarget } from "../packages/shared/clinical-migrations";
+import {
+  apiCompatibility,
+  validateReleaseRevision,
+} from "../packages/shared/release-revision";
 
 function git(...args: string[]) {
   const result = spawnSync("git", args, { encoding: "utf8" });
@@ -19,19 +23,36 @@ export function buildRevision(): string | null {
 }
 
 export function releaseMetadata(): Plugin {
+  if (process.env.VERCEL_ENV === "preview") {
+    throw new Error(
+      "Vercel previews require an isolated backend. The configured API rewrite targets production.",
+    );
+  }
   const revision = buildRevision();
+  const deployment = process.env.VERCEL_DEPLOYMENT_ID;
+  const values = {
+    "jeevika-api-compatibility": apiCompatibility,
+    "jeevika-schema-target": clinicalSchemaTarget,
+    "jeevika-build-revision": revision,
+    "jeevika-deployment-id":
+      deployment && /^dpl_[a-zA-Z0-9]{6,100}$/.test(deployment)
+        ? deployment
+        : null,
+  };
   return {
     name: "jeevika-release-metadata",
     transformIndexHtml() {
-      return revision
-        ? [
-            {
-              tag: "meta",
-              attrs: { name: "jeevika-build-revision", content: revision },
-              injectTo: "head",
-            },
-          ]
-        : [];
+      return Object.entries(values).flatMap(([name, content]) =>
+        content
+          ? [
+              {
+                tag: "meta",
+                attrs: { name, content },
+                injectTo: "head" as const,
+              },
+            ]
+          : [],
+      );
     },
   };
 }
