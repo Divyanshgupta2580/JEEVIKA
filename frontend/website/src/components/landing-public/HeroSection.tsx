@@ -1,5 +1,7 @@
 import { ArrowRight } from "lucide-react";
-import { landingArtwork } from "@/components/JeevikaLoading";
+import hero480 from "@/assets/care-continuum-480.webp";
+import hero864 from "@/assets/care-continuum-864.webp";
+import hero1400 from "@/assets/care-continuum-1400.webp";
 import { PatientAccessNotice } from "./PatientAccessNotice";
 import { PlatformStatistics } from "./PlatformStatistics";
 import {
@@ -8,6 +10,10 @@ import {
   SectionDivider,
   useScrollToPublicSection,
 } from "./shared";
+
+const heroSource = "/assets/design/care-continuum.jpg";
+const heroSourceSet = `${hero480} 480w, ${hero864} 864w, ${hero1400} 1400w`;
+const heroSizes = "(min-width: 1280px) 794px, (min-width: 1024px) 62vw, (min-width: 640px) 576px, calc(100vw - 32px)";
 
 export function HeroSection() {
   const scrollToSection = useScrollToPublicSection();
@@ -28,7 +34,9 @@ export function HeroSection() {
           className="pointer-events-none hidden lg:block lg:absolute lg:inset-y-0 lg:right-[-2%] lg:w-[62%] xl:right-[-3%] xl:w-[62%]"
         >
           <img
-            src={landingArtwork}
+            src={heroSource}
+            srcSet={heroSourceSet}
+            sizes={heroSizes}
             alt=""
             width={1400}
             height={933}
@@ -104,7 +112,10 @@ export function HeroSection() {
           {/* Mobile/Tablet Hero Illustration */}
           <div data-jvk-entrance="right" className="lg:hidden">
             <img
-              src={landingArtwork}
+              src={heroSource}
+              srcSet={heroSourceSet}
+              sizes={heroSizes}
+              fetchPriority="high"
               alt="Doctor sharing a reassuring consultation moment with a smiling child and her mother"
               width={1400}
               height={933}

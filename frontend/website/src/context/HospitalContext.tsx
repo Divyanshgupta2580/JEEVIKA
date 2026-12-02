@@ -1,10 +1,14 @@
 
-import { createContext, useContext, useEffect, useState, ReactNode } from 'react';
+import { useContext, useEffect, useState, ReactNode } from 'react';
+import { HospitalContext } from './HospitalContextValue';
 import { authService as auth, type StaffUser } from '@/lib/authService';
 import { dataService as db } from '@/lib/dataService';
 import { useSubscription, SubscriptionContextValue } from '@/hooks/useSubscription';
 import { useOperationalNotifications, type Notification } from '@/hooks/useOperationalNotifications';
 import { getStartOfTodayIST } from '@/lib/utils';
+import { landingRoute, routeAccess, staffNavItems } from '@/lib/rbac';
+
+const staffNavigation = { landingRoute, routeAccess, staffNavItems };
 
 // Define Types
 type Profile = {
@@ -49,7 +53,8 @@ type InventoryItem = {
     [key: string]: any;
 };
 
-interface HospitalContextType {
+export interface HospitalContextType {
+    staffNavigation: typeof staffNavigation;
     session: StaffUser | null;
     profile: Profile | null;
     hospital: Hospital | null;
@@ -84,7 +89,7 @@ interface HospitalContextType {
     fetchDashboardStats: (hospitalId?: string, clinicsOverride?: Clinic[]) => Promise<void>;
 }
 
-const HospitalContext = createContext<HospitalContextType | undefined>(undefined);
+
 
 export function HospitalProvider({ children }: { children: ReactNode }) {
     const [session, setSession] = useState<StaffUser | null>(null);
@@ -102,7 +107,9 @@ export function HospitalProvider({ children }: { children: ReactNode }) {
     const [expiringItems, setExpiringItems] = useState<any[]>([]);
     const [activeIPDCount, setActiveIPDCount] = useState(0);
 
-    const rawBilling = useSubscription(profile?.hospital_id);
+    const billingReader = session && ["SUPER_ADMIN", "OWNER", "HOSPITAL_ADMIN", "CLINIC_ADMIN"].includes(session.role);
+    const rawBilling = useSubscription(billingReader && session
+        ? `${session.orgId}/${session.id}/${session.role}` : null);
 
     const activeClinics = clinics.filter(c => c.status !== 'paused');
 
@@ -441,6 +448,7 @@ export function HospitalProvider({ children }: { children: ReactNode }) {
 
     return (
         <HospitalContext.Provider value={{
+            staffNavigation,
             session,
             profile,
             hospital: hospital || null,

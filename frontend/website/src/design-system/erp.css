@@ -1,5 +1,4 @@
 @import '../../../../packages/design/tokens.css';
-@import '../../../../packages/design/landing.css';
 @import './workspace.css';
 /* Scoped compatibility layer for retained ERP utility classes. No workflow logic changes. */
 .ayu-erp{font-family:var(--ayu-font);color:var(--ayu-ink);min-height:100dvh;background:var(--ayu-bg);--background:120 20% 98%;--foreground:164 24% 12%;--card:0 0% 100%;--card-foreground:164 24% 12%;--primary:173 88% 26%;--primary-foreground:0 0% 100%;--secondary:135 20% 95%;--secondary-foreground:164 24% 18%;--muted:135 20% 95%;--muted-foreground:155 8% 38%;--accent:153 40% 93%;--accent-foreground:164 24% 18%;--border:140 15% 88%;--input:140 15% 86%;--ring:173 88% 26%;--sidebar-bg:#fffef9}

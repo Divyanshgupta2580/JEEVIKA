@@ -13,6 +13,10 @@ export type Env = {
   PRUNE_BASE_URL?: string;
   PRUNE_MODEL?: string;
   ASSETS?: { fetch(request: Request): Promise<Response> };
+  BILLING_TEST_ORG?: string;
+  RAZORPAY_TEST_KEY_ID?: string;
+  RAZORPAY_TEST_KEY_SECRET?: string;
+  RAZORPAY_TEST_WEBHOOK_SECRET?: string;
   CBC_DOCUMENTS?: R2Bucket;
   CBC_ENABLED?: string;
   CBC_INFERENCE_ENABLED?: string;

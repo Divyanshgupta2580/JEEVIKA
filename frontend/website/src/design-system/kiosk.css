@@ -115,6 +115,11 @@
     transform 150ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
+.jvk-kiosk-shell .kiosk-intake .jvk-kiosk-language-choice {
+  min-height: var(--ds-touch-kiosk);
+  font-size: var(--ds-kiosk-body-min);
+}
+
 .jvk-kiosk-choice-card[data-selected="true"] {
   border-color: #036953;
   background: linear-gradient(135deg, #067a61 0%, #035f4c 100%);

@@ -10,7 +10,6 @@ import {
     Search, 
     Filter, 
     Trash2,
-    AlertCircle,
     AlertTriangle,
     Bed,
     Calendar,
@@ -22,7 +21,6 @@ import {
     Wrench,
     Activity
 } from 'lucide-react';
-import { Card } from '@/components/ui/basic';
 import { Button } from '@/components/ui/basic';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { useToast } from '@/components/ui/use-toast';

@@ -1,6 +1,9 @@
 import { z } from "zod";
 import { packSocketDocument, unpackSocketDocument } from "../../../../packages/shared/socket-binary";
 import { CLOUDFLARE_API_BASE } from "./api";
+import { registerDataSocket } from "./dataSocketSessions";
+
+export { closeDataSocket } from "./dataSocketSessions";
 
 const protocol = "jeevika.data.v1";
 const responseSchema = z.object({
@@ -135,17 +138,17 @@ class DataSocket {
 }
 
 const sessions = new Map<string, DataSocket>();
-export function closeDataSocket(token: string) {
-  sessions.get(token)?.close();
-  sessions.delete(token);
-}
-
 export function socketRequest(token: string, path: string, method: string, body?: unknown, signal?: AbortSignal, key?: string, document?: { bytes: ArrayBuffer; type: string }, apiBase = CLOUDFLARE_API_BASE) {
   if (signal?.aborted) return Promise.reject(new DOMException("Request cancelled", "AbortError"));
   let socket = sessions.get(token);
   if (!socket) {
-    socket = new DataSocket(token, apiBase);
-    sessions.set(token, socket);
+    const created = new DataSocket(token, apiBase);
+    registerDataSocket(token, () => {
+      sessions.delete(token);
+      created.close();
+    });
+    sessions.set(token, created);
+    socket = created;
   }
   return socket.request(method, path, body, signal, key, document);
 }

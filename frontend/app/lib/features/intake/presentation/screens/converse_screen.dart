@@ -30,7 +30,7 @@ class _ConverseScreenState extends ConsumerState<ConverseScreen> {
     return Scaffold(
       appBar: AppBar(
         title: const Text(
-          "Step 2: Voice Interview",
+          "Step 2: Intake Interview",
           overflow: TextOverflow.ellipsis,
         ),
         leading: IconButton(
@@ -62,7 +62,7 @@ class _ConverseScreenState extends ConsumerState<ConverseScreen> {
                   SizedBox(width: 16),
                   Expanded(
                     child: Text(
-                      "EMERGENCY RED-FLAG INTERCEPTED (<150ms): Acute cardiac/chest pain symptom detected. Priority triage alerted.",
+                      "Urgent symptoms need immediate assessment. Alert clinic staff now.",
                       style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 13),
                     ),
                   ),
@@ -96,7 +96,7 @@ class _ConverseScreenState extends ConsumerState<ConverseScreen> {
                 const SizedBox(width: 16),
                 const Icon(Icons.record_voice_over, color: AppColors.primaryLight, size: 16),
                 const SizedBox(width: 6),
-                const Text("Sarvam Saaras v3", style: TextStyle(fontSize: 12, color: AppColors.primaryLight)),
+                const Text("Speech recognition unavailable", style: TextStyle(fontSize: 12, color: AppColors.primaryLight)),
               ],
             ),
           ),
@@ -122,7 +122,7 @@ class _ConverseScreenState extends ConsumerState<ConverseScreen> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          isPatient ? "Patient (Voice/Touch)" : "JEEVIKA Clinical Scribe",
+                          isPatient ? "Patient" : "JEEVIKA Clinical Scribe",
                           style: TextStyle(
                             fontSize: 11,
                             fontWeight: FontWeight.bold,
@@ -170,7 +170,7 @@ class _ConverseScreenState extends ConsumerState<ConverseScreen> {
                       controller: _textController,
                       style: const TextStyle(fontSize: 13),
                       decoration: InputDecoration(
-                        hintText: "Speak or type symptom...",
+                        hintText: "Type a sample symptom…",
                         hintStyle: const TextStyle(fontSize: 12),
                         filled: true,
                         fillColor: AppColors.background,

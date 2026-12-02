@@ -1,7 +1,7 @@
+import jeevikaLogo from "@/assets/jeevika-logo-480.webp";
 import { createContext, useCallback, useContext, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { Pause, Play } from "lucide-react";
 
-export const landingArtwork = "/assets/design/care-continuum.jpg";
 const splashDismissDurationMs = 300;
 const startupTimeoutMs = 12000;
 
@@ -25,6 +25,7 @@ export function useStartupActive() {
 
 export interface JeevikaLoadingProps {
   embedded?: boolean;
+  preboot?: boolean;
   label?: string;
   exiting?: boolean;
   error?: string | null;
@@ -42,6 +43,7 @@ export interface JeevikaLoadingProps {
  */
 export function JeevikaLoading({
   embedded = false,
+  preboot = false,
   label = "Preparing connected care...",
   exiting = false,
   error = null,
@@ -55,10 +57,14 @@ export function JeevikaLoading({
 
   if (embedded) {
     return (
-      <div className="jvk-loading-screen jvk-loading-embedded" role="status">
+      <div
+        className={preboot ? "jvk-loading-screen jvk-splash-overlay" : "jvk-loading-screen jvk-loading-embedded"}
+        data-jvk-splash={preboot ? "preboot" : undefined}
+        role="status"
+      >
         <img
           className="jvk-splash-logo"
-          src="/assets/logo-jeevika.png"
+          src={jeevikaLogo}
           alt="JEEVIKA"
           width={196}
           height={65}
@@ -231,6 +237,7 @@ export function JeevikaLoading({
         <div className="jvk-splash-corner-left">
           <img
             src="/assets/splash/splash-botanical-left.png"
+            fetchPriority="low"
             alt=""
             width={66}
             height={86}
@@ -253,6 +260,7 @@ export function JeevikaLoading({
           </svg>
           <img
             src="/assets/splash/splash-hospital.png"
+            fetchPriority="low"
             alt=""
             width={302}
             height={216}
@@ -261,6 +269,7 @@ export function JeevikaLoading({
           />
           <img
             src="/assets/splash/splash-ambulance.png"
+            fetchPriority="low"
             alt=""
             width={102}
             height={64}
@@ -269,6 +278,7 @@ export function JeevikaLoading({
           />
           <img
             src="/assets/splash/splash-flowers-left.png"
+            fetchPriority="low"
             alt=""
             width={150}
             height={100}
@@ -324,6 +334,7 @@ export function JeevikaLoading({
 
           <img
             src="/assets/splash/splash-botanical-right.png"
+            fetchPriority="low"
             alt=""
             width={68}
             height={196}
@@ -332,6 +343,7 @@ export function JeevikaLoading({
           />
           <img
             src="/assets/splash/splash-clipboard-stethoscope.png"
+            fetchPriority="low"
             alt=""
             width={162}
             height={146}
@@ -340,6 +352,7 @@ export function JeevikaLoading({
           />
           <img
             src="/assets/splash/splash-sprig-right.png"
+            fetchPriority="low"
             alt=""
             width={88}
             height={64}
@@ -348,6 +361,7 @@ export function JeevikaLoading({
           />
           <img
             src="/assets/splash/splash-flowers-right.png"
+            fetchPriority="low"
             alt=""
             width={86}
             height={92}
@@ -360,7 +374,7 @@ export function JeevikaLoading({
       {/* Main Centered Brand Identity, Status & Progress Indicator */}
       <div className="jvk-splash-center">
         <img
-          src="/assets/logo-jeevika.png"
+          src={jeevikaLogo}
           alt="JEEVIKA"
           width={420}
           height={140}
@@ -408,7 +422,7 @@ export function JeevikaLoading({
 
 type BootPhase = "booting" | "exiting" | "done";
 
-function isLandingPath(pathname: string): boolean {
+export function isLandingPath(pathname: string): boolean {
   const normalized = pathname.replace(/\/$/, "") || "/";
   return normalized === "/" || normalized === "/overview" || normalized === "/landing";
 }
@@ -467,23 +481,9 @@ function settleFonts(limitMs = 300): Promise<void> {
   ]);
 }
 
-function decodeLandingHero(limitMs = 1500): Promise<void> {
-  if (typeof window === "undefined") return Promise.resolve();
-  const img = new Image();
-  img.src = landingArtwork;
-  const decodePromise =
-    typeof img.decode === "function"
-      ? img.decode().catch(() => undefined)
-      : Promise.resolve();
-  return Promise.race([
-    decodePromise,
-    new Promise<void>((resolve) => window.setTimeout(resolve, limitMs)),
-  ]);
-}
-
 /**
  * Coordinates the single initial startup splash screen with real application readiness:
- * - Landing entries pre-decode the above-the-fold hero artwork & fonts.
+ * - The landing hero loads as part of the page, independently of startup readiness.
  * - Staff/clinical deep links wait for HospitalProvider session initialization.
  * - Patient portal entries wait for PatientAppRoute session verification.
  * - Patient Kiosk & public sub-pages preload only their route chunk and never block on optional APIs.
@@ -511,7 +511,6 @@ export function StartupBoot({
   const [resourceReady, setResourceReady] = useState(false);
   const [authReady, setAuthReady] = useState(!needsHospitalAuth && !needsPatientVerify);
   const [bootError, setBootError] = useState<string | null>(null);
-  const [retryToken, setRetryToken] = useState(0);
   const exitTimer = useRef<number | undefined>(undefined);
   const underRef = useRef<HTMLDivElement>(null);
 
@@ -571,10 +570,12 @@ export function StartupBoot({
 
     const runInit = async () => {
       try {
-        if (isLanding) {
-          await Promise.all([settleFonts(320), decodeLandingHero(1500)]);
-        } else {
-          await Promise.all([settleFonts(260), preloadRouteChunk(initialPath)]);
+        if (!isLanding) {
+          await Promise.all([
+            settleFonts(260),
+            import("@/components/layout/WorkspaceStyles"),
+            preloadRouteChunk(initialPath),
+          ]);
         }
         if (active) setResourceReady(true);
       } catch {
@@ -588,7 +589,7 @@ export function StartupBoot({
       active = false;
       window.clearTimeout(guard);
     };
-  }, [initialPath, isLanding, retryToken]);
+  }, [initialPath, isLanding]);
 
   const beginExit = useCallback(() => {
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -626,14 +627,8 @@ export function StartupBoot({
   }, [phase]);
 
   const handleRetry = useCallback(() => {
-    if (needsHospitalAuth || isPatientPortal) {
-      window.location.reload();
-      return;
-    }
-    setResourceReady(false);
-    setBootError(null);
-    setRetryToken((n) => n + 1);
-  }, [needsHospitalAuth, isPatientPortal]);
+    window.location.reload();
+  }, []);
 
   const startupActive = phase !== "done";
   // Mount routes behind splash right at exit (or during booting for PatientAppRoute so its session check executes)
@@ -643,7 +638,7 @@ export function StartupBoot({
     <StartupActiveContext.Provider value={startupActive}>
       <div
         ref={underRef}
-        aria-hidden={phase === "booting" ? true : undefined}
+        aria-hidden={startupActive ? true : undefined}
         className="w-full min-h-dvh"
       >
         {children({ startupActive, mountRoutes })}

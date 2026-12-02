@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
 import { cbcAssets } from "../../scripts/cbc-assets";
+import { releaseMetadata } from "../../scripts/release-metadata";
 
 const __dirname = fileURLToPath(new URL(".", import.meta.url));
 const require = createRequire(import.meta.url);
@@ -21,20 +22,10 @@ const clinicalBrowserFixture: Plugin = {
   },
 };
 
-const revision = process.env.VERCEL_GIT_COMMIT_SHA ?? process.env.BUILD_REVISION;
-const releaseMetadata: Plugin = {
-  name: "jeevika-release-metadata",
-  transformIndexHtml() {
-    return revision && /^[0-9a-f]{40}$/.test(revision)
-      ? [{ tag: "meta", attrs: { name: "jeevika-build-revision", content: revision }, injectTo: "head" }]
-      : [];
-  },
-};
-
 export default defineConfig({
   plugins: [
     cbcAssets() as any,
-    releaseMetadata,
+    releaseMetadata(),
     ...(process.env.INTEGRATION_E2E_CLINICAL === "1" ? [clinicalBrowserFixture] : []),
   ],
   root: __dirname,

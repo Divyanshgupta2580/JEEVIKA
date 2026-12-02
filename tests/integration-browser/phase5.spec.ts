@@ -110,7 +110,7 @@ test("public overview and the sessionless kiosk support local Indic fonts and me
     .click();
   await page.getByRole("button", { name: "Continue", exact: true }).click();
   await expect(
-    page.getByText(/Does the pain spread to your left arm/),
+    page.getByRole("paragraph").filter({ hasText: /Does the pain spread to your left arm/ }),
   ).toBeVisible();
   await page.getByRole("button", { name: "Yes", exact: true }).click();
   await expect(page.getByText(/^EMERG-/)).toBeVisible();

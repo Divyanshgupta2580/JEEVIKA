@@ -27,7 +27,6 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import {
-  EmptyState,
   InlineBanner,
   StatusChip,
 } from "@/components/ui/design-primitives";
@@ -45,7 +44,13 @@ type Status = {
   requests: number;
   cacheHits: number;
   wafBlocks: number;
-  averageLatencyMs: number | null;
+  egressDenials: number;
+  localCacheHits: number;
+  upstreamCacheHits: number;
+  upstreamRequests: number;
+  upstreamFailures: number;
+  localAverageLatencyMs: number | null;
+  upstreamAverageLatencyMs: number | null;
   measuredSavingsPaise: number | null;
 };
 type Cache = { entries: number; lastCachedAt: string | null };
@@ -76,7 +81,7 @@ export function PruneGatewayDashboard({
             Prune AI Gateway
           </h1>
           <p className="text-sm text-[#556C63] mt-1">
-            Secure, efficient, and cost-aware gateway for JEEVIKA’s clinical AI services.
+            Monitor appointment checks, cache activity, and firewall events.
           </p>
         </div>
 
@@ -87,10 +92,10 @@ export function PruneGatewayDashboard({
             </span>
             <div>
               <h2 className="text-base font-bold text-[#0E2420]">
-                Intelligent traffic control for clinical AI
+                Synthetic appointment checks
               </h2>
               <p className="text-xs sm:text-sm text-[#556C63] mt-1 leading-relaxed">
-                Monitor requests, improve performance with semantic cache, and enforce safety with a robust firewall for trusted, cost-efficient AI use across JEEVIKA.
+                Configured sandboxes can send a fixed appointment example to Prune. Redaction previews run locally.
               </p>
             </div>
           </div>
@@ -223,24 +228,26 @@ function GatewayOverview({ canManage }: { canManage: boolean }) {
             : "No requests recorded",
           sublabel: data.requests
             ? `${data.cacheHits} hits across ${data.requests} requests`
-            : "Awaiting first cached inference",
+            : "Awaiting first cache hit",
           icon: Zap,
           tone: "mint" as const,
         },
         {
           label: "Firewall blocks",
           value: String(data.wafBlocks),
-          sublabel: "Intercepted policy violations",
+          sublabel: `${data.egressDenials} requests denied by outbound policy`,
           icon: Shield,
           tone: data.wafBlocks > 0 ? ("rose" as const) : ("mint" as const),
         },
         {
-          label: "Average latency",
+          label: "Average Prune latency",
           value:
-            data.averageLatencyMs === null
+            data.upstreamAverageLatencyMs === null
               ? "Unavailable"
-              : `${data.averageLatencyMs} ms`,
-          sublabel: "Measured edge turnaround",
+              : `${data.upstreamAverageLatencyMs} ms`,
+          sublabel: data.localAverageLatencyMs === null
+            ? "Local cache latency unavailable"
+            : `Local cache average ${data.localAverageLatencyMs} ms`,
           icon: Clock,
           tone: "mint" as const,
         },
@@ -253,7 +260,7 @@ function GatewayOverview({ canManage }: { canManage: boolean }) {
                   style: "currency",
                   currency: "INR",
                 }).format(data.measuredSavingsPaise / 100),
-          sublabel: "Verified inference savings",
+          sublabel: "Requires measured provider cost data",
           icon: Coins,
           tone: "mint" as const,
         },
@@ -298,13 +305,15 @@ function GatewayOverview({ canManage }: { canManage: boolean }) {
             disabled={action.pending || !data.configured}
             onClick={() =>
               void action.run(async () => {
-                const result = await staffApi<{ cached: boolean }>(
+                const result = await staffApi<{ provenance: "LOCAL_CACHE" | "PRUNE_UPSTREAM"; upstreamCacheHit?: boolean | null }>(
                   "/prune/gateway/check",
                   { method: "POST" },
                 );
-                return result.cached
-                  ? "Gateway check served from cache."
-                  : "Prune returned a response.";
+                if (result.provenance === "LOCAL_CACHE")
+                  return "Gateway check served from the JEEVIKA cache.";
+                if (result.upstreamCacheHit)
+                  return "Gateway check served from the Prune cache.";
+                return "Prune returned a response.";
               })
             }
             className="jvk-admin-primary-btn"
@@ -362,7 +371,7 @@ function GatewayOverview({ canManage }: { canManage: boolean }) {
               <div className="flex items-center justify-between gap-2">
                 <div>
                   <h3 className="jvk-admin-serif text-lg font-bold text-[#0E2420]">
-                    Semantic Cache & Latency
+                    Cache & Latency
                   </h3>
                   <p className="text-xs text-[#556C63]">
                     Inspect cached organization responses and purge entries when needed.
@@ -378,7 +387,7 @@ function GatewayOverview({ canManage }: { canManage: boolean }) {
               </div>
               <p className="text-sm text-[#3C544C]">
                 {data.requests > 0
-                  ? `${data.cacheHits} cached hits out of ${data.requests} requests.`
+                  ? `${data.localCacheHits} JEEVIKA hits · ${data.upstreamCacheHits} Prune hits · ${data.upstreamFailures} unavailable out of ${data.upstreamRequests} Prune attempts.`
                   : "No requests recorded in the gateway telemetry store."}
               </p>
             </div>
@@ -390,7 +399,7 @@ function GatewayOverview({ canManage }: { canManage: boolean }) {
                     Firewall Activity & Policies
                   </h3>
                   <p className="text-xs text-[#556C63]">
-                    Prompts and responses intercepted by configured clinical safety rules.
+                    Gateway requests intercepted by configured firewall rules.
                   </p>
                 </div>
                 <Link
@@ -404,7 +413,7 @@ function GatewayOverview({ canManage }: { canManage: boolean }) {
               <p className="text-sm text-[#3C544C]">
                 {data.wafBlocks > 0
                   ? `${data.wafBlocks} firewall block events logged.`
-                  : "Zero policy violations detected across inspected prompts."}
+                  : "No firewall blocks recorded."}
               </p>
             </div>
           </div>
@@ -645,7 +654,7 @@ function RedactionPreview() {
     <form className="space-y-4" onSubmit={submit}>
       <InlineBanner title="Local redaction preview">
         Use synthetic text. Add exact names or addresses one per line to test
-        masking.
+        masking. Pattern matching can miss identifiers.
       </InlineBanner>
       <OperationFeedback success={action.success} error={action.error} />
       <div className="grid gap-4 md:grid-cols-2">

@@ -78,13 +78,13 @@ class AppTheme {
         labelTextStyle: WidgetStateProperty.resolveWith((states) {
           if (states.contains(WidgetState.selected)) {
             return GoogleFonts.plusJakartaSans(
-              fontSize: 12,
+              fontSize: 14,
               fontWeight: FontWeight.w700,
               color: AppColors.primary,
             );
           }
           return GoogleFonts.plusJakartaSans(
-            fontSize: 12,
+            fontSize: 14,
             fontWeight: FontWeight.w500,
             color: AppColors.lightTextMuted,
           );
@@ -201,13 +201,13 @@ class AppTheme {
         labelTextStyle: WidgetStateProperty.resolveWith((states) {
           if (states.contains(WidgetState.selected)) {
             return GoogleFonts.plusJakartaSans(
-              fontSize: 12,
+              fontSize: 14,
               fontWeight: FontWeight.w700,
               color: AppColors.primaryLight,
             );
           }
           return GoogleFonts.plusJakartaSans(
-            fontSize: 12,
+            fontSize: 14,
             fontWeight: FontWeight.w500,
             color: AppColors.textSecondary,
           );

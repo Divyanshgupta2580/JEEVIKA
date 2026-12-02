@@ -16,6 +16,7 @@ import {
 } from "../../packages/shared/contracts";
 import { demoPlan, demoReadings, demoRecord } from "../../packages/shared/demo";
 import { openapi } from "../../packages/shared/openapi";
+import { sourceRevision } from "../../packages/shared/release-revision";
 import { speechGateway } from "../../services/lang-gateway";
 
 type Audit = {
@@ -146,15 +147,17 @@ export function createApp(
       '<!doctype html><html lang="en"><meta charset="utf-8"><title>JEEVIKA API</title><h1>JEEVIKA API v1</h1><p>Synthetic demonstration only.</p><p><a href="/openapi.json">OpenAPI 3.1 specification</a></p><p>POST /api/v1/demo/session returns an opaque token. Supply Authorization: Bearer TOKEN, grant /api/v1/consent, then access records and algorithms.</p></html>',
     ),
   );
-  app.get("/healthz", (c) =>
-    c.json({
+  app.get("/healthz", (c) => {
+    c.header("Cache-Control", "no-store");
+    return c.json({
       status: "ok",
       mode: "synthetic-demo",
       externalClinicalAI: false,
       speechConfigured: speech.stats().configured,
       persistentStorage: false,
-    }),
-  );
+      sourceRevision,
+    });
+  });
   app.get("/api/v1/capabilities", (c) =>
     c.json({
       demo: true,

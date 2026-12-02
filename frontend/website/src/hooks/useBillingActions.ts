@@ -1,211 +1,136 @@
-import { useState } from 'react';
-import { authService as auth } from '@/lib/authService';
-import { dataService as db } from '@/lib/dataService';
-import { useToast } from '@/components/ui/use-toast';
+import { useRef, useState } from "react";
+import { z } from "zod";
+import { billingCheckoutSchema, checkoutSessionSchema } from "../../../../packages/shared/billing";
+import { staffApi } from "@/lib/staffApi";
+import { authService } from "@/lib/authService";
+import { CLOUDFLARE_API_BASE } from "@/lib/api";
 
-/**
- * useBillingActions — provides functions to interact with billing Edge Functions.
- * Handles checkout creation, subscription management, and Razorpay integration.
- * 
- * Razorpay Checkout.js is loaded lazily when needed.
- * If Razorpay keys aren't configured yet, shows a friendly 503 message.
- */
-export function useBillingActions() {
-    const [loading, setLoading] = useState(false);
-    const { toast } = useToast();
-
-    /**
-     * Open Razorpay checkout for a plan upgrade
-     */
-    const initiateCheckout = async (
-        planSlug: string,
-        billingCycle: 'monthly' | 'annual' = 'monthly',
-        onSuccess?: () => void
-    ) => {
-        setLoading(true);
-        try {
-            const session = await auth.getSession();
-            if (!session) {
-                toast({ title: 'Session expired', description: 'Please log in again.', variant: 'destructive' });
-                return;
-            }
-
-            // Call create-checkout Edge Function
-            const res = await db.invokeFunction('create-checkout', {
-                body: { plan_slug: planSlug, billing_cycle: billingCycle },
-                headers: {
-                    Authorization: `Bearer ${session.access_token}`,
-                },
-            });
-
-            if (res.error) {
-                // If it's a Supabase FunctionError, res.error has the details
-                throw new Error(res.error.message || 'Checkout failed');
-            }
-
-            const checkout = res.data;
-
-            if (!checkout) {
-                throw new Error('Received empty response from payment server');
-            }
-
-            // If gateway returns 503 (not configured), show friendly message
-            if (checkout.error && checkout.error.includes('not configured')) {
-                toast({
-                    title: 'Payment Gateway Setup Pending',
-                    description: 'Razorpay integration is being set up. Your plan change has been noted and will be activated once payments are configured.',
-                });
-                return;
-            }
-
-            if (checkout.error) {
-                throw new Error(checkout.error);
-            }
-
-            // If it was a free plan switch (handled server-side), reload
-            if (checkout.success) {
-                toast({ title: 'Plan Updated!', description: checkout.message });
-                onSuccess?.();
-                // Reload to refresh subscription data
-                window.location.reload();
-                return;
-            }
-
-            // Load Razorpay if not already loaded
-            if (!(window as any).Razorpay) {
-                await loadRazorpayScript();
-            }
-
-            if (!(window as any).Razorpay) {
-                toast({
-                    title: 'Payment gateway unavailable',
-                    description: 'Could not load Razorpay. Please try again or contact support.',
-                    variant: 'destructive',
-                });
-                return;
-            }
-
-            // Open Razorpay checkout modal
-            const rzp = new (window as any).Razorpay({
-                key: checkout.key_id,
-                amount: checkout.amount,
-                currency: checkout.currency,
-                name: 'Jeevika',
-                description: checkout.description,
-                order_id: checkout.order_id,
-                prefill: {
-                    name: checkout.hospital_name,
-                    email: checkout.hospital_email,
-                },
-                notes: {
-                    plan_slug: checkout.plan_slug,
-                    billing_cycle: checkout.billing_cycle,
-                },
-                theme: {
-                    color: '#7c3aed', // violet-600
-                },
-                handler: function () {
-                    // Payment successful (also handled by webhook)
-                    toast({ title: 'Payment Successful!', description: `You've been upgraded to the ${checkout.plan_name} plan.` });
-                    onSuccess?.();
-                    // Reload after a short delay to let webhook process
-                    setTimeout(() => window.location.reload(), 2000);
-                },
-                modal: {
-                    ondismiss: function () {
-                        toast({ title: 'Payment cancelled', description: 'No charges were made.' });
-                    },
-                },
-            });
-
-            rzp.open();
-        } catch (error: any) {
-            console.error('Checkout error:', error);
-            toast({
-                title: 'Checkout Error',
-                description: error.message || 'Something went wrong. Please try again.',
-                variant: 'destructive',
-            });
-        } finally {
-            setLoading(false);
-        }
+const callback = z.object({
+  razorpay_order_id: z.string(), razorpay_payment_id: z.string(), razorpay_signature: z.string(),
+});
+type CheckoutOptions = {
+  key: string;
+  order_id: string;
+  amount: number;
+  currency: "INR";
+  name: string;
+  description: string;
+  handler: (value: unknown) => void;
+  modal: { ondismiss: () => void };
+  theme: { color: string };
+};
+type RazorpayInstance = { open(): void; on(event: "payment.failed", listener: () => void): void };
+const razorpayWindow = window as Window & { Razorpay?: new (options: CheckoutOptions) => RazorpayInstance };
+let scriptRequest: Promise<void> | undefined;
+function loadRazorpay() {
+  if (razorpayWindow.Razorpay) return Promise.resolve();
+  scriptRequest ??= new Promise<void>((resolve, reject) => {
+    const script = document.createElement("script");
+    script.src = "https://checkout.razorpay.com/v1/checkout.js";
+    script.onload = () => resolve();
+    script.onerror = () => {
+      scriptRequest = undefined;
+      script.remove();
+      reject(new Error("Razorpay sandbox checkout could not load."));
     };
-
-    /**
-     * Cancel the current subscription (downgrades to Free)
-     */
-    const cancelSubscription = async (onSuccess?: () => void) => {
-        setLoading(true);
-        try {
-            const session = await auth.getSession();
-            const res = await db.invokeFunction('manage-subscription', {
-                body: { action: 'cancel' },
-                headers: {
-                    Authorization: `Bearer ${session?.access_token}`,
-                },
-            });
-
-            if (res.error) throw new Error(res.error.message);
-            if (res.data?.error) throw new Error(res.data.error);
-
-            toast({ title: 'Subscription Cancelled', description: res.data.message || 'Your plan has been downgraded to Free.' });
-            onSuccess?.();
-            setTimeout(() => window.location.reload(), 1000);
-        } catch (error: any) {
-            toast({ title: 'Error', description: error.message, variant: 'destructive' });
-        } finally {
-            setLoading(false);
-        }
-    };
-
-    /**
-     * Switch to a different plan (direct switch, for free/admin use)
-     */
-    const switchPlan = async (planSlug: string, billingCycle?: string, onSuccess?: () => void) => {
-        setLoading(true);
-        try {
-            const session = await auth.getSession();
-            const res = await db.invokeFunction('manage-subscription', {
-                body: { action: 'switch_plan', plan_slug: planSlug, billing_cycle: billingCycle },
-                headers: {
-                    Authorization: `Bearer ${session?.access_token}`,
-                },
-            });
-
-            if (res.error) throw new Error(res.error.message);
-            if (res.data?.error) throw new Error(res.data.error);
-
-            toast({ title: 'Plan Updated', description: res.data.message });
-            onSuccess?.();
-            setTimeout(() => window.location.reload(), 1000);
-        } catch (error: any) {
-            toast({ title: 'Error', description: error.message, variant: 'destructive' });
-        } finally {
-            setLoading(false);
-        }
-    };
-
-    return {
-        loading,
-        initiateCheckout,
-        cancelSubscription,
-        switchPlan,
-    };
+    document.head.append(script);
+  });
+  return scriptRequest;
 }
 
-/**
- * Dynamically load Razorpay Checkout.js script
- */
-function loadRazorpayScript(): Promise<void> {
-    return new Promise((resolve, reject) => {
-        if ((window as any).Razorpay) {
-            resolve();
-            return;
-        }
-        const script = document.createElement('script');
-        script.src = 'https://checkout.razorpay.com/v1/checkout.js';
-        script.onload = () => resolve();
-        script.onerror = () => reject(new Error('Failed to load Razorpay'));
-        document.body.appendChild(script);
+const post = (path: string, body?: unknown, headers?: HeadersInit) =>
+  staffApi<unknown>(`/billing${path}`, { method: "POST", body: body === undefined ? undefined : JSON.stringify(body), headers });
+
+export function useBillingActions(refresh: () => Promise<void>) {
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState("");
+  const [error, setError] = useState("");
+  const pending = useRef(false);
+  const newCheckout = useRef<{ planVersion: string; key: string }>();
+  async function run(action: () => Promise<void>) {
+    if (pending.current) return;
+    pending.current = true;
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try { await action(); }
+    catch (failure) { setError(failure instanceof Error ? failure.message : "Billing status could not be confirmed."); }
+    finally { pending.current = false; setBusy(false); }
+  }
+
+  async function reconcile(path: string, result?: unknown) {
+    const verified = billingCheckoutSchema.parse(result === undefined ? await post(path) : result);
+    await refresh();
+    setNotice(verified.state === "paid"
+      ? "Sandbox payment verified. Billing access is active."
+      : verified.state === "failed"
+        ? "Razorpay reported a failed payment. Access has not changed."
+        : "Payment is not confirmed. Check payment status again before retrying.");
+  }
+
+  const open = (planVersion: string, checkoutId?: string) => run(async () => {
+    if (!checkoutId && newCheckout.current?.planVersion !== planVersion)
+      newCheckout.current = { planVersion, key: crypto.randomUUID() };
+    const path = checkoutId ? `/checkouts/${checkoutId}/resume` : "/checkouts";
+    const { checkout, provider } = checkoutSessionSchema.parse(await post(
+      path, checkoutId ? undefined : { planVersion },
+      checkoutId ? undefined : { "Idempotency-Key": newCheckout.current!.key },
+    ));
+    await refresh();
+    if (!provider) {
+      newCheckout.current = undefined;
+      setNotice("This checkout cannot be reopened. Review its payment status.");
+      return;
+    }
+    const base = `/checkouts/${checkout.id}`;
+    await loadRazorpay();
+    const Checkout = razorpayWindow.Razorpay;
+    if (!Checkout) throw new Error("Razorpay sandbox checkout could not load.");
+    const result = await new Promise<{ outcome: "returned" | "dismissed"; value?: unknown }>((resolve) => {
+      const hosted = new Checkout({
+        key: provider.keyId, order_id: provider.orderId, amount: checkout.amountPaise,
+        currency: checkout.currency, name: "Jeevika Sandbox", description: "Synthetic prepaid billing term",
+        handler: (value) => resolve({ outcome: "returned", value }),
+        modal: { ondismiss: () => resolve({ outcome: "dismissed" }) },
+        theme: { color: "#087466" },
+      });
+      hosted.on("payment.failed", () => { setNotice("Razorpay reported a failed attempt. You can retry or close checkout."); });
+      hosted.open();
     });
+    newCheckout.current = undefined;
+    if (result.outcome === "dismissed") {
+      await post(`${base}/dismiss`);
+      await refresh();
+      setNotice("Checkout closed. Check payment status if a payment may have completed.");
+      return;
+    }
+    const signed = callback.parse(result.value);
+    await reconcile(`${base}/reconcile`, await post(`${base}/verify`, {
+      orderId: signed.razorpay_order_id, paymentId: signed.razorpay_payment_id, signature: signed.razorpay_signature,
+    }));
+  });
+
+  return {
+    busy, notice, error, open,
+    checkStatus: (id: string) => run(() => reconcile(`/checkouts/${id}/reconcile`)),
+    cancel: () => run(async () => {
+      await post("/subscription/cancel");
+      await refresh();
+      setNotice("Cancellation recorded. Access continues through the paid term.");
+    }),
+    exportHistory: () => run(async () => {
+      const session = await authService.getSession();
+      if (!session) throw new Error("Sign in again to continue.");
+      const response = await fetch(`${CLOUDFLARE_API_BASE}/billing/history/export`, {
+        headers: { Authorization: `Bearer ${session.access_token}` }, cache: "no-store",
+      });
+      if (!response.ok) throw new Error("Billing history export is unavailable for this session.");
+      const url = URL.createObjectURL(await response.blob());
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = "sandbox-billing-history.csv";
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }),
+  };
 }

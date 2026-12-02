@@ -4,6 +4,13 @@ import { websiteClinicianCopy } from "./website-clinician";
 import { websiteDashboardCopy } from "./website-dashboard";
 import { websiteFinanceCopy } from "./website-finance";
 import { websiteMarketingCopy } from "./website-marketing";
+import {
+  getWebsiteLocale,
+  setWebsiteLocale,
+  type WebsiteLocale,
+  websiteLocaleEvent,
+  websiteLocales,
+} from "./website-preferences";
 import { websitePublicCopy } from "./website-public";
 import { websiteRoutedCopy } from "./website-routed";
 import { websiteRoutesExtraCopy } from "./website-routes-extra";
@@ -14,14 +21,12 @@ import { websiteSettingsCopy } from "./website-settings";
  * Medical records and patient-entered values are deliberately never translated
  * by this UI layer. Add only fixed interface copy here.
  */
-export const websiteLocales = {
-  "en-IN": "English",
-  "hi-IN": "हिन्दी",
-  "pa-IN": "ਪੰਜਾਬੀ",
-  "ta-IN": "தமிழ்",
-} as const;
-
-export type WebsiteLocale = keyof typeof websiteLocales;
+export {
+  getWebsiteLocale,
+  setWebsiteLocale,
+  type WebsiteLocale,
+  websiteLocales,
+};
 
 type Copy = Record<WebsiteLocale, string>;
 
@@ -2408,19 +2413,7 @@ for (const [english, translations] of Object.entries(copy)) {
     reverseCopy.set(translated, english);
 }
 
-const localeStorageKey = "jeevika.website.locale";
 const supportedLocales = Object.keys(websiteLocales) as WebsiteLocale[];
-
-export function getWebsiteLocale(): WebsiteLocale {
-  try {
-    const saved = localStorage.getItem(localeStorageKey);
-    if (saved && supportedLocales.includes(saved as WebsiteLocale))
-      return saved as WebsiteLocale;
-  } catch {
-    // Private browsing can disable storage; English remains a safe default.
-  }
-  return "en-IN";
-}
 
 function normalize(text: string): string {
   return text.replace(/\s+/g, " ").trim();
@@ -2540,19 +2533,10 @@ export function applyWebsiteLocale(root: Node, locale: WebsiteLocale) {
   document.documentElement.lang = locale;
 }
 
-export function setWebsiteLocale(locale: WebsiteLocale) {
-  try {
-    localStorage.setItem(localeStorageKey, locale);
-  } catch {
-    // The selected language remains active for this page view.
-  }
-  document.dispatchEvent(
-    new CustomEvent("jeevika:locale-change", { detail: locale }),
-  );
-}
-
-export function startWebsiteLocalization(): () => void {
-  let locale = getWebsiteLocale();
+export function startWebsiteLocalization(
+  initialLocale = getWebsiteLocale(),
+): () => void {
+  let locale = initialLocale;
   applyWebsiteLocale(document.documentElement, locale);
   const observer = new MutationObserver((mutations) => {
     for (const mutation of mutations) {
@@ -2601,7 +2585,7 @@ export function startWebsiteLocalization(): () => void {
       },
     );
   };
-  document.addEventListener("jeevika:locale-change", update);
+  document.addEventListener(websiteLocaleEvent, update);
   const onChange = (event: Event) => {
     const target = event.target;
     if (
@@ -2619,7 +2603,7 @@ export function startWebsiteLocalization(): () => void {
   );
   return () => {
     observer.disconnect();
-    document.removeEventListener("jeevika:locale-change", update);
+    document.removeEventListener(websiteLocaleEvent, update);
     document.removeEventListener("change", onChange);
   };
 }

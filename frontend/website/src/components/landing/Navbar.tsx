@@ -73,8 +73,8 @@ const Navbar: React.FC = () => {
   }, [isOpen]);
 
   return (
-    <nav className={`fixed w-full z-50 transition-all duration-300 ${scrolled ? 'bg-white shadow-sm py-3 border-b border-slate-100' : 'bg-white py-4 border-b border-transparent'}`}>
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+    <nav aria-label="Public navigation" className={`fixed inset-x-0 z-50 transition-all duration-300 ${scrolled ? 'bg-white shadow-sm py-3 border-b border-slate-100' : 'bg-white py-4 border-b border-transparent'}`}>
+      <div className="w-full px-4 sm:px-6 lg:px-8">
         <div className="flex justify-between items-center">
           <Link to="/" className="flex items-center gap-2">
             <img
@@ -84,13 +84,13 @@ const Navbar: React.FC = () => {
             />
           </Link>
 
-          <div className="hidden md:flex items-center space-x-8">
+          <div className="hidden items-center gap-4 md:flex lg:gap-8">
             {navLinks.map((link) => (
               link.isSection ? (
                 <button
                   key={link.name}
                   onClick={() => handleNavClick(link)}
-                  className="text-sm font-medium text-slate-600 hover:text-slate-900 transition-colors"
+                  className="text-[15px] font-medium text-slate-600 hover:text-slate-900 transition-colors lg:text-base"
                 >
                   {link.name}
                 </button>
@@ -98,7 +98,7 @@ const Navbar: React.FC = () => {
                 <Link
                   key={link.name}
                   to={link.path}
-                  className={`text-sm font-medium transition-colors ${location.pathname === link.path ? 'text-primary' : 'text-slate-600 hover:text-slate-900'}`}
+                  className={`text-[15px] font-medium transition-colors lg:text-base ${location.pathname === link.path ? 'text-primary' : 'text-slate-600 hover:text-slate-900'}`}
                 >
                   {link.name}
                 </Link>
@@ -115,7 +115,7 @@ const Navbar: React.FC = () => {
                   localStorage.setItem('lastActiveView', 'admin');
                 }
               }}
-              className="bg-primary hover:opacity-90 px-6 py-2.5 rounded-xl text-sm font-semibold shadow-md shadow-blue-500/20 transition-all text-white flex items-center gap-1.5"
+              className="bg-primary hover:opacity-90 px-4 py-2.5 lg:px-6 rounded-xl text-[15px] lg:text-base font-semibold shadow-md shadow-blue-500/20 transition-all text-white flex items-center gap-1.5 whitespace-nowrap"
             >
               <span>Launch Dashboards</span>
               <SymbolIcon className="material-symbols-outlined text-[16px]">arrow_forward</SymbolIcon>

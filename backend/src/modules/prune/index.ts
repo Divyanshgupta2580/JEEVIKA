@@ -31,10 +31,11 @@ const safeFallback = "Request stopped by the clinical prompt firewall.";
 const gatewayCheckPrompt =
   "Explain how to confirm or reschedule a clinic appointment without including personal details.";
 const text = z.string().trim().min(1).max(4000);
-const chatInput = z.object({
+const providerBase = "https://api.withprune.com/v1";
+const chatInput = z.strictObject({
   prompt: text.optional(),
   message: text.optional(),
-});
+}).refine(({ prompt, message }) => (prompt === undefined) !== (message === undefined));
 const previewInput = z
   .object({
     text,
@@ -50,7 +51,6 @@ const providerResponse = z.object({
   prune_metadata: z
     .object({
       cache_hit: z.boolean().optional(),
-      cache_type: z.string().optional(),
     })
     .optional(),
 });
@@ -66,6 +66,7 @@ function logEvent(
   event: string,
   start: number,
   simulated = false,
+  latencyMs = Math.round(performance.now() - start),
 ) {
   return scopedDb(c)
     .statement(
@@ -73,14 +74,16 @@ function logEvent(
       crypto.randomUUID(),
       new Date().toISOString(),
       event,
-      Math.round(performance.now() - start),
+      latencyMs,
       Number(simulated),
     )
     .run();
 }
 
 function configured(c: GatewayContext) {
-  return Boolean(c.env.PRUNE_API_KEY);
+  const base = (c.env.PRUNE_BASE_URL ?? providerBase).trim().replace(/\/+$/, "");
+  return Boolean(c.env.PRUNE_API_KEY?.trim()) &&
+    ["development", "test", "staging"].includes(c.env.ENVIRONMENT) && base === providerBase;
 }
 
 function redactPreview(input: string, identifiers: string[]) {
@@ -97,23 +100,45 @@ pruneRouter.get("/status", platformAccess, async (c) => {
     .statement(
       `SELECT COUNT(*) AS requests,
         COALESCE(SUM(event IN ('local-cache-hit', 'upstream-cache-hit')), 0) AS hits,
+        COALESCE(SUM(event = 'local-cache-hit'), 0) AS local_hits,
+        COALESCE(SUM(event = 'upstream-cache-hit'), 0) AS upstream_hits,
         COALESCE(SUM(event LIKE 'waf:%'), 0) AS blocks,
-        ROUND(AVG(latency_ms)) AS average_latency_ms
+        COALESCE(SUM(event = 'egress-denied'), 0) AS denials,
+        COALESCE(SUM(event LIKE 'upstream-%'), 0) AS upstream_requests,
+        COALESCE(SUM(event = 'upstream-unavailable'), 0) AS upstream_failures,
+        ROUND(AVG(latency_ms)) AS average_latency_ms,
+        ROUND(AVG(CASE WHEN event = 'local-cache-hit' THEN latency_ms END)) AS local_latency_ms,
+        ROUND(AVG(CASE WHEN event IN ('upstream-response', 'upstream-cache-hit') THEN latency_ms END)) AS upstream_latency_ms
      FROM prune_gateway_events WHERE org_id = :org AND simulated = 0`,
     )
     .first<{
       requests: number;
       hits: number;
+      local_hits: number;
+      upstream_hits: number;
       blocks: number;
+      denials: number;
+      upstream_requests: number;
+      upstream_failures: number;
       average_latency_ms: number | null;
+      local_latency_ms: number | null;
+      upstream_latency_ms: number | null;
     }>();
   return c.json({
     provider: "Prune AI",
     configured: configured(c),
+    checkScope: "SYNTHETIC_APPOINTMENT",
     requests: metrics?.requests ?? 0,
     cacheHits: metrics?.hits ?? 0,
+    localCacheHits: metrics?.local_hits ?? 0,
+    upstreamCacheHits: metrics?.upstream_hits ?? 0,
+    upstreamRequests: metrics?.upstream_requests ?? 0,
+    upstreamFailures: metrics?.upstream_failures ?? 0,
     wafBlocks: metrics?.blocks ?? 0,
+    egressDenials: metrics?.denials ?? 0,
     averageLatencyMs: metrics?.average_latency_ms ?? null,
+    localAverageLatencyMs: metrics?.local_latency_ms ?? null,
+    upstreamAverageLatencyMs: metrics?.upstream_latency_ms ?? null,
     measuredSavingsPaise: null,
   });
 });
@@ -203,6 +228,7 @@ async function gatewayChat(c: GatewayContext, prompt: string | undefined) {
   // Only the fixed, non-clinical availability check is approved for external processing.
   // Regex masking by itself cannot de-identify arbitrary clinical free text.
   if (prompt !== gatewayCheckPrompt || !configured(c)) {
+    await logEvent(c, prompt !== gatewayCheckPrompt ? "egress-denied" : "provider-unconfigured", start);
     return c.json(
       { error: "Upstream processing is unavailable for this request." },
       503,
@@ -221,47 +247,52 @@ async function gatewayChat(c: GatewayContext, prompt: string | undefined) {
     )
     .first<{ generation: number; response: string | null }>();
   if (cacheState?.response) {
-    await logEvent(c, "local-cache-hit", start);
+    const latencyMs = Math.round(performance.now() - start);
+    await logEvent(c, "local-cache-hit", start, false, latencyMs);
     return c.json({
       success: true,
       cached: true,
       response: cacheState.response,
       gateway: "JEEVIKA edge cache",
+      provenance: "LOCAL_CACHE",
+      latencyMs,
     });
   }
 
-  let data: z.infer<typeof providerResponse>;
+  let response: string;
+  let upstreamCacheHit: boolean | null;
+  const upstreamStart = performance.now();
+  let latencyMs: number;
   try {
-    const baseUrl = (
-      c.env.PRUNE_BASE_URL || "https://api.withprune.com/v1"
-    ).replace(/\/$/, "");
-    const response = await fetch(`${baseUrl}/chat/completions`, {
+    const upstream = await fetch(`${providerBase}/chat/completions`, {
       method: "POST",
       headers: {
         Authorization: `Bearer ${c.env.PRUNE_API_KEY}`,
         "Content-Type": "application/json",
-        "X-Prune-Cache": "semantic",
       },
       signal: AbortSignal.timeout(3800),
-      redirect: "error",
+      redirect: "manual",
       body: JSON.stringify({
         model,
-        messages: [{ role: "user", content: prompt }],
+        messages: [{ role: "user", content: gatewayCheckPrompt }],
         max_tokens: 150,
       }),
     });
-    if (!response.ok) throw new Error("Provider unavailable");
-    data = providerResponse.parse(await response.json());
-    if (!data.choices[0]) throw new Error("Empty provider response");
+    if (!upstream.ok) throw new Error("Provider unavailable");
+    const data = providerResponse.parse(await upstream.json());
+    const choice = data.choices[0];
+    if (!choice) throw new Error("Empty provider response");
+    response = choice.message.content;
+    const header = upstream.headers.get("X-Prune-Cache-Hit");
+    upstreamCacheHit = header === "true" || header === "false"
+      ? header === "true"
+      : data.prune_metadata?.cache_hit ?? null;
+    latencyMs = Math.round(performance.now() - upstreamStart);
   } catch {
-    await logEvent(c, "upstream-unavailable", start);
+    await logEvent(c, "upstream-unavailable", upstreamStart);
     return c.json({ error: "Prune did not return a usable response." }, 503);
   }
 
-  const response = data.choices[0].message.content;
-  const cached = Boolean(
-    data.prune_metadata?.cache_hit || data.prune_metadata?.cache_type === "hit",
-  );
   await db
     .statement(
       `WITH tenant(org_id) AS (SELECT :org)
@@ -276,8 +307,11 @@ async function gatewayChat(c: GatewayContext, prompt: string | undefined) {
       cacheState?.generation ?? 0,
     )
     .run();
-  await logEvent(c, cached ? "upstream-cache-hit" : "upstream-response", start);
-  return c.json({ success: true, cached, response, gateway: "Prune AI" });
+  await logEvent(c, upstreamCacheHit ? "upstream-cache-hit" : "upstream-response", upstreamStart, false, latencyMs);
+  return c.json({
+    success: true, cached: upstreamCacheHit === true, response, gateway: "Prune AI",
+    provenance: "PRUNE_UPSTREAM", upstreamCacheHit, latencyMs,
+  });
 }
 
 pruneRouter.post("/gateway/chat", platformAccess, async (c) => {

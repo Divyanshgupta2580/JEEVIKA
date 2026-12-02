@@ -1,8 +1,8 @@
 import { useCallback } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import { useHospital } from "@/context/HospitalContext";
+import { usePublicHospital } from "@/context/HospitalContextValue";
 import { patientToken } from "@/lib/patientApi";
-import { landingRoute, routeAccess, type AppRoute } from "@/lib/rbac";
+import type { AppRoute } from "@/lib/rbac";
 
 export interface RouteTarget {
   to: string;
@@ -47,7 +47,10 @@ export function useScrollToPublicSection() {
  * protected staff or patient operational pages to unauthenticated visitors.
  */
 export function useLandingDestinations() {
-  const { session, profile } = useHospital();
+  const hospital = usePublicHospital();
+  const session = hospital?.session;
+  const profile = hospital?.profile;
+  const navigation = hospital?.staffNavigation;
   const hasPatient = Boolean(patientToken());
   const rawRole =
     typeof session?.role === "string"
@@ -56,13 +59,16 @@ export function useLandingDestinations() {
         ? profile.role
         : null;
   const staffRole = rawRole && rawRole !== "PATIENT" ? rawRole : null;
+  const staffHome = staffRole && navigation ? navigation.landingRoute(staffRole) : null;
+  const canAccess = (route: AppRoute) =>
+    Boolean(staffRole && navigation && navigation.routeAccess(route, staffRole) !== "None");
 
   const staffTarget = (route: AppRoute): RouteTarget => {
-    if (staffRole && routeAccess(route, staffRole) !== "None") {
+    if (canAccess(route)) {
       return { to: route, authorized: true };
     }
-    if (staffRole) {
-      return { to: landingRoute(staffRole), authorized: true };
+    if (staffHome) {
+      return { to: staffHome, authorized: true };
     }
     return {
       to: "/login",
@@ -82,8 +88,8 @@ export function useLandingDestinations() {
     };
   };
 
-  const enterWorkspace: RouteTarget = staffRole
-    ? { to: landingRoute(staffRole), authorized: true }
+  const enterWorkspace: RouteTarget = staffHome
+    ? { to: staffHome, authorized: true }
     : { to: "/login", authorized: false };
 
   return {
@@ -98,9 +104,9 @@ export function useLandingDestinations() {
       emergencyTriage: staffTarget("/app/casualty"),
       patientKiosk: { to: "/kiosk", authorized: true } satisfies RouteTarget,
       pharmacyInventory:
-        staffRole && routeAccess("/app/inventory", staffRole) !== "None"
+        canAccess("/app/inventory")
           ? { to: "/app/inventory", authorized: true }
-          : staffRole && routeAccess("/app/pos", staffRole) !== "None"
+          : canAccess("/app/pos")
             ? { to: "/app/pos", authorized: true }
             : staffTarget("/app/inventory"),
       homeRecovery: patientTarget("/app/home/thread"),

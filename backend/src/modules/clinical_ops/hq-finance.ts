@@ -18,18 +18,20 @@ const filters = z.object({
 });
 
 const report = `WITH cfg AS (SELECT :org AS org_id,? AS clinic_id,? AS date_from,? AS date_to,? AS payment,? AS service,? AS group_by,? AS receipt_search),
-  posted AS (
-    SELECT j.* FROM journals j JOIN cfg q ON q.org_id=j.org_id
+  posted AS MATERIALIZED (
+    SELECT j.org_id,j.id,j.clinic_id,j.ref_type,j.ref_id,j.date FROM journals j JOIN cfg q ON q.org_id=j.org_id
     WHERE j.status='posted' AND (q.clinic_id IS NULL OR q.clinic_id=j.clinic_id)
-      AND (q.date_from IS NULL OR j.date>=q.date_from) AND j.date<=q.date_to
+      AND j.date BETWEEN COALESCE(q.date_from,'') AND q.date_to
   ),
   totals AS (
-    SELECT j.id,
+    -- Sales reconcile per journal. Other postings only need clinic-level totals.
+    SELECT j.clinic_id,CASE WHEN j.ref_type='sale' THEN j.id END AS id,
       COALESCE(SUM(l.debit_paise),0) AS debit,COALESCE(SUM(l.credit_paise),0) AS credit,
       COALESCE(SUM(CASE WHEN l.account='revenue' THEN l.credit_paise-l.debit_paise END),0) AS revenue,
       COALESCE(SUM(CASE WHEN l.account='cogs' THEN l.debit_paise-l.credit_paise END),0) AS cogs,
       COALESCE(SUM(CASE WHEN l.account='inventory_writeoff_loss' THEN l.debit_paise-l.credit_paise END),0) AS writeoff
-    FROM posted j LEFT JOIN journal_lines l ON l.org_id=j.org_id AND l.journal_id=j.id GROUP BY j.id
+    FROM posted j LEFT JOIN journal_lines l ON l.org_id=j.org_id AND l.journal_id=j.id
+    GROUP BY j.clinic_id,CASE WHEN j.ref_type='sale' THEN j.id END
   ),
   sales_in_period AS (
     SELECT s.* FROM sales s JOIN cfg q ON q.org_id=s.org_id
@@ -39,7 +41,7 @@ const report = `WITH cfg AS (SELECT :org AS org_id,? AS clinic_id,? AS date_from
       AND (q.date_from IS NULL OR COALESCE(j.date,date(s.created_at,'+330 minutes'))>=q.date_from)
       AND COALESCE(j.date,date(s.created_at,'+330 minutes'))<=q.date_to
   ),
-  settled AS (
+  settled AS MATERIALIZED (
     SELECT s.*,j.date AS business_day,t.revenue,t.cogs,t.debit,t.credit
     FROM sales_in_period s JOIN posted j
       ON j.org_id=s.org_id AND j.clinic_id=s.clinic_id AND j.ref_type='sale' AND j.ref_id=s.id
@@ -51,7 +53,7 @@ const report = `WITH cfg AS (SELECT :org AS org_id,? AS clinic_id,? AS date_from
     WHERE e.voided_at IS NULL AND (q.clinic_id IS NULL OR e.clinic_id=q.clinic_id)
       AND (q.date_from IS NULL OR e.expense_date>=q.date_from) AND e.expense_date<=q.date_to
     UNION ALL
-    SELECT j.clinic_id,t.writeoff FROM posted j JOIN totals t ON t.id=j.id WHERE t.writeoff<>0
+    SELECT t.clinic_id,t.writeoff FROM totals t WHERE t.writeoff<>0
   ),
   branches AS (
     SELECT c.id AS clinicId,
@@ -62,7 +64,7 @@ const report = `WITH cfg AS (SELECT :org AS org_id,? AS clinic_id,? AS date_from
      (SELECT COUNT(*) FROM settled s WHERE s.clinic_id=c.id) AS saleCount
     FROM clinics c JOIN cfg q ON q.org_id=c.org_id WHERE q.clinic_id IS NULL OR c.id=q.clinic_id
   ),
-  selected AS (
+  selected AS MATERIALIZED (
     SELECT s.*,c.name AS clinic_name,COALESCE(
       (SELECT SUM(p.amount_paise) FROM sale_payments p WHERE p.org_id=s.org_id AND p.sale_id=s.id AND p.method=q.payment),
       CASE WHEN q.payment IS NULL THEN s.total_paise ELSE 0 END

@@ -82,6 +82,8 @@ export const clinicalMigrationPaths = [
   "backend/migrations/0017_hq_command_data.sql",
   "backend/migrations/0018_continuity_of_care.sql",
   "backend/migrations/0019_clinical_admin_workflows.sql",
+  "backend/migrations/0020_sandbox_billing.sql",
+  "backend/migrations/0021_hq_finance_indexes.sql",
   "backend/migrations/0022_history_notifications.sql",
 ] as const;
 

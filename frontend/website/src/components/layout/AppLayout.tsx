@@ -1,3 +1,4 @@
+import jeevikaLogo from "@/assets/jeevika-logo-480.webp";
 import { confirmCbcNavigation } from "../../features/cbc/navigation";
 import { SymbolIcon } from "@/components/ui/SymbolIcon";
 import React, { useState, useEffect, useRef, cloneElement, isValidElement } from 'react'
@@ -200,7 +201,7 @@ export function AppLayout({
     const isIvoryShellTheme = true
     const isClinicianShell = isDoctorRole && (isClinicianOpdTheme || isCareOrAyushTheme)
     const isFullBleedPortal = view === 'patient-kiosk';
-    const isRailShell = !isFullBleedPortal
+    const isRailShell = !isFullBleedPortal || isClinicianShell
     const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false)
     const mobileMenuButton = useRef<HTMLButtonElement>(null)
     const [isNotificationsOpen, setIsNotificationsOpen] = useState(false)
@@ -548,7 +549,7 @@ export function AppLayout({
         if (isAdminShell) return 'Home — Command Center';
         if (verifiedRole === 'STAT_NURSE') return 'Home — Casualty';
         if (verifiedRole === 'NURSE' || isNurseCallsShell) return 'Home — IPD';
-        if (verifiedRole === 'CASHIER' || verifiedRole === 'CLINIC_STAFF') return 'Home — Pharmacy POS';
+        if (['CASHIER', 'CLINIC_STAFF'].some((role) => role === verifiedRole)) return 'Home — Pharmacy POS';
         return 'Home — OPD Cockpit';
     };
 
@@ -567,7 +568,7 @@ export function AppLayout({
             <div className="ayu-workspace-sidebar-top relative z-10">
                 {!isRailShell && (
                     <img
-                        src="/assets/logo-jeevika.png"
+                        src={jeevikaLogo}
                         alt="Jeevika"
                         title={getBrandName()}
                         width={108}
@@ -808,7 +809,7 @@ export function AppLayout({
                             className="jvk-clinician-home-link jvk-clinician-header-brand"
                         >
                             <img
-                                src="/assets/logo-jeevika.png"
+                                src={jeevikaLogo}
                                 alt=""
                                 aria-hidden="true"
                                 width={128}

@@ -1,27 +1,7 @@
 import { confirmCbcNavigation } from "./features/cbc/navigation";
-import { useState, useEffect, lazy, Suspense, Component, type ErrorInfo, type ReactNode } from 'react'
+import { useState, useEffect, Suspense, type ReactNode } from 'react'
 
-function lazyWithRetry<T extends React.ComponentType<any>>(
-    factory: () => Promise<{ default: T } | any>
-) {
-    return lazy(async () => {
-        const pageHasBeenForceRefreshed = sessionStorage.getItem('dhaaga_chunk_retry_active');
-        try {
-            const module = await factory();
-            sessionStorage.removeItem('dhaaga_chunk_retry_active');
-            return 'default' in module ? module : { default: module };
-        } catch (error: any) {
-            console.warn('Vite dynamic chunk load error:', error);
-            if (!pageHasBeenForceRefreshed) {
-                sessionStorage.setItem('dhaaga_chunk_retry_active', 'true');
-                window.location.reload();
-                return new Promise<{ default: T }>(() => {});
-            }
-            sessionStorage.removeItem('dhaaga_chunk_retry_active');
-            throw error;
-        }
-    });
-}
+import { lazyWithRetry } from "@/lib/lazyWithRetry";
 
 const Suppliers = lazyWithRetry(() => import("@/components/ProcurementHandoffs").then(module => ({ default: module.Suppliers })));
 const PurchaseOrders = lazyWithRetry(() => import("@/components/ProcurementHandoffs").then(module => ({ default: module.PurchaseOrders })));
@@ -30,13 +10,13 @@ const MedicineMigration = lazyWithRetry(() => import("@/components/MedicineMigra
 const SuperAdminDashboard = lazyWithRetry(() => import("@/components/SuperAdminDashboard").then(module => ({ default: module.SuperAdminDashboard })));
 const HospitalDashboard = lazyWithRetry(() => import("@/components/HospitalDashboard").then(module => ({ default: module.HospitalDashboard })));
 const ClinicAdminDashboard = lazyWithRetry(() => import("@/components/ClinicAdminDashboard").then(module => ({ default: module.ClinicAdminDashboard })));
-import { AppLayout } from "@/components/layout/AppLayout";
-import { WebsiteLanguageSelect, WebsiteLocalizationRuntime } from "@/components/WebsiteLanguageSelect";
+const AppLayout = lazyWithRetry(() => import("@/components/layout/AppLayout").then(({ AppLayout }) => ({ default: AppLayout })));
+import { WebsiteLanguageSelect } from "@/components/WebsiteLanguageSelect";
 const AdminSetup = lazyWithRetry(() => import("@/components/AdminSetup").then(module => ({ default: module.AdminSetup })));
 import { HospitalProvider, useHospital } from '@/context/HospitalContext';
 import { TourProvider } from '@/context/TourContext';
-import { ProductTour } from '@/components/ProductTour';
-import { ResetPasswordPage } from "@/components/ResetPasswordPage";
+const ProductTour = lazyWithRetry(() => import('@/components/ProductTour').then(({ ProductTour }) => ({ default: ProductTour })));
+const ResetPasswordPage = lazyWithRetry(() => import("@/components/ResetPasswordPage").then(({ ResetPasswordPage }) => ({ default: ResetPasswordPage })));
 const HospitalsRegistry = lazyWithRetry(() => import("@/components/HospitalsRegistry").then(module => ({ default: module.HospitalsRegistry })));
 const ExpensesDashboard = lazyWithRetry(() => import("./components/ExpensesDashboard").then(module => ({ default: module.ExpensesDashboard })));
 const EquipmentsDashboard = lazyWithRetry(() => import("./components/EquipmentsDashboard").then(module => ({ default: module.EquipmentsDashboard })));
@@ -48,7 +28,7 @@ const EarningsDashboard = lazyWithRetry(() => import("@/components/EarningsDashb
 const SettingsDashboard = lazyWithRetry(() => import("@/components/SettingsDashboard").then(module => ({ default: module.SettingsDashboard })));
 const DoctorConsultation = lazyWithRetry(() => import("@/components/DoctorConsultation").then(module => ({ default: module.DoctorConsultation })));
 const ClinicianAlertsPage = lazyWithRetry(() => import("@/features/opd/ClinicianAlertsPage").then(module => ({ default: module.ClinicianAlertsPage })));
-import { OpdWorkspaceProvider } from "@/features/opd/opdContext";
+const OpdWorkspaceProvider = lazyWithRetry(() => import("@/features/opd/opdContext").then(({ OpdWorkspaceProvider }) => ({ default: OpdWorkspaceProvider })));
 const PharmacyInflow = lazyWithRetry(() => import("@/components/ClinicalPharmacy").then(module => ({ default: module.PharmacyInflow })));
 const ClinicStock = lazyWithRetry(() => import("@/components/ClinicalPharmacy").then(module => ({ default: module.ClinicStock })));
 const PostedFinance = lazyWithRetry(() => import("@/components/ClinicalPharmacy").then(module => ({ default: module.PostedFinance })));
@@ -56,8 +36,9 @@ const CareBoard = lazyWithRetry(() => import("@/components/CareBoard").then(modu
 const AyushDashboard = lazyWithRetry(() => import("@/components/AyushDashboard").then(module => ({ default: module.AyushDashboard })));
 const MaritimeAgentMesh = lazyWithRetry(() => import("@/components/MaritimeAgentMesh").then(module => ({ default: module.MaritimeAgentMesh })));
 const PruneGatewayDashboard = lazyWithRetry(() => import("@/components/PruneGatewayDashboard").then(module => ({ default: module.PruneGatewayDashboard })));
-import { HashRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
-import { BillingOverview, SubscriptionDashboard } from '@/components/billing';
+import { Routes, Route, Navigate } from 'react-router-dom';
+const BillingOverview = lazyWithRetry(() => import('@/components/billing/BillingOverview').then(({ BillingOverview }) => ({ default: BillingOverview })));
+const SubscriptionDashboard = lazyWithRetry(() => import('@/components/billing/SubscriptionDashboard').then(({ SubscriptionDashboard }) => ({ default: SubscriptionDashboard })));
 const AboutPage = lazyWithRetry(() => import("@/pages/AboutPage"));
 const NewsPage = lazyWithRetry(() => import("@/pages/NewsPage"));
 const ContactPage = lazyWithRetry(() => import("@/pages/ContactPage"));
@@ -69,103 +50,25 @@ const SupportPage = lazyWithRetry(() => import("@/pages/SupportPage"));
 const LoginPage = lazyWithRetry(() => import("@/components/LoginPage").then(module => ({ default: module.LoginPage })));
 const RegisterPage = lazyWithRetry(() => import("@/components/RegisterPage").then(module => ({ default: module.RegisterPage })));
 import { useLocation, useNavigate } from 'react-router-dom';
-import { logPageView } from '@/lib/analytics';
+import { AnalyticsTracker, SeoManager } from '@/components/RouteMetadata';
 import { useRouteEntrance } from '@/lib/transitions';
 import { useScrollReveal } from '@/lib/useScrollReveal';
-import { JeevikaLoading, notifyPatientBoot, StartupBoot, useStartupActive } from '@/components/JeevikaLoading';
+import { isLandingPath, JeevikaLoading, notifyPatientBoot, StartupBoot, useStartupActive } from '@/components/JeevikaLoading';
+const WorkspaceStyles = lazyWithRetry(() => import('@/components/layout/WorkspaceStyles'));
 
-import { RefreshCw, AlertTriangle } from 'lucide-react'
+import { WorkspaceErrorBoundary } from '@/components/WorkspaceErrorBoundary'
 import { Button } from '@/components/ui/basic'
-import { Toaster } from '@/components/ui/toaster'
+const Toaster = lazyWithRetry(() => import('@/components/ui/toaster').then(({ Toaster }) => ({ default: Toaster })));
 import { authService } from '@/lib/authService'
 import { landingRoute, patientReturnPath, routeAccess, staffReturnPath, staffRouteForView, staffViewForRoute } from '@/lib/rbac'
 import { PublicLayout } from '@/components/layout/PublicLayout'
 import { KioskLayout } from '@/components/layout/KioskLayout'
-import { PatientSignIn } from '@/components/PatientSignIn'
-import { PatientHome } from '@/components/layout/PatientHome'
+const PatientSignIn = lazyWithRetry(() => import('@/components/PatientSignIn').then(({ PatientSignIn }) => ({ default: PatientSignIn })));
+const PatientHome = lazyWithRetry(() => import('@/components/layout/PatientHome').then(({ PatientHome }) => ({ default: PatientHome })));
 import { PublicOverview } from '@/components/PublicOverview'
 import { patientRequest, patientToken, setPatientToken, usePatientSessionToken, type PatientSession } from '@/lib/patientApi'
-const KioskIntake = lazy(() => import('@/features/patient/KioskIntake').then(({ KioskIntake }) => ({ default: KioskIntake })));
-import { NurseCallQueue } from '@/components/NurseCallQueue'
-
-type SeoConfig = {
-    title: string
-    description: string
-    path: string
-    robots: 'index, follow' | 'noindex, nofollow'
-}
-
-const SEO_BASE_URL = 'https://www.jeevika.in'
-const DEFAULT_SEO: SeoConfig = {
-    title: 'JEEVIKA | Hospital Business Operations & Inventory',
-    description: 'A complete hospital management system focused on core business operations. Seamlessly manage clinic inventory, OPD billing, consultation fees, staff, and CA balance sheets.',
-    path: '/',
-    robots: 'index, follow'
-}
-
-const SEO_ROUTES: Record<string, SeoConfig> = {
-    '/': DEFAULT_SEO,
-    '/about': {
-        title: 'About JEEVIKA | Hospital Operations Platform',
-        description: 'Learn how JEEVIKA helps hospitals and clinics run smoother operations across billing, inventory, staff workflows, and financial oversight.',
-        path: '/about',
-        robots: 'index, follow'
-    },
-    '/news': {
-        title: 'JEEVIKA News | Hospital Business Insights',
-        description: 'Explore updates, announcements, and practical insights on hospital business operations, inventory control, and clinic financial workflows.',
-        path: '/news',
-        robots: 'index, follow'
-    },
-    '/contact': {
-        title: 'Contact JEEVIKA | Hospital Management Support',
-        description: 'Connect with JEEVIKA to discuss hospital operations, clinic inventory, OPD billing, staff workflows, and CA-ready reporting needs.',
-        path: '/contact',
-        robots: 'index, follow'
-    },
-    '/clinic-operations': {
-        title: 'Clinic Operations Management | JEEVIKA',
-        description: 'Streamline day-to-day clinic operations with centralized workflows for OPD billing, inventory, consultation fees, and staff coordination.',
-        path: '/clinic-operations',
-        robots: 'index, follow'
-    },
-    '/hospital-command-center': {
-        title: 'Hospital Command Center | JEEVIKA',
-        description: 'Get a unified command center for hospital business performance, from operations tracking and billing to inventory and staff management.',
-        path: '/hospital-command-center',
-        robots: 'index, follow'
-    },
-    '/privacy': {
-        title: 'Privacy Policy | JEEVIKA',
-        description: 'Read JEEVIKA privacy practices for handling data across hospital and clinic operations, billing, and business management workflows.',
-        path: '/privacy',
-        robots: 'index, follow'
-    },
-    '/careers': {
-        title: 'Careers at JEEVIKA | Build Healthcare Ops Tech',
-        description: 'Join JEEVIKA and help build technology that improves hospital business operations, inventory systems, billing, and financial reporting.',
-        path: '/careers',
-        robots: 'index, follow'
-    },
-    '/support': {
-        title: 'Support | JEEVIKA Hospital Management System',
-        description: 'Access support for JEEVIKA features spanning inventory, OPD billing, consultation fees, staff workflows, and CA balance-sheet readiness.',
-        path: '/support',
-        robots: 'index, follow'
-    },
-    '/login': {
-        title: 'Login | JEEVIKA',
-        description: DEFAULT_SEO.description,
-        path: '/login',
-        robots: 'noindex, nofollow'
-    },
-    '/register': {
-        title: 'Register | JEEVIKA',
-        description: DEFAULT_SEO.description,
-        path: '/register',
-        robots: 'noindex, nofollow'
-    }
-}
+const KioskIntake = lazyWithRetry(() => import('@/features/patient/KioskIntake').then(({ KioskIntake }) => ({ default: KioskIntake })));
+const NurseCallQueue = lazyWithRetry(() => import('@/components/NurseCallQueue').then(({ NurseCallQueue }) => ({ default: NurseCallQueue })));
 
 function PageWrapper({ children, route }: { children: React.ReactNode; route?: string }) {
     const location = useLocation();
@@ -396,7 +299,7 @@ function AppContent() {
                 </PageWrapper>
             </Suspense>
 
-            <Toaster />
+            <Suspense fallback={null}><Toaster /></Suspense>
         </AppLayout>
     );
 
@@ -404,99 +307,6 @@ function AppContent() {
         return <OpdWorkspaceProvider enabled>{workspaceShell}</OpdWorkspaceProvider>;
     }
     return workspaceShell;
-}
-
-function AnalyticsTracker() {
-    const location = useLocation();
-
-    useEffect(() => {
-        // Correctly handle HashRouter paths
-        const path = location.pathname + location.search + location.hash;
-        console.log('[GA4] Logging pageview:', path); // DEBUG
-        logPageView(path);
-    }, [location]);
-
-    return null;
-}
-
-function SeoManager() {
-    const location = useLocation();
-
-    useEffect(() => {
-        const currentPath = location.pathname.startsWith('/app') ? '/app/*' : location.pathname;
-        const seoConfig = currentPath === '/app/*'
-            ? {
-                ...DEFAULT_SEO,
-                title: 'JEEVIKA App',
-                path: '/app',
-                robots: 'noindex, nofollow' as const
-            }
-            : (SEO_ROUTES[currentPath] || DEFAULT_SEO);
-
-        const canonicalUrl = `${SEO_BASE_URL}${seoConfig.path === '/' ? '' : seoConfig.path}`;
-        document.title = seoConfig.title;
-
-        const updateMeta = (selector: string, attr: 'name' | 'property', value: string, content: string) => {
-            const existing = document.head.querySelector<HTMLMetaElement>(selector);
-            if (existing) {
-                existing.setAttribute('content', content);
-                return;
-            }
-            const meta = document.createElement('meta');
-            meta.setAttribute(attr, value);
-            meta.setAttribute('content', content);
-            document.head.appendChild(meta);
-        };
-
-        const updateLink = (selector: string, rel: string, href: string) => {
-            const existing = document.head.querySelector<HTMLLinkElement>(selector);
-            if (existing) {
-                existing.setAttribute('href', href);
-                return;
-            }
-            const link = document.createElement('link');
-            link.setAttribute('rel', rel);
-            link.setAttribute('href', href);
-            document.head.appendChild(link);
-        };
-
-        updateMeta('meta[name="description"]', 'name', 'description', seoConfig.description);
-        updateMeta('meta[name="robots"]', 'name', 'robots', seoConfig.robots);
-        updateMeta('meta[property="og:title"]', 'property', 'og:title', seoConfig.title);
-        updateMeta('meta[property="og:description"]', 'property', 'og:description', seoConfig.description);
-        updateMeta('meta[property="og:url"]', 'property', 'og:url', canonicalUrl);
-        updateMeta('meta[name="twitter:title"]', 'name', 'twitter:title', seoConfig.title);
-        updateMeta('meta[name="twitter:description"]', 'name', 'twitter:description', seoConfig.description);
-        updateLink('link[rel="canonical"]', 'canonical', canonicalUrl);
-
-        const jsonLdId = 'route-seo-jsonld';
-        const existingScript = document.getElementById(jsonLdId);
-        const jsonLdPayload = {
-            '@context': 'https://schema.org',
-            '@type': 'WebPage',
-            name: seoConfig.title,
-            description: seoConfig.description,
-            url: canonicalUrl,
-            isPartOf: {
-                '@type': 'WebSite',
-                name: 'JEEVIKA',
-                url: SEO_BASE_URL
-            }
-        };
-
-        if (existingScript) {
-            existingScript.textContent = JSON.stringify(jsonLdPayload);
-            return;
-        }
-
-        const script = document.createElement('script');
-        script.type = 'application/ld+json';
-        script.id = jsonLdId;
-        script.textContent = JSON.stringify(jsonLdPayload);
-        document.head.appendChild(script);
-    }, [location.pathname]);
-
-    return null;
 }
 
 function ProtectedRoute({ children }: { children: ReactNode }) {
@@ -617,17 +427,14 @@ function AppRouter() {
 
     if (isPasswordRecovery || isResetPath) {
         return (
-            <>
+            <WorkspaceStyles>
                 <ResetPasswordPage />
-                <Toaster />
-            </>
+                <Suspense fallback={null}><Toaster /></Suspense>
+            </WorkspaceStyles>
         )
     }
 
-    return (
-        <>
-            <SeoManager />
-            <AnalyticsTracker />
+    const routes = (
                 <Routes location={location}>
                     {/* Public routes */}
                     <Route path="/" element={<PublicLayout><PublicOverview /></PublicLayout>} />
@@ -659,63 +466,14 @@ function AppRouter() {
                     {/* Catch-all redirects to /login */}
                     <Route path="*" element={<Navigate to="/login" replace />} />
                 </Routes>
+    );
+    return (
+        <>
+            <SeoManager />
+            <AnalyticsTracker />
+            {isLandingPath(location.pathname) ? routes : <WorkspaceStyles>{routes}</WorkspaceStyles>}
         </>
     )
-}
-
-interface ErrorBoundaryProps {
-    children: ReactNode;
-}
-
-interface ErrorBoundaryState {
-    hasError: boolean;
-    error: Error | null;
-}
-
-class WorkspaceErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
-    constructor(props: ErrorBoundaryProps) {
-        super(props);
-        this.state = { hasError: false, error: null };
-    }
-
-    static getDerivedStateFromError(error: Error): ErrorBoundaryState {
-        return { hasError: true, error };
-    }
-
-    componentDidCatch(error: Error, errorInfo: ErrorInfo) {
-        console.error('Workspace crash caught by ErrorBoundary:', error, errorInfo);
-    }
-
-    handleReload = () => {
-        sessionStorage.removeItem('dhaaga_chunk_retry_active');
-        window.location.reload();
-    };
-
-    render() {
-        if (this.state.hasError) {
-            return (
-                <div className="min-h-screen bg-slate-900 flex items-center justify-center p-6 text-white">
-                    <div className="max-w-md w-full bg-slate-800 border border-slate-700 rounded-2xl p-6 text-center shadow-2xl">
-                        <div className="w-12 h-12 rounded-full bg-red-500/10 border border-red-500/20 text-red-400 flex items-center justify-center mx-auto mb-4">
-                            <AlertTriangle className="w-6 h-6" />
-                        </div>
-                        <h2 className="text-xl font-bold mb-2">Workspace Recovery</h2>
-                        <p className="text-sm text-slate-400 mb-6">
-                            A new deployment or module update occurred. Click below to refresh your workspace bundle.
-                        </p>
-                        <button
-                            onClick={this.handleReload}
-                            className="w-full inline-flex items-center justify-center gap-2 bg-emerald-600 hover:bg-emerald-500 text-white font-medium py-2.5 px-4 rounded-xl transition shadow-lg shadow-emerald-900/30"
-                        >
-                            <RefreshCw className="w-4 h-4" />
-                            Reload Workspace
-                        </button>
-                    </div>
-                </div>
-            );
-        }
-        return this.props.children;
-    }
 }
 
 function WorkspaceChrome() {
@@ -726,15 +484,28 @@ function WorkspaceChrome() {
     if (patientOrPublic) return null;
     return <>
         <WebsiteLanguageSelect />
-        <ProductTour />
+        <Suspense fallback={null}><ProductTour /></Suspense>
     </>;
 }
 
-function StartupShell() {
+function StartupShell({ boot }: { boot: boolean }) {
     const { loading } = useHospital();
     const location = useLocation();
     const patientEntry = /^\/app\/home(?:\/|$)/.test(location.pathname) ||
         (location.pathname === '/app' && !new URLSearchParams(location.search).has('view'));
+
+    const routes = (startupActive: boolean) => (
+        <TourProvider>
+            <WorkspaceChrome />
+            <WorkspaceErrorBoundary>
+                <Suspense fallback={startupActive ? null : <JeevikaLoading embedded />}>
+                    <AppRouter />
+                </Suspense>
+            </WorkspaceErrorBoundary>
+        </TourProvider>
+    );
+
+    if (!boot) return routes(false);
 
     return (
         <StartupBoot
@@ -742,39 +513,15 @@ function StartupShell() {
             hospitalLoading={loading}
             hasPatientToken={patientEntry && Boolean(patientToken())}
         >
-            {({ startupActive, mountRoutes }) =>
-                mountRoutes ? (
-                    <>
-                        <WebsiteLocalizationRuntime />
-                        <TourProvider>
-                            <WorkspaceChrome />
-                            <WorkspaceErrorBoundary>
-                                <Suspense fallback={startupActive ? null : <JeevikaLoading embedded />}>
-                                    <AppRouter />
-                                </Suspense>
-                            </WorkspaceErrorBoundary>
-                        </TourProvider>
-                    </>
-                ) : null
-            }
+            {({ startupActive, mountRoutes }) => mountRoutes ? routes(startupActive) : null}
         </StartupBoot>
     );
 }
 
-function Main() {
-    return (
-        <Router>
-            <StartupShell />
-        </Router>
-    );
-}
-
-function App() {
+export default function App({ boot }: { boot: boolean }) {
     return (
         <HospitalProvider>
-            <Main />
+            <StartupShell boot={boot} />
         </HospitalProvider>
-    )
+    );
 }
-
-export default App

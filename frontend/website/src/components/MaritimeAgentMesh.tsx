@@ -1,13 +1,5 @@
 import { useRef, useState } from "react";
 import {
-  Button,
-  Card,
-  CardContent,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/basic";
-import {
-  EmptyState,
   InlineBanner,
   StatusChip,
 } from "@/components/ui/design-primitives";
@@ -51,6 +43,7 @@ export function MaritimeAgentMesh({ canManage }: { canManage: boolean }) {
   );
   const [pending, setPending] = useState(false);
   const request = useRef(false);
+  const simulationKeys = useRef(new Map<string, string>());
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
 
@@ -64,10 +57,14 @@ export function MaritimeAgentMesh({ canManage }: { canManage: boolean }) {
       const path = agentId
         ? `/maritime/agents/${agentId}/run`
         : "/maritime/mesh/audit-all";
+      const key = simulationKeys.current.get(path) ?? crypto.randomUUID();
+      simulationKeys.current.set(path, key);
       await staffApi(path, {
         method: "POST",
+        headers: { "Idempotency-Key": key },
         body: JSON.stringify({ mode: "simulation" }),
       });
+      simulationKeys.current.delete(path);
       setNotice("Simulation recorded.");
       setRevision((value) => value + 1);
     } catch (failure) {
@@ -91,7 +88,7 @@ export function MaritimeAgentMesh({ canManage }: { canManage: boolean }) {
             </h1>
           </div>
           <p className="text-sm text-[#556C63] pl-4">
-            Autonomous agents for clinical safety, documentation and supply chain operations.
+            Local simulations for clinical safety, intake red flags and pharmacy stock checks.
           </p>
           <div className="flex flex-wrap items-center gap-2.5 pt-2 pl-4">
             <button
@@ -139,7 +136,7 @@ export function MaritimeAgentMesh({ canManage }: { canManage: boolean }) {
             <div>
               <p className="text-sm font-bold text-[#6E490B]">Live agent status unavailable</p>
               <p className="text-xs sm:text-sm text-[#7B5D27] mt-0.5">
-                The activity below comes from synthetic checks run inside JEEVIKA.
+                Remote Maritime workflows are pending approval. Activity below comes from local synthetic checks.
               </p>
             </div>
           </div>

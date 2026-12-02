@@ -9,10 +9,8 @@ import {
     Filter, 
     Calendar,
     Receipt,
-    Trash2,
-    AlertCircle
+    Trash2
 } from 'lucide-react';
-import { Card, CardContent } from '@/components/ui/basic';
 import { Button } from '@/components/ui/basic';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { useToast } from '@/components/ui/use-toast';

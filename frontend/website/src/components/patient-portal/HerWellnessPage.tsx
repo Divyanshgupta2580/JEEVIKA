@@ -1,20 +1,16 @@
+import { PatientPortalHeader } from "./PatientPortalShell";
 import { WellnessShareControls } from "./WellnessShareControls";
 import { useRef, useState, type FormEvent } from "react";
 import { useRouteEntrance } from "@/lib/transitions";
 import { Link } from "react-router-dom";
 import {
-  Activity,
   Calendar,
   CalendarCheck,
   CalendarRange,
   Droplet,
-  Ellipsis,
   Flower2,
   HeartPulse,
   Leaf,
-  LogOut,
-  Pill,
-  ScrollText,
   Smile,
   Sparkles,
   Zap,
@@ -26,14 +22,6 @@ import { patientRequest, patientToken, usePatientData } from "@/lib/patientApi";
 import "@/design-system/her-wellness.css";
 
 const ENDPOINT = "/home/companion";
-
-const NAV_TABS = [
-  { label: "Thread", paths: ["thread"], icon: ScrollText },
-  { label: "Check-In", paths: ["check-in"], icon: CalendarCheck },
-  { label: "Drift", paths: ["drift"], icon: Activity },
-  { label: "Medicines", paths: ["refill", "prescriptions"], icon: Pill },
-  { label: "More", paths: ["more", "her", "vitalis", "yoga", "prakriti"], icon: Ellipsis },
-] as const;
 
 const WELLNESS_TABS = [
   { route: "her", label: "HER Wellness", icon: Flower2 },
@@ -215,43 +203,7 @@ export function HerWellnessPage({
         Skip to patient content
       </button>
 
-      {/* Top Header: Original JEEVIKA Logo (upper left) + Sign out (upper right) */}
-      <header className="sticky top-0 z-30 border-b border-[#EAE6DC] bg-[#FEFBF6]">
-        <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-3 px-4 sm:px-6 lg:px-8">
-          <div className="flex items-center gap-3">
-            <Link
-              to="/app/home/thread"
-              aria-label="JEEVIKA Health Thread"
-              className="inline-flex min-h-11 items-center rounded-lg px-0.5"
-            >
-              <img
-                src="/assets/logo-jeevika.png"
-                alt="JEEVIKA"
-                width={108}
-                height={36}
-                className="h-8 w-auto object-contain"
-              />
-            </Link>
-            <span
-              aria-hidden="true"
-              className="hidden xl:inline-block h-5 w-px bg-[#DFDCD0]"
-            />
-            <span className="hidden xl:inline-block text-xs font-semibold tracking-wide text-[#51645E]">
-              Patient Care Portal
-            </span>
-          </div>
-
-          <button
-            type="button"
-            disabled={signout}
-            onClick={onLogout}
-            className="inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-xl border border-[#CBE0D5] bg-[#EEF8F3] px-3.5 py-2 text-xs sm:text-[13px] font-semibold text-[#11312B] shadow-[0_1px_2px_rgba(14,36,32,0.04)] transition-colors hover:bg-[#E1F3EA] disabled:opacity-60 cursor-pointer"
-          >
-            <LogOut aria-hidden="true" className="size-3.5 text-[#047C61]" />
-            <span>{signout ? "Signing out…" : "Sign out"}</span>
-          </button>
-        </div>
-      </header>
+      <PatientPortalHeader signout={signout} onLogout={onLogout} />
 
       <main
         ref={entranceRef}
@@ -633,37 +585,6 @@ export function HerWellnessPage({
           />
         </svg>
       </div>
-
-      {/* Patient Home Bottom / Top Navigation scoped to HER Wellness */}
-      <nav
-        aria-label="Patient home navigation"
-        className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 border-t border-[#E6E0D2] bg-[#FFFDF9] px-1.5 pt-1 pb-[calc(0.25rem+env(safe-area-inset-bottom))] shadow-[0_-8px_24px_rgba(14,36,32,0.06)] md:inset-x-auto md:top-2.5 md:bottom-auto md:left-1/2 md:-translate-x-1/2 md:flex md:items-center md:gap-1 md:border-t-0 md:bg-transparent md:p-0 md:shadow-none"
-      >
-        {NAV_TABS.map(({ label, paths, icon: Icon }) => {
-          const active = paths.some((path) => path === "her");
-          return (
-            <Link
-              key={label}
-              to={`/app/home/${paths[0]}`}
-              aria-current={active ? "page" : undefined}
-              className={`relative flex min-h-14 md:min-h-10 min-w-0 flex-col md:flex-row items-center justify-center gap-1 md:gap-1.5 rounded-xl px-1.5 md:px-2.5 lg:px-3.5 py-1.5 text-[11px] md:text-[12.5px] lg:text-[13px] font-semibold transition-colors ${
-                active
-                  ? "bg-[#E5F3EA] text-[#047C61]"
-                  : "text-[#4B5D57] hover:bg-[#F3EFE5] hover:text-[#0E2420]"
-              }`}
-            >
-              <Icon size={18} aria-hidden="true" className="shrink-0" />
-              <span className="truncate">{label}</span>
-              {active && (
-                <span
-                  aria-hidden="true"
-                  className="absolute bottom-1 left-1/2 -translate-x-1/2 h-0.5 w-6 rounded-full bg-[#047C61] md:bottom-0.5 md:w-8"
-                />
-              )}
-            </Link>
-          );
-        })}
-      </nav>
     </div>
   );
 }

@@ -1,5 +1,6 @@
 export type AccessLevel = "Full" | "Read-only" | "None";
-import { roleSchema, type Principal } from "../../../../packages/shared/integration";
+import type { Principal } from "../../../../packages/shared/integration";
+import { isPrincipalRole } from "../../../../packages/shared/roles";
 
 type LegacyDisplayRole = "ADMIN" | "CLINIC_STAFF";
 export type JeevikaRole = Principal["role"] | LegacyDisplayRole;
@@ -75,8 +76,7 @@ export function normalizeJeevikaRole(role: string | null | undefined): JeevikaRo
   if (role === "ADMIN") return "ADMIN";
   if (role === "CLINIC_STAFF") return "CLINIC_STAFF";
   // The aliases above serve historical UI profiles only. Verified sessions use the shared principal enum.
-  const parsed = roleSchema.safeParse(role);
-  return parsed.success ? parsed.data : null;
+  return isPrincipalRole(role) ? role : null;
 }
 
 export function routeAccess(route: string, role: string | null | undefined): AccessLevel {

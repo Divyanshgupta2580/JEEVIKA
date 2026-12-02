@@ -1,4 +1,4 @@
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
 import { getClinicalRedFlags } from "../../../../packages/engine/clinicalIntake";
@@ -71,6 +71,7 @@ maritimeRouter.get("/status", async (c) => {
   return c.json({
     provider: "Maritime Cloud",
     status: "UNAVAILABLE",
+    remoteWorkflow: "UNAPPROVED",
     agents: agents.map((agent) => ({
       ...agent,
       status: "UNAVAILABLE",
@@ -91,41 +92,57 @@ maritimeRouter.get("/telemetry", async (c) => {
   return c.json({ source: "SIMULATION", logs: results });
 });
 
-maritimeRouter.post("/mesh/audit-all", async (c) => {
+async function simulate(c: Context<IntegrationContext>, selected: readonly AgentId[]) {
   await phase4Body(c.req.raw, simulationRequest);
-  const db = tenantDb({ db: c.env.DB, orgId: c.get("principal").orgId });
-  await db.batch(
-    agents.map(({ id }) => {
-      const start = performance.now();
-      const findings = runCheck(id);
-      return db.statement(
-        "INSERT INTO swarm_activity (org_id, id, agent_id, occurred_at, latency_ms, findings) VALUES (:org, ?, ?, ?, ?, ?)",
-        crypto.randomUUID(),
-        id,
-        new Date().toISOString(),
-        Math.round(performance.now() - start),
-        findings,
-      );
-    }),
-  );
-  return c.json({ source: "SIMULATION", checksRun: agents.length }, 201);
-});
+  const principal = c.get("principal");
+  const db = tenantDb({ db: c.env.DB, orgId: principal.orgId });
+  const header = c.req.header("Idempotency-Key");
+  const key = header === undefined ? null : z.uuid().safeParse(header);
+  if (key?.success === false)
+    throw new HTTPException(400, { message: "Invalid simulation request key" });
+  const scope = selected.join(",");
+  const runs = selected.map((agentId) => {
+    const start = performance.now();
+    const findings = runCheck(agentId);
+    return { agentId, findings, latencyMs: Math.round(performance.now() - start) };
+  });
+  const [first] = runs;
+  const reply = runs.length === 1 && first
+    ? { source: "SIMULATION", agentId: first.agentId, findings: first.findings }
+    : { source: "SIMULATION", checksRun: runs.length };
+  const findPrior = () => key?.success ? db.statement(
+    "SELECT request_hash AS scope FROM command_receipts WHERE org_id=:org AND actor_id=? AND kind='maritime-simulation' AND key=?",
+    principal.userId, key.data,
+  ).first<{ scope: string }>() : null;
+  const replay = (prior: { scope: string }) => {
+    if (prior.scope !== scope) throw new HTTPException(409, { message: "Simulation key already used for a different check" });
+    return c.json(reply);
+  };
+  const prior = await findPrior();
+  if (prior) return replay(prior);
+  const occurredAt = new Date().toISOString();
+  const events = runs.map(({ agentId, findings, latencyMs }) => db.statement(
+    "INSERT INTO swarm_activity (org_id, id, agent_id, occurred_at, latency_ms, findings) VALUES (:org, ?, ?, ?, ?, ?)",
+    crypto.randomUUID(), agentId, occurredAt, latencyMs, findings,
+  ));
+  if (key?.success) events.push(db.statement(
+    "INSERT INTO command_receipts(org_id,actor_id,kind,key,request_hash,result_id) VALUES(:org,?,'maritime-simulation',?,?,?)",
+    principal.userId, key.data, scope, crypto.randomUUID(),
+  ));
+  try {
+    await db.batch(events);
+  } catch (error) {
+    const stored = await findPrior();
+    if (stored) return replay(stored);
+    throw error;
+  }
+  return c.json(reply, 201);
+}
 
-maritimeRouter.post("/agents/:agentId/run", async (c) => {
+maritimeRouter.post("/mesh/audit-all", (c) => simulate(c, agents.map(({ id }) => id)));
+
+maritimeRouter.post("/agents/:agentId/run", (c) => {
   const agent = agents.find(({ id }) => id === c.req.param("agentId"));
   if (!agent) throw new HTTPException(404, { message: "Agent unavailable" });
-  await phase4Body(c.req.raw, simulationRequest);
-  const start = performance.now();
-  const findings = runCheck(agent.id);
-  await tenantDb({ db: c.env.DB, orgId: c.get("principal").orgId })
-    .statement(
-      "INSERT INTO swarm_activity (org_id, id, agent_id, occurred_at, latency_ms, findings) VALUES (:org, ?, ?, ?, ?, ?)",
-      crypto.randomUUID(),
-      agent.id,
-      new Date().toISOString(),
-      Math.round(performance.now() - start),
-      findings,
-    )
-    .run();
-  return c.json({ source: "SIMULATION", agentId: agent.id, findings }, 201);
+  return simulate(c, [agent.id]);
 });

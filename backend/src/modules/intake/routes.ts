@@ -6,129 +6,27 @@ import { savePatientToStore, type PatientRecord } from "../../index";
 import type { Database } from "../../database";
 import { tokenHash } from "../../security";
 
-export const intakeRouter = new Hono<{ Bindings: { SARVAM_API_KEY?: string; GEMINI_API_KEY?: string; GROQ_API_KEY?: string; DB?: Database } }>();
+export const intakeRouter = new Hono<{ Bindings: { ENVIRONMENT?: string; SARVAM_API_KEY?: string; GEMINI_API_KEY?: string; DB?: Database } }>();
 
-async function translateMedicalText(
-  text: string,
-  sourceLang: string,
-  env: { SARVAM_API_KEY?: string; GEMINI_API_KEY?: string; GROQ_API_KEY?: string }
-): Promise<{ translation: string; source: string }> {
-  // 1. Try Sarvam if configured
-  if (env.SARVAM_API_KEY) {
-    try {
-      const res = await fetch("https://api.sarvam.ai/translate", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "api-subscription-key": env.SARVAM_API_KEY },
-        body: JSON.stringify({
-          input: text,
-          source_language_code: sourceLang || "auto",
-          target_language_code: "en-IN",
-          model: "mayura:v1",
-          mode: "formal",
-        }),
-      });
-      if (res.ok) {
-        const json = (await res.json()) as { translated_text?: string };
-        if (json.translated_text) return { translation: json.translated_text.trim(), source: "sarvam" };
-      }
-    } catch {}
-  }
-
-  // 2. Try Gemini if configured
-  if (env.GEMINI_API_KEY) {
-    try {
-      const res = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=${env.GEMINI_API_KEY}`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            contents: [
-              {
-                parts: [
-                  {
-                    text: `Translate the following patient symptom / chief complaint into concise, formal clinical English (medical terminology). Output ONLY the translated English sentence, nothing else:\n\n${text}`,
-                  },
-                ],
-              },
-            ],
-          }),
-        }
-      );
-      if (res.ok) {
-        const json = (await res.json()) as any;
-        const candidate = json?.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
-        if (candidate) return { translation: candidate, source: "gemini" };
-      }
-    } catch {}
-  }
-
-  // 3. Try Groq Llama-3.3 if configured
-  if (env.GROQ_API_KEY) {
-    try {
-      const groqRes = await fetch("https://api.groq.com/openai/v1/chat/completions", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${env.GROQ_API_KEY}`,
-        },
-        body: JSON.stringify({
-          model: "llama-3.3-70b-versatile",
-          messages: [
-            {
-              role: "system",
-              content:
-                "You are an expert clinical translator for Indian healthcare clinics. Translate the patient's symptom into concise, formal clinical English. Output only the translated English sentence without quotes or commentary.",
-            },
-            { role: "user", content: text },
-          ],
-          temperature: 0.1,
-          max_tokens: 150,
-        }),
-      });
-      if (groqRes.ok) {
-        const groqJson = (await groqRes.json()) as any;
-        const result = groqJson?.choices?.[0]?.message?.content?.trim();
-        if (result) return { translation: result.replace(/^["']|["']$/g, ""), source: "groq-llama" };
-      }
-    } catch {}
-  }
-
-  // 3. Common Indian Vernacular Clinical Dictionary
-  const lower = text.toLowerCase();
+function translateMedicalText(text: string): { translation: string; source: string } {
+  // Free text stays in the Worker. The clinician retains access to the original.
   const medicalDictionary: [RegExp, string][] = [
-    [/छाती|सीने|chest/i, "Severe acute chest pain and substernal discomfort"],
-    [/सिरदर्द|सर दर्द|headache|चक्कर|dizziness/i, "Patient reports persistent headache and dizziness"],
-    [/घुटने|जोड़ों|joint|knee/i, "Bilateral knee joint pain and functional stiffness"],
-    [/बुखार|fever|ठंड|chills/i, "High-grade fever accompanied by chills and body ache"],
-    [/पेट|stomach|gas|acidity|जलन/i, "Epigastric burning sensation, severe acidity, and flatulence"],
-    [/सांस|breathless|asthma/i, "Acute shortness of breath and respiratory distress"],
-    [/उल्टी|vomit|nausea/i, "Episodes of recurrent vomiting and nausea"],
-    [/कमजोरी|fatigue|थकान/i, "Generalized physical weakness and chronic fatigue"],
+    [/छाती|सीने|chest/i, "Chest symptom terms"],
+    [/सिरदर्द|सर दर्द|headache|चक्कर|dizziness/i, "Headache or dizziness terms"],
+    [/घुटने|जोड़ों|joint|knee/i, "Joint or knee symptom terms"],
+    [/बुखार|fever|ठंड|chills/i, "Fever or chills terms"],
+    [/पेट|stomach|gas|acidity|जलन/i, "Digestive symptom terms"],
+    [/सांस|breathless|asthma/i, "Breathing symptom terms"],
+    [/उल्टी|vomit|nausea/i, "Nausea or vomiting terms"],
+    [/कमजोरी|fatigue|थकान/i, "Weakness or fatigue terms"],
   ];
   for (const [pattern, translation] of medicalDictionary) {
     if (pattern.test(text)) {
-      return { translation, source: "clinical-lexicon" };
+      return { translation: `Local keyword match: ${translation}`, source: "clinical-lexicon" };
     }
   }
 
-  // 4. Free MyMemory Translation Fallback
-  try {
-    const langCode = (sourceLang || "hi-IN").split("-")[0];
-    const res = await fetch(
-      `https://api.mymemory.translated.net/get?q=${encodeURIComponent(text)}&langpair=${langCode}|en`,
-      { signal: AbortSignal.timeout(3000) }
-    );
-    if (res.ok) {
-      const json = (await res.json()) as any;
-      const match = json?.responseData?.translatedText;
-      if (match && typeof match === "string" && !match.includes("MYMEMORY WARNING")) {
-        return { translation: match, source: "mymemory" };
-      }
-    }
-  } catch {}
-
-  return { translation: `Patient reports: ${text}`, source: "verbatim" };
+  return { translation: text, source: "verbatim" };
 }
 
 intakeRouter.post("/session", async (c) => {
@@ -169,15 +67,19 @@ intakeRouter.post("/consent", async (c) => {
 });
 
 intakeRouter.post("/stt", async (c) => {
+  c.header("Cache-Control", "no-store");
+  if (c.env && !["development", "test", "demo"].includes(c.env.ENVIRONMENT ?? ""))
+    return c.json({ status: "UNAVAILABLE", source: "UNAVAILABLE" }, 503);
+  c.header("X-Jeevika-Provenance", "synthetic-demo");
   return c.json({
+    source: "SIMULATION",
     transcript: "Mujhe do din se sar dard aur bukhar hai",
     language: "hi",
-    confidence: 0.94
   });
 });
 
 intakeRouter.post("/translate", async (c) => {
-  let body: { text?: string; sourceLanguageCode?: string };
+  let body: { text: string; sourceLanguageCode?: string };
   try {
     body = z.object({
       text: z.string().trim().min(1).max(1000),
@@ -187,20 +89,17 @@ intakeRouter.post("/translate", async (c) => {
     return c.json({ error: "Provide text (1–1000 characters) and a valid source language." }, 400);
   }
 
-  const text = body.text!;
-  // Keep common direct identifiers out of third-party translation requests.
-  const providerInput = text
+  const text = body.text;
+  // Basic masking for the optional local wording preview.
+  const previewInput = text
     .replace(/\b(?:\+?91[\s-]?)?[6-9]\d{9}\b/g, "[phone]")
     .replace(/\b\d{4}[\s-]?\d{4}[\s-]?\d{4}\b/g, "[identifier]")
     .replace(/\b[\w.+-]+@[\w.-]+\.[A-Z]{2,}\b/gi, "[email]")
     .replace(/\bmy name is\s+[^,.!?]+/gi, "my name is [redacted]")
     .replace(/मेरा नाम\s+[^,.!?]+/g, "मेरा नाम [redacted]");
 
-  const { translation, source } = await translateMedicalText(
-    providerInput,
-    body.sourceLanguageCode || "auto",
-    c.env
-  );
+  const { translation, source } = translateMedicalText(previewInput);
+  c.header("Cache-Control", "no-store");
 
   return c.json({
     original: text,
@@ -209,91 +108,9 @@ intakeRouter.post("/translate", async (c) => {
   });
 });
 
-intakeRouter.post("/soap", async (c) => {
-  const body = ((await c.req.json().catch(() => ({}))) || {}) as {
-    complaint?: string;
-    vitals?: Record<string, any>;
-    history?: string;
-  };
-  const complaint = body.complaint || "Patient reports acute headache and fever for 2 days.";
-
-  if (c.env.GEMINI_API_KEY) {
-    try {
-      const prompt = `You are a clinical documentation assistant. Based on this patient intake:
-Complaint: "${complaint}"
-Vitals: ${JSON.stringify(body.vitals || {})}
-History: ${body.history || "None provided"}
-
-Generate a concise clinical SOAP note in valid JSON format with keys: "subjective", "objective", "assessment", "plan". Return ONLY the JSON object, nothing else.`;
-      const res = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=${c.env.GEMINI_API_KEY}`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] }),
-        }
-      );
-      if (res.ok) {
-        const json = (await res.json()) as any;
-        const text = json?.candidates?.[0]?.content?.parts?.[0]?.text;
-        const match = text?.match(/\{[\s\S]*\}/);
-        if (match) {
-          const soap = JSON.parse(match[0]);
-          return c.json({ soap, source: "gemini", citations: ["utterance_0", "intake_vitals"] });
-        }
-      }
-    } catch {}
-  }
-
-  if (c.env.GROQ_API_KEY) {
-    try {
-      const groqRes = await fetch("https://api.groq.com/openai/v1/chat/completions", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${c.env.GROQ_API_KEY}`,
-        },
-        body: JSON.stringify({
-          model: "llama-3.3-70b-versatile",
-          response_format: { type: "json_object" },
-          messages: [
-            {
-              role: "system",
-              content:
-                'You are a clinical documentation assistant. Output a valid JSON object with keys: "subjective", "objective", "assessment", "plan".',
-            },
-            {
-              role: "user",
-              content: `Patient complaint: ${complaint}\nVitals: ${JSON.stringify(body.vitals || {})}\nHistory: ${body.history || "None"}`,
-            },
-          ],
-          temperature: 0.2,
-        }),
-      });
-      if (groqRes.ok) {
-        const groqJson = (await groqRes.json()) as any;
-        const text = groqJson?.choices?.[0]?.message?.content;
-        if (text) {
-          const soap = JSON.parse(text);
-          return c.json({ soap, source: "groq-llama", citations: ["utterance_0", "intake_vitals"] });
-        }
-      }
-    } catch {}
-  }
-
-  const isChest = /chest|छाती|सीने/i.test(complaint);
-  return c.json({
-    soap: {
-      subjective: complaint,
-      objective: "Vitals recorded at intake. Blood pressure and oxygen saturation within acceptable range.",
-      assessment: isChest
-        ? "Substernal chest pressure, evaluate for cardiac etiology vs musculoskeletal strain."
-        : "Acute clinical presentation requiring symptomatic relief and observation.",
-      plan: "Prescribed symptomatic therapy and medication course, rest advised, review in OPD in 3 days.",
-    },
-    source: "clinical-rules",
-    citations: ["utterance_0", "utterance_1"],
-  });
+intakeRouter.post("/soap", (c) => {
+  c.header("Cache-Control", "no-store");
+  return c.json({ status: "UNAVAILABLE", error: "Use the clinician documentation workspace." }, 503);
 });
 
 intakeRouter.post("/chat", async (c) => {
@@ -341,6 +158,8 @@ intakeRouter.post("/chat", async (c) => {
       try {
         const translation = await fetch("https://api.sarvam.ai/translate", {
           method: "POST",
+          redirect: "manual",
+          signal: AbortSignal.timeout(3800),
           headers: {
             "Content-Type": "application/json",
             "api-subscription-key": c.env.SARVAM_API_KEY,
@@ -365,6 +184,8 @@ intakeRouter.post("/chat", async (c) => {
           `https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=${c.env.GEMINI_API_KEY}`,
           {
             method: "POST",
+            redirect: "manual",
+            signal: AbortSignal.timeout(3800),
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
               contents: [{
@@ -374,9 +195,13 @@ intakeRouter.post("/chat", async (c) => {
           }
         );
         if (geminiRes.ok) {
-          const gJson = (await geminiRes.json()) as any;
-          const translated = gJson?.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
-          if (translated) replyText = translated;
+          const translated = z.object({
+            candidates: z.array(z.object({
+              content: z.object({ parts: z.array(z.object({ text: z.string().trim().min(1).max(500) })) }),
+            })),
+          }).safeParse(await geminiRes.json());
+          if (translated.success)
+            replyText = translated.data.candidates[0]?.content.parts[0]?.text ?? replyText;
         }
       } catch {}
     }

@@ -28,6 +28,7 @@ export function requestSarvamAudio(
 ) {
   return transport("https://api.sarvam.ai/text-to-speech", {
     method: "POST",
+    redirect: "manual",
     headers: { "Content-Type": "application/json", "api-subscription-key": key },
     body: JSON.stringify({ text, language_code: language, ...sarvamVoice }),
     signal: AbortSignal.timeout(8000),

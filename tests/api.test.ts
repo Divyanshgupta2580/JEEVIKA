@@ -301,22 +301,35 @@ describe("Unified Cloudflare Worker API & Frontends Integration", () => {
     expect(redFlagData.reply_text).toContain("alert the clinic staff now");
   });
 
-  it("extracts structured medications and lab results from documents/ocr", async () => {
-    const res = await backendApp.request("/api/v1/documents/ocr", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ encounter_id: "enc-0042" }),
-    });
-    expect(res.status).toBe(200);
-    const data = (await res.json()) as {
-      medications: { name: string }[];
-      lab_results: { test_name: string }[];
-      confidence_score: number;
-    };
-    expect(data.medications.length).toBeGreaterThan(0);
-    expect(data.lab_results.length).toBeGreaterThan(0);
-    expect(data.confidence_score).toBe(0.96);
-  });
+  it.each([
+    [
+      "an encounter without a source",
+      "application/json",
+      '{"encounter_id":"synthetic-ocr-provenance-check"}',
+    ],
+    ["an empty source", "application/json", ""],
+    ["malformed JSON", "application/json", "{"],
+    ["an unsupported file type", "text/plain", "synthetic document"],
+    ["an oversized file", "image/png", "x".repeat(32_001)],
+  ])(
+    "returns only unavailability for %s on the legacy OCR route",
+    async (_, contentType, body) => {
+      const res = await backendApp.request("/api/v1/documents/ocr", {
+        method: "POST",
+        headers: { "Content-Type": contentType },
+        body,
+      });
+      expect(res.status).toBe(503);
+      expect(res.headers.get("Cache-Control")).toBe("no-store");
+      expect(await res.json()).toEqual({
+        status: "UNAVAILABLE",
+        error: {
+          code: "OCR_UNAVAILABLE",
+          message: "Document extraction is currently unavailable.",
+        },
+      });
+    },
+  );
 
   it("serves demo and legacy compatibility endpoints on unified worker", async () => {
     // Session creation

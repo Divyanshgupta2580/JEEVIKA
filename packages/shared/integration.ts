@@ -1,17 +1,8 @@
 import { z } from "zod";
 import { patientSchema, sentinelInputSchema } from "./contracts";
+import { principalRoles } from "./roles";
 
-export const roleSchema = z.enum([
-  "SUPER_ADMIN",
-  "OWNER",
-  "HOSPITAL_ADMIN",
-  "CLINIC_ADMIN",
-  "DOCTOR",
-  "NURSE",
-  "STAT_NURSE",
-  "CASHIER",
-  "PATIENT",
-]);
+export const roleSchema = z.enum(principalRoles);
 export const principalSchema = z.object({
   userId: z.string(),
   orgId: z.string(),

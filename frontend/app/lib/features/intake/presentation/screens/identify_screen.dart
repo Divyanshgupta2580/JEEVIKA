@@ -67,17 +67,18 @@ class _IdentifyScreenState extends ConsumerState<IdentifyScreen> {
                   ),
                   const SizedBox(height: 6),
                   const Text(
-                    "Position your ABHA QR under the kiosk scanner or enter mobile number",
+                    "Run the sample scan in a demo environment.",
                     textAlign: TextAlign.center,
                     style: TextStyle(color: AppColors.textMuted, fontSize: 13),
                   ),
                   const SizedBox(height: 16),
                   ElevatedButton.icon(
-                    onPressed: () async {
+                    onPressed: _isScanning ? null : () async {
                       setState(() => _isScanning = true);
                       await Future.delayed(const Duration(milliseconds: 600));
+                      if (!mounted) return;
                       await ref.read(intakeProvider.notifier).scanAbha();
-                      setState(() => _isScanning = false);
+                      if (mounted) setState(() => _isScanning = false);
                     },
                     icon: const Icon(Icons.flash_on),
                     label: const Text("Simulate Rapid ABHA Scan"),
@@ -137,7 +138,7 @@ class _IdentifyScreenState extends ConsumerState<IdentifyScreen> {
                                 borderRadius: BorderRadius.circular(10),
                                 border: Border.all(color: AppColors.success),
                               ),
-                              child: const Text("ABHA VERIFIED", style: TextStyle(color: AppColors.success, fontWeight: FontWeight.bold, fontSize: 11)),
+                              child: const Text("ABHA SIMULATION", style: TextStyle(color: AppColors.success, fontWeight: FontWeight.bold, fontSize: 11)),
                             ),
                           ],
                         ),
@@ -154,16 +155,21 @@ class _IdentifyScreenState extends ConsumerState<IdentifyScreen> {
                             border: Border.all(color: AppColors.pmjayGold),
                           ),
                           child: Row(
-                            children: const [
-                              Icon(Icons.verified_user, color: AppColors.pmjayGold, size: 28),
-                              SizedBox(width: 12),
+                            children: [
+                              const Icon(Icons.verified_user, color: AppColors.pmjayGold, size: 28),
+                              const SizedBox(width: 12),
                               Expanded(
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                    Text("Ayushman Bharat PM-JAY Active", style: TextStyle(fontWeight: FontWeight.bold, color: AppColors.pmjayGold, fontSize: 14)),
-                                    SizedBox(height: 2),
-                                    Text("₹5,00,000 Annual Coverage • Cashless AYUSH OPD & Meds Approved", style: TextStyle(color: Colors.white70, fontSize: 11)),
+                                    Text(state.coverageSimulated ? "PM-JAY simulation" : "PM-JAY unavailable", style: const TextStyle(fontWeight: FontWeight.bold, color: AppColors.pmjayGold, fontSize: 14)),
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      state.coverageSimulated
+                                          ? (state.isPmjayActive ? "Sample result: eligible" : "Sample result: ineligible")
+                                          : "Ask clinic staff about coverage.",
+                                      style: const TextStyle(color: Colors.white70, fontSize: 11),
+                                    ),
                                   ],
                                 ),
                               ),
@@ -188,7 +194,7 @@ class _IdentifyScreenState extends ConsumerState<IdentifyScreen> {
                             SizedBox(width: 10),
                             Expanded(
                               child: Text(
-                                "Audio Consent Granted (DPDPA 2023): Clinical history will be shared with the consulting doctor only.",
+                                "Use sample responses for this intake simulation.",
                                 style: TextStyle(fontSize: 12, color: Colors.white70),
                               ),
                             ),
@@ -197,7 +203,7 @@ class _IdentifyScreenState extends ConsumerState<IdentifyScreen> {
                         const SizedBox(height: 12),
                         ElevatedButton(
                           onPressed: () => context.push("/converse"),
-                          child: const Text("Begin Voice Intake ➔"),
+                          child: const Text("Begin Sample Intake ➔"),
                         ),
                       ],
                     ),
@@ -210,10 +216,14 @@ class _IdentifyScreenState extends ConsumerState<IdentifyScreen> {
                     child: Center(
                       child: Column(
                         mainAxisAlignment: MainAxisAlignment.center,
-                        children: const [
-                          Icon(Icons.qr_code, size: 50, color: AppColors.textMuted),
-                          SizedBox(height: 12),
-                          Text("Awaiting Patient Scan", style: TextStyle(fontSize: 15, color: AppColors.textSecondary)),
+                        children: [
+                          const Icon(Icons.qr_code, size: 50, color: AppColors.textMuted),
+                          const SizedBox(height: 12),
+                          Text(
+                            state.identityUnavailable ? "ABHA unavailable. Ask clinic staff to continue." : "Awaiting Patient Scan",
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(fontSize: 15, color: AppColors.textSecondary),
+                          ),
                         ],
                       ),
                     ),

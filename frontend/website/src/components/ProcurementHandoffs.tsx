@@ -10,7 +10,7 @@ import {
   ShoppingCart,
   Truck,
 } from "lucide-react";
-import { Button, Card, CardContent, Input } from "@/components/ui/basic";
+import { Input } from "@/components/ui/basic";
 import {
   EmptyState,
   InlineBanner,

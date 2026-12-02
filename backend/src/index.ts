@@ -1,3 +1,6 @@
+import { sourceRevision } from "../../packages/shared/release-revision";
+import { sandboxCredentials, sandboxOrg } from "./modules/billing/razorpay";
+import { billingRouter } from "./modules/billing";
 import { Hono, type Context } from "hono";
 import { cors } from "hono/cors";
 import { bodyLimit } from "hono/body-limit";
@@ -312,21 +315,32 @@ export const ALLOWED_ORIGINS = new Set([
 
 export function createIntegrationApp() {
   const integrationApp = new Hono<IntegrationContext>();
-  integrationApp.use(
-    "*",
-    secureHeaders({
-      contentSecurityPolicy: {
-        defaultSrc: ["'self'"],
-        scriptSrc: ["'self'", "'wasm-unsafe-eval'"],
-        workerSrc: ["'self'"],
-        styleSrc: ["'self'"],
-        connectSrc: ["'self'"],
-        imgSrc: ["'self'", "data:", "blob:"],
-        frameAncestors: ["'none'"],
-      },
-      referrerPolicy: "no-referrer",
-    }),
-  );
+  const csp = {
+    defaultSrc: ["'self'"],
+    scriptSrc: ["'self'", "'wasm-unsafe-eval'"],
+    workerSrc: ["'self'"],
+    styleSrc: ["'self'"],
+    connectSrc: ["'self'"],
+    imgSrc: ["'self'", "data:", "blob:"],
+    frameAncestors: ["'none'"],
+  };
+  const standardHeaders = secureHeaders({ contentSecurityPolicy: csp, referrerPolicy: "no-referrer" });
+  const sandboxHeaders = secureHeaders({
+    contentSecurityPolicy: {
+      ...csp,
+      scriptSrc: [...csp.scriptSrc, "https://checkout.razorpay.com"],
+      connectSrc: [...csp.connectSrc, "https://api.razorpay.com", "https://checkout.razorpay.com"],
+      frameSrc: ["https://api.razorpay.com", "https://checkout.razorpay.com"],
+    },
+    referrerPolicy: "no-referrer",
+  });
+  integrationApp.use("*", (c, next) => {
+    const local = c.env && /^(127\.0\.0\.1|localhost)$/.test(new URL(c.req.url).hostname);
+    const testOrg = local ? sandboxOrg(c.env) : undefined;
+    const checkoutDocument = (c.req.path === "/erp.html" || c.req.path === "/") &&
+      testOrg && sandboxCredentials(c.env, testOrg);
+    return (checkoutDocument ? sandboxHeaders : standardHeaders)(c, next);
+  });
   integrationApp.use("*", async (c, next) => {
     c.set("requestId", crypto.randomUUID());
     c.header("X-Request-Id", c.get("requestId"));
@@ -387,13 +401,15 @@ export function createIntegrationApp() {
     );
   });
   integrationApp.get("/openapi.json", (c) => c.json(integrationOpenapi));
-  integrationApp.get("/healthz", (c) =>
-    c.json({
+  integrationApp.get("/healthz", (c) => {
+    c.header("Cache-Control", "no-store");
+    return c.json({
       status: "ok",
       service: "dhaaga-integration",
       syntheticOnly: true,
-    }),
-  );
+      sourceRevision,
+    });
+  });
   integrationApp.get("/api/v1/capabilities", (c) =>
     c.json({
       mode: "synthetic-integration",
@@ -825,117 +841,76 @@ app.use(
 
 // Liveness check
 app.get("/healthz", (c) => {
+  c.header("Cache-Control", "no-store");
   return c.json({
     status: "ok",
     service: "jeevika-api",
     version: "1.0.0",
     revision: c.env?.CF_VERSION_METADATA?.id ?? null,
+    sourceRevision,
     timestamp: new Date().toISOString(),
   });
 });
 
-// ABDM Router: ABHA verification for Patient / Kiosk app
-const abdmRouter = new Hono();
-abdmRouter.post("/abha/verify", async (c) => {
-  let abhaNumber = "91-4829-1029-4821";
-  try {
-    const raw = (await c.req.json()) as { abha_number?: string };
-    if (raw?.abha_number) abhaNumber = raw.abha_number;
-  } catch {
-    // fallback
-  }
+const demoAbha = "91-4829-1029-4821";
+const demoPatientId = "pat-048291";
+const demoAbhaInput = z.string().max(30).transform((value) => value.replace(/[-\s]/g, ""));
 
-  const cleanAbha = abhaNumber.replace(/[-\s]/g, "");
-  let matched = patientStore.get(abhaNumber) || patientStore.get(cleanAbha);
-  if (!matched) {
-    for (const p of patientStore.values()) {
-      if (p.abhaNumber && p.abhaNumber.replace(/[-\s]/g, "") === cleanAbha) {
-        matched = p;
-        break;
-      }
-    }
-  }
+function allowsIdentitySimulation(env: Env | undefined) {
+  return !env || ["development", "test", "demo"].includes(env.ENVIRONMENT);
+}
 
-  if (matched) {
-    const birthYear = parseInt(matched.dob.slice(0, 4), 10);
-    const age = isNaN(birthYear) ? 45 : new Date().getFullYear() - birthYear;
-    return c.json({
-      patient_id: matched.id,
-      abha_number: matched.abhaNumber || abhaNumber,
-      abha_address:
-        (typeof matched.metadata?.abhaAddress === "string"
-          ? matched.metadata.abhaAddress
-          : undefined) ||
-        `${matched.name.toLowerCase().replace(/\s+/g, ".")}@abdm`,
-      name: matched.name,
-      gender: matched.gender,
-      age,
-      phone: matched.phone,
-      address: matched.address || "Khammam, Telangana, India",
-    });
-  }
-
+const abdmRouter = new Hono<{ Bindings: Env }>();
+abdmRouter.post("/abha/verify", bodyLimit({ maxSize: 32000 }), async (c) => {
+  c.header("Cache-Control", "no-store");
+  if (!allowsIdentitySimulation(c.env))
+    return c.json({ status: "UNAVAILABLE", provider: "ABDM", verified: false }, 503);
+  const input = z.strictObject({ abha_number: demoAbhaInput }).safeParse(await jsonBody(c.req.raw).catch(() => null));
+  if (!input.success) return c.json({ error: "Invalid sample ABHA request" }, 400);
+  if (input.data.abha_number !== demoAbha.replaceAll("-", ""))
+    return c.json({ status: "UNAVAILABLE", provider: "ABDM", verified: false }, 404);
+  c.header("X-Jeevika-Provenance", "synthetic-demo");
   return c.json({
-    patient_id: "pat-048291",
-    abha_number: abhaNumber,
-    abha_address: "ramesh.chandra@abdm",
-    name: "Ramesh Chandra",
-    gender: "MALE",
-    age: 52,
-    phone: "+91 9876543210",
-    address: "Khammam, Telangana, India",
+    source: "SIMULATION", verified: false,
+    patient_id: demoPatientId, abha_number: demoAbha,
+    abha_address: "ramesh.chandra@abdm", name: "Ramesh Chandra",
+    gender: "MALE", age: 52, phone: "+91 9876543210", address: "Khammam, Telangana, India",
   });
 });
 
-// Insurance Router: PM-JAY coverage check
-const insuranceRouter = new Hono();
-insuranceRouter.post("/coverage-eligibility/check", async (c) => {
-  let abhaNumber = "91-4829-1029-4821";
-  let patientId = "pat-048291";
-  try {
-    const raw = (await c.req.json()) as { abha_number?: string; patient_id?: string };
-    if (raw?.abha_number) abhaNumber = raw.abha_number;
-    if (raw?.patient_id) patientId = raw.patient_id;
-  } catch {
-    // fallback
-  }
-
+const insuranceRouter = new Hono<{ Bindings: Env }>();
+insuranceRouter.post("/coverage-eligibility/check", bodyLimit({ maxSize: 32000 }), async (c) => {
+  c.header("Cache-Control", "no-store");
+  if (!allowsIdentitySimulation(c.env))
+    return c.json({ status: "UNAVAILABLE", provider: "PM-JAY", eligible: null }, 503);
+  const input = z.strictObject({ abha_number: demoAbhaInput, patient_id: z.string().max(100) })
+    .safeParse(await jsonBody(c.req.raw).catch(() => null));
+  if (!input.success) return c.json({ error: "Invalid sample coverage request" }, 400);
+  if (input.data.abha_number !== demoAbha.replaceAll("-", "") || input.data.patient_id !== demoPatientId)
+    return c.json({ status: "UNAVAILABLE", provider: "PM-JAY", eligible: null }, 404);
+  c.header("X-Jeevika-Provenance", "synthetic-demo");
   return c.json({
-    eligible: true,
-    scheme_name: "Ayushman Bharat PM-JAY",
-    coverage_amount_inr: 500000.0,
-    beneficiary_id: "PMJAY-TEL-90821-A",
-    status: "ACTIVE",
-    message: "Eligible for 100% Cashless Consultation & Free Medicines",
-    patient_id: patientId,
-    abha_number: abhaNumber,
+    source: "SIMULATION", verified: false, eligible: true,
+    scheme_name: "Ayushman Bharat PM-JAY", coverage_amount_inr: 500000,
+    beneficiary_id: "PMJAY-TEL-90821-A", status: "SIMULATION",
+    message: "Illustrative coverage fixture", patient_id: demoPatientId, abha_number: demoAbha,
   });
 });
 
-// Documents Router: OCR extraction
+// Legacy document OCR has no authenticated, source-bound extraction implementation.
 const documentsRouter = new Hono();
-documentsRouter.post("/ocr", async (c) => {
-  let encounterId = "enc-0042";
-  try {
-    const raw = (await c.req.json()) as { encounter_id?: string };
-    if (raw?.encounter_id) encounterId = raw.encounter_id;
-  } catch {
-    // fallback
-  }
-
-  return c.json({
-    encounter_id: encounterId,
-    document_id: "doc-09821",
-    medications: [
-      { name: "Telmisartan (Telma 40)", dosage: "40mg", frequency: "1-0-0", duration: "30 Days" },
-      { name: "Febuxostat 40mg", dosage: "40mg", frequency: "1-0-0", duration: "30 Days" },
-    ],
-    lab_results: [
-      { test_name: "Serum Uric Acid", value: "7.8", unit: "mg/dL", reference_range: "3.5 - 7.2", is_abnormal: true },
-      { test_name: "HbA1c", value: "6.1", unit: "%", reference_range: "< 5.7", is_abnormal: true },
-    ],
-    confidence_score: 0.96,
-  });
+documentsRouter.post("/ocr", (c) => {
+  c.header("Cache-Control", "no-store");
+  return c.json(
+    {
+      status: "UNAVAILABLE",
+      error: {
+        code: "OCR_UNAVAILABLE",
+        message: "Document extraction is currently unavailable.",
+      },
+    },
+    503,
+  );
 });
 
 // Prescriptions Router: Doctor-to-Patient synchronization & adherence
@@ -2060,6 +2035,7 @@ ipdRouter.post("/distress/:id/acknowledge", async (c) => {
   return c.json({ success: true, event });
 });
 
+v1.route("/billing", billingRouter);
 v1.route("/clinical/command", commandRouter);
 v1.route("/clinical/ipd", wardRouter);
 v1.route("/clinical/casualty", bedsRouter);

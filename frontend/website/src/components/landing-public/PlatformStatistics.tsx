@@ -1,4 +1,4 @@
-import { patientLanguages } from "../../../../../packages/shared/patient-experience";
+import { patientLanguages } from "../../../../../packages/shared/patient-languages";
 import {
   EngineChipIcon,
   JourneyPinIcon,

@@ -1,6 +1,6 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { CLOUDFLARE_API_BASE } from "./api";
-import { closeDataSocket } from "./dataSocket";
+import { closeDataSocket } from "./dataSocketSessions";
 
 const key = "jeevika_patient_session_v1";
 const sessionChanged = "jeevika-patient-session-changed";

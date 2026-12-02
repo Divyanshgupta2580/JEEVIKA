@@ -8,7 +8,6 @@ import { GlobalSearch } from './GlobalSearch'
 import { Input, Label, Button } from '@/components/ui/basic'
 import { Loader2 } from 'lucide-react'
 import { BillingOverview } from './billing/BillingOverview'
-import { SubscriptionManager } from './billing/SubscriptionManager'
 
 interface SuperAdminDashboardProps {
     onView?: (id: string) => void
@@ -507,7 +506,7 @@ export function SuperAdminDashboard({ onView }: SuperAdminDashboardProps) {
                         </div>
                     </>
                 ) : (
-                    <SubscriptionManager />
+                    <BillingOverview />
                 )}
 
             </main>

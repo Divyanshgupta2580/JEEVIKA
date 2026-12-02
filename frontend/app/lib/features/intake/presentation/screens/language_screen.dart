@@ -95,7 +95,7 @@ class LanguageScreen extends ConsumerWidget {
                             Icon(Icons.mic, color: AppColors.medicalTeal, size: 15),
                             SizedBox(width: 6),
                             Text(
-                              "Sarvam Voice AI",
+                              "Languages",
                               style: TextStyle(
                                 fontSize: 11,
                                 fontWeight: FontWeight.w700,
@@ -128,7 +128,7 @@ class LanguageScreen extends ConsumerWidget {
                   ),
                   const SizedBox(height: 6),
                   const Text(
-                    "Select your preferred language to begin voice case-taking",
+                    "Select your preferred language to begin sample intake",
                     textAlign: TextAlign.center,
                     style: TextStyle(color: AppColors.clinicalTextMuted, fontSize: 13),
                   ),

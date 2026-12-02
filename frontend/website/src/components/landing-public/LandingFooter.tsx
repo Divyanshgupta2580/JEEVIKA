@@ -1,3 +1,4 @@
+import jeevikaLogo from "@/assets/jeevika-logo-480.webp";
 import { Link } from "react-router-dom";
 import { useScrollToPublicSection } from "./shared";
 
@@ -18,7 +19,7 @@ export function LandingFooter() {
             className="inline-flex items-center"
           >
             <img
-              src="/assets/logo-jeevika.png"
+              src={jeevikaLogo}
               alt="JEEVIKA"
               loading="lazy"
               width={102}

@@ -12,6 +12,7 @@ import "package:kiosk_app/features/clinical_mgmt/presentation/screens/clinical_m
 import "package:kiosk_app/features/yoga/presentation/screens/yoga_prescription_screen.dart";
 import "package:kiosk_app/features/longevity/presentation/screens/longevity_screen.dart";
 import "package:kiosk_app/features/womens_health/presentation/screens/womens_health_screen.dart";
+import "package:kiosk_app/features/intake/presentation/providers/intake_provider.dart";
 import "package:kiosk_app/features/intake/presentation/screens/identify_screen.dart";
 import "package:kiosk_app/features/intake/presentation/screens/language_screen.dart";
 import "package:kiosk_app/features/intake/presentation/screens/scan_screen.dart";
@@ -29,6 +30,12 @@ import "package:kiosk_app/features/auth/presentation/screens/login_screen.dart";
 import "package:kiosk_app/features/auth/presentation/screens/signup_screen.dart";
 import "package:kiosk_app/features/onboarding/presentation/screens/onboarding_wizard_screen.dart";
 import "package:shared_preferences/shared_preferences.dart";
+
+class _IssuedIntakeNotifier extends IntakeNotifier {
+  _IssuedIntakeNotifier() {
+    state = state.copyWith(tokenNumber: "#042");
+  }
+}
 
 void main() {
   setUp(() {
@@ -58,6 +65,13 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(LoginScreen), findsOneWidget);
     expect(find.byType(DoctorConsultationScreen), findsNothing);
+
+    router.go("/scan");
+    await tester.pumpAndSettle();
+    expect(find.byType(ScanScreen), findsNothing);
+    router.go("/summarize");
+    await tester.pumpAndSettle();
+    expect(find.byType(SummarizeScreen), findsNothing);
   });
 
   group("Mobile 360x640 Viewport Zero-Overflow Tests", () {
@@ -136,7 +150,7 @@ void main() {
 
     testWidgets("LanguageScreen renders on 360px width with no overflow", (tester) async {
       await testScreen(tester, const LanguageScreen());
-      expect(find.text("Select your preferred language to begin voice case-taking"), findsOneWidget);
+      expect(find.text("Select your preferred language to begin sample intake"), findsOneWidget);
     });
 
     testWidgets("IdentifyScreen renders on 360px width with no overflow", (tester) async {
@@ -147,6 +161,14 @@ void main() {
     testWidgets("ScanScreen renders on 360px width with no overflow", (tester) async {
       await testScreen(tester, const ScanScreen());
       expect(find.text("Step 3: Document Digitization"), findsOneWidget);
+      expect(find.text("Document scanning unavailable"), findsOneWidget);
+      expect(find.text("No document was captured or extracted."), findsOneWidget);
+      final captureButton = tester.widget<ElevatedButton>(
+        find.byWidgetPredicate((widget) => widget is ElevatedButton),
+      );
+      expect(captureButton.onPressed, isNull);
+      expect(find.textContaining("Confidence"), findsNothing);
+      expect(find.textContaining("Generate SOAP Summary"), findsNothing);
     });
 
     testWidgets("SummarizeScreen renders on 360px width with no overflow", (tester) async {
@@ -155,8 +177,23 @@ void main() {
     });
 
     testWidgets("QueueTokenScreen renders on 360px width with no overflow", (tester) async {
-      await testScreen(tester, const QueueTokenScreen());
+      await testScreen(
+        tester,
+        ProviderScope(
+          overrides: [intakeProvider.overrideWith((ref) => _IssuedIntakeNotifier())],
+          child: const QueueTokenScreen(),
+        ),
+      );
       expect(find.text("Intake Complete & Token Issued"), findsOneWidget);
+      expect(find.text("#042"), findsOneWidget);
+    });
+
+    testWidgets("QueueTokenScreen distinguishes an unavailable token", (tester) async {
+      await testScreen(tester, const QueueTokenScreen());
+      expect(find.text("Queue Token Unavailable"), findsOneWidget);
+      expect(find.text("PM-JAY unavailable"), findsOneWidget);
+      expect(find.text("Intake Complete & Token Issued"), findsNothing);
+      expect(find.text("#042"), findsNothing);
     });
 
     testWidgets("HerHubScreen renders on 360px width with no overflow", (tester) async {

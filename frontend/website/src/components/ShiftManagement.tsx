@@ -3,7 +3,7 @@ import { useState, useEffect } from 'react'
 import { Loader2, Plus, Pencil, Trash2, Clock, Users, AlertTriangle } from 'lucide-react'
 import { staffApi } from '@/lib/staffApi'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
-import { Button, Input, Label, Skeleton } from '@/components/ui/basic'
+import { Input, Label, Skeleton } from '@/components/ui/basic'
 import { useToast } from '@/components/ui/use-toast'
 import '@/design-system/clinic-ops.css'
 

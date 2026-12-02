@@ -1,5 +1,5 @@
-import { loginResponseSchema, principalSchema, type Principal } from "../../../../packages/shared/integration";
-import { closeDataSocket } from "./dataSocket";
+import type { Principal } from "../../../../packages/shared/integration";
+import { closeDataSocket } from "./dataSocketSessions";
 import { CLOUDFLARE_API_BASE } from "./api";
 
 const sessionKey = "cf_auth_session";
@@ -19,11 +19,24 @@ type StaffSession = { user: StaffUser; access_token: string };
 class CloudflareAuthService {
     private verified?: { token: string; user: StaffUser };
     private expires?: ReturnType<typeof setTimeout>;
+    private contracts?: typeof import("../../../../packages/shared/integration");
+
+    private async loadContracts() {
+        return this.contracts ??= await import("../../../../packages/shared/integration");
+    }
+
+    hasStoredSession() {
+        try {
+            return localStorage.getItem(sessionKey) !== null;
+        } catch {
+            return false;
+        }
+    }
 
     private getLocalSession() {
         try {
-            const value = loginResponseSchema.safeParse(JSON.parse(localStorage.getItem(sessionKey) ?? "null"));
-            return value.success ? value.data : null;
+            const value = this.contracts?.loginResponseSchema.safeParse(JSON.parse(localStorage.getItem(sessionKey) ?? "null"));
+            return value?.success ? value.data : null;
         } catch {
             return null;
         }
@@ -78,6 +91,7 @@ class CloudflareAuthService {
         if (!response.ok) {
             throw new Error(response.status === 401 ? "Invalid email or password." : "Staff login is unavailable.");
         }
+        const { loginResponseSchema } = await this.loadContracts();
         const session = loginResponseSchema.parse(await response.json());
         const user = this.user(session.principal, email);
         if (!user || Date.parse(session.expiresAt) <= Date.now()) throw new Error("A valid staff session is required.");
@@ -117,9 +131,10 @@ class CloudflareAuthService {
             if (token === this.verified?.token && token) return;
             this.clearVerifiedSession();
             this.publish(null);
-            if (token) {
+            if (this.hasStoredSession()) {
                 void this.getSession().then((session) => {
-                    if (active && session?.access_token === token && this.getLocalSession()?.token === token) {
+                    if (active && session && (!token || token === session.access_token) &&
+                        this.getLocalSession()?.token === session.access_token) {
                         this.publish(session.user);
                     }
                 }).catch(() => {});
@@ -148,6 +163,8 @@ class CloudflareAuthService {
     }
 
     async getSession(revalidate = false): Promise<StaffSession | null> {
+        if (!this.hasStoredSession()) return null;
+        const { principalSchema } = await this.loadContracts();
         const session = this.getLocalSession();
         if (!session) return null;
         if (Date.parse(session.expiresAt) <= Date.now()) {
