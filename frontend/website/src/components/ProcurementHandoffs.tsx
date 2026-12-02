@@ -531,8 +531,10 @@ export function Suppliers({ canWrite, goToOrders }: { canWrite: boolean; goToOrd
 
 export function GoodsReceipt({ canWrite }: { canWrite: boolean }) {
   const { revision, result, post } = useProcurementAction();
-  const { data, error } = useStaffData<{ lines: Line[] }>(
-    `${procurement}/grn`,
+  const [cursors, setCursors] = useState<string[]>([]);
+  const after = cursors.at(-1);
+  const { data, error } = useStaffData<{ lines: Line[]; nextCursor: string | null }>(
+    `${procurement}/grn${after ? `?after=${encodeURIComponent(after)}` : ""}`,
     revision,
   );
   const [lineId, setLineId] = useState("");
@@ -582,11 +584,30 @@ export function GoodsReceipt({ canWrite }: { canWrite: boolean }) {
       {!data && !error && <p role="status" className="text-sm text-[#556C63]">Loading receivable order lines…</p>}
       {data?.lines.length === 0 && (
         <div className="jvk-admin-card flex flex-col items-center justify-center px-6 py-10 text-center">
-          <h3 className="jvk-admin-serif text-lg font-bold text-[#0E2420]">No goods awaiting receipt</h3>
+          <h3 className="jvk-admin-serif text-lg font-bold text-[#0E2420]">
+            {after ? "No open order lines on this page" : "No goods awaiting receipt"}
+          </h3>
           <p className="mt-1.5 max-w-md text-sm text-[#556C63]">
             Issued orders with outstanding units will appear here.
           </p>
         </div>
+      )}
+      {(after || data?.nextCursor) && (
+        <nav aria-label="Goods receipt pages" className="flex flex-wrap items-center gap-3">
+          <button type="button" className="jvk-admin-secondary-btn" disabled={!after || result.pending}
+            onClick={() => { setLineId(""); setCursors(cursors.slice(0, -1)); }}>
+            Previous
+          </button>
+          <span className="text-sm text-[#52685F]">Page {cursors.length + 1}</span>
+          <button type="button" className="jvk-admin-secondary-btn" disabled={!data?.nextCursor || result.pending}
+            onClick={() => {
+              if (!data?.nextCursor) return;
+              setLineId("");
+              setCursors([...cursors, data.nextCursor]);
+            }}>
+            Next
+          </button>
+        </nav>
       )}
       {data && !canWrite && (
         <ul className="space-y-2">

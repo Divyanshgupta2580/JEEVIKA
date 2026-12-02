@@ -39,6 +39,12 @@ const receipt = z.strictObject({
   damaged: z.number().int().nonnegative(),
   invoice: z.string().trim().min(1).max(100),
 });
+const receiptListQuery = z.object({
+  orderId: z.uuid().optional(),
+  after: z.string().max(73).transform((value) => value.split(":"))
+    .pipe(z.tuple([z.uuid(), z.uuid()])).optional(),
+});
+const receiptPageSize = 200;
 const linesSql = `SELECT o.id AS orderId,o.status,o.supplier_reference AS supplierReference,o.supplier_id AS supplierId,l.id AS lineId,s.brand,
   l.units, l.units-COALESCE((SELECT SUM(received-damaged) FROM goods_receipts r
    WHERE r.org_id=l.org_id AND r.order_id=l.order_id AND r.line_id=l.id),0) AS outstanding
@@ -208,14 +214,25 @@ procurementHandoffs.get(
   staffAccess("SUPER_ADMIN", "OWNER", "HOSPITAL_ADMIN", "CLINIC_ADMIN", "CASHIER"),
   async (c) => {
     const p = c.get("principal");
+    const query = receiptListQuery.safeParse(c.req.query());
+    if (!query.success) throw new HTTPException(400, { message: "Invalid receipt list filters" });
+    const { orderId, after } = query.data;
     const { results } = await tenantDb({ db: c.env.DB, orgId: p.orgId })
       .statement(
         `SELECT orderId,lineId,brand,outstanding FROM (
-    ${linesSql} AND o.status IN ('issued','partial')) WHERE outstanding>0 LIMIT 200`,
-        p.clinicId,
+          ${linesSql} AND o.status IN ('issued','partial')
+          ${orderId ? "AND o.id=?" : ""}
+          ${after ? "AND (o.id,l.id)>(?,?)" : ""}
+        ) WHERE outstanding>0 ORDER BY orderId,lineId LIMIT ?`,
+        p.clinicId, ...(orderId ? [orderId] : []), ...(after ?? []), receiptPageSize + 1,
       )
-      .all();
-    return c.json({ lines: results });
+      .all<{ orderId: string; lineId: string; brand: string; outstanding: number }>();
+    const lines = results.slice(0, receiptPageSize);
+    const last = lines.at(-1);
+    return c.json({
+      lines,
+      nextCursor: last && results.length > receiptPageSize ? `${last.orderId}:${last.lineId}` : null,
+    });
   },
 );
 procurementHandoffs.post("/grn", receivers, async (c) => {
