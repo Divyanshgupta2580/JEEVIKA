@@ -22,6 +22,11 @@ if (!hash && /^\/(?:overview\/?|kiosk\/?|home\/(?:sign-in|register|reset-passwor
 
 const App = lazyWithRetry(() => import("./App"));
 const hasStoredSession = () => authService.hasStoredSession();
+const initialRoute = window.location.hash.slice(1).split("?")[0] ?? "";
+if (/^\/app\/(?!home(?:\/|$))/.test(initialRoute) && hasStoredSession()) {
+  // Verify a protected reload while the workspace code is still loading.
+  void authService.getSession().catch(() => {});
+}
 
 function watchStoredSession(listener: () => void) {
   window.addEventListener("storage", listener);

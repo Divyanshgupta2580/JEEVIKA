@@ -18,6 +18,7 @@ type StaffSession = { user: StaffUser; access_token: string };
 
 class CloudflareAuthService {
     private verified?: { token: string; user: StaffUser };
+    private verification?: { token: string; result: Promise<StaffSession | null> };
     private expires?: ReturnType<typeof setTimeout>;
     private contracts?: typeof import("../../../../packages/shared/integration");
 
@@ -173,7 +174,22 @@ class CloudflareAuthService {
         }
         const known = this.verified?.token === session.token ? this.verified.user : undefined;
         if (known && !revalidate) return { user: known, access_token: session.token };
+        if (this.verification?.token === session.token) return this.verification.result;
 
+        const result = this.verifySession(session, principalSchema, known);
+        this.verification = { token: session.token, result };
+        try {
+            return await result;
+        } finally {
+            if (this.verification?.result === result) this.verification = undefined;
+        }
+    }
+
+    private async verifySession(
+        session: NonNullable<ReturnType<CloudflareAuthService["getLocalSession"]>>,
+        principalSchema: NonNullable<CloudflareAuthService["contracts"]>["principalSchema"],
+        known?: StaffUser,
+    ): Promise<StaffSession | null> {
         const response = await fetch(`${CLOUDFLARE_API_BASE}/auth/me`, {
             headers: { Authorization: `Bearer ${session.token}` },
             cache: "no-store",

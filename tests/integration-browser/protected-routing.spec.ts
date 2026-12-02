@@ -49,6 +49,30 @@ test("staff API revocation removes the mounted workspace and its stored session"
   await expect.poll(() => page.evaluate(() => localStorage.getItem("cf_auth_session"))).toBeNull();
 });
 
+test("a protected reload shares one server verification and waits for its result", async ({ page }) => {
+  await page.goto("/erp.html#/app/doctor/queue");
+  await signIn(page, "doctor");
+  const queue = page.getByRole("heading", { name: "Patient Intake Queue", exact: true });
+  await expect(queue).toBeVisible();
+  let verifications = 0;
+  let release = () => {};
+  const waiting = new Promise<void>((resolve) => { release = resolve; });
+  await page.route("**/api/v1/auth/me", async (route) => {
+    verifications++;
+    await waiting;
+    await route.continue();
+  });
+  try {
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await expect.poll(() => verifications).toBe(1);
+    await expect(queue).toHaveCount(0);
+  } finally {
+    release();
+  }
+  await expect(queue).toBeVisible();
+  expect(verifications).toBe(1);
+});
+
 test("a staff workspace closes when the verified login reaches its expiry", async ({ page }) => {
   await page.clock.install();
   await page.goto("/erp.html#/app/doctor/queue");
