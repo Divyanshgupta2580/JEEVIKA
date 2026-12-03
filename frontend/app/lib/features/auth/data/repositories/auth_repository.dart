@@ -6,21 +6,20 @@ import "../../../../core/network/api_config.dart";
 import "../models/auth_models.dart";
 
 class AuthRepository {
-  static const String _sessionKey = "jeevika_auth_session_v1";
+  static const String _legacySessionKey = "jeevika_auth_session_v1";
+  AuthSession? _session;
 
   Future<AuthSession?> restoreSession() async {
     try {
+      // Credentials previously stored in plain preferences cannot be reused.
       final prefs = await SharedPreferences.getInstance();
-      final jsonStr = prefs.getString(_sessionKey);
-      if (jsonStr != null && jsonStr.isNotEmpty) {
-        final map = jsonDecode(jsonStr) as Map<String, dynamic>;
-        final session = AuthSession.fromJson(map);
-        return await _verifySession(session);
-      }
-    } catch (e) {
-      debugPrint("Error restoring session: $e");
+      await prefs.remove(_legacySessionKey);
+      final current = _session;
+      return current == null ? null : await _verifySession(current);
+    } catch (_) {
+      debugPrint("Could not restore the patient session.");
+      return null;
     }
-    return null;
   }
 
   Future<AuthSession?> _verifySession(AuthSession session) async {
@@ -56,20 +55,16 @@ class AuthRepository {
   }
 
   Future<void> saveSession(AuthSession session) async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setString(_sessionKey, jsonEncode(session.toJson()));
-    } catch (e) {
-      debugPrint("Error saving session: $e");
-    }
+    _session = session;
   }
 
   Future<void> clearSession() async {
+    _session = null;
     try {
       final prefs = await SharedPreferences.getInstance();
-      await prefs.remove(_sessionKey);
-    } catch (e) {
-      debugPrint("Error clearing session: $e");
+      await prefs.remove(_legacySessionKey);
+    } catch (_) {
+      debugPrint("Could not remove the obsolete session entry.");
     }
   }
 
