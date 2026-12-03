@@ -18,7 +18,11 @@ npm run build:worker
 The Worker build is a Wrangler dry run. For a separate local Workerd and D1
 fixture, use `npm run integration:worker:migrate` and then
 `npm run integration:worker:dev`. The Node integration server uses its own
-SQLite adapter. Use synthetic records for either test environment.
+SQLite adapter. Use synthetic records for either test environment. The build-only
+CI runs the Golden Journey and a consolidated Worker asset check with ephemeral D1,
+including same-origin staff cookie issuance, cross-origin rejection and logout.
+`STAFF_COOKIE_AUTH=true` requires the exact HTTPS `PUBLIC_ORIGIN`. The browser
+workspace and clinical socket still use their existing bearer session path.
 
 ## Environment boundaries and promotion
 

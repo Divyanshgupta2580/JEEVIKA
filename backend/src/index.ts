@@ -318,6 +318,14 @@ export const ALLOWED_ORIGINS = new Set([
   "https://jeevika-beta.vercel.app",
 ]);
 
+async function serveBoundAsset(request: Request, assets: IntegrationContext["Bindings"]["ASSETS"]): Promise<Response> {
+  if (!assets) return Response.json({ error: { message: "Website assets not built" } }, { status: 404 });
+  const asset = await assets.fetch(request);
+  // Service-binding responses may have immutable headers. The Worker still
+  // applies its security policy before returning the asset to the browser.
+  return new Response(asset.body, asset);
+}
+
 export function createIntegrationApp() {
   const integrationApp = new Hono<IntegrationContext>();
   const csp = {
@@ -814,9 +822,7 @@ export function createIntegrationApp() {
     ) {
       return next();
     }
-    return c.env.ASSETS
-      ? c.env.ASSETS.fetch(c.req.raw)
-      : c.json({ error: { message: "Website assets not built" } }, 404);
+    return serveBoundAsset(c.req.raw, c.env.ASSETS);
   });
   return integrationApp;
 }
@@ -2077,11 +2083,7 @@ const demoApp = createApp({
 });
 app.route("/", demoApp);
 
-app.get("*", async (c) =>
-  c.env.ASSETS
-    ? c.env.ASSETS.fetch(c.req.raw)
-    : c.json({ error: { message: "Website assets not built" } }, 404),
-);
+app.get("*", (c) => serveBoundAsset(c.req.raw, c.env.ASSETS));
 
 export { app };
 export default Object.assign(app, {
