@@ -1,28 +1,32 @@
 <div align="center">
 
+<img src="frontend/website/public/assets/logo-jeevika.png" alt="JEEVIKA (जीविका) Logo" width="120" />
+
+<h1>JEEVIKA (जीविका)</h1>
+<h3>Care Stays Connected.</h3>
+
+<p>
+  <strong>Algorithms Decide. AI Translates. Humans Authorize. Decisions Stay Accountable.</strong>
+</p>
+
+<p>
+  A multi-tenant healthcare operations platform uniting multilingual patient intake, doctor OPD consultations, inpatient &amp; casualty care, FEFO pharmacy dispensing, integer-paise accounting, and at-home recovery tracking in one consent-controlled Patient Thread.
+</p>
+
 <img src="docs/images/banner-jeevika.png" alt="JEEVIKA — Connected Clinical Care, Built to Endure" width="100%" />
-
-<br />
-
-### One thread from first symptom to better days at home.
-
-**A connected care platform for patient intake, clinical review, emergency triage, inpatient ward SOS, AYUSH decision support, pharmacy POS, and patient recovery.**<br />
-Deterministic rule engines govern safety. Clinicians retain legal and ethical control. Language tools bridge Bharat's vernacular divide.
 
 <br />
 
 [![Live Demo](https://img.shields.io/badge/Live%20Demo-jeevika--beta.vercel.app-047C61?logo=vercel&logoColor=white)](https://jeevika-beta.vercel.app/)
 [![CI](https://github.com/Divyanshgupta2580/JEEVIKA/actions/workflows/ci.yml/badge.svg)](https://github.com/Divyanshgupta2580/JEEVIKA/actions/workflows/ci.yml)
-[![Cloudflare](https://img.shields.io/badge/Cloudflare-Workers%20%7C%20Pages%20%7C%20D1-F38020?logo=cloudflare&logoColor=white)](wrangler.jsonc)
+[![Security](https://github.com/Divyanshgupta2580/JEEVIKA/actions/workflows/security.yml/badge.svg)](https://github.com/Divyanshgupta2580/JEEVIKA/actions/workflows/security.yml)
+[![Cloudflare](https://img.shields.io/badge/Cloudflare-Workers%20%7C%20D1%20%7C%20Assets-F38020?logo=cloudflare&logoColor=white)](backend/wrangler.jsonc)
 [![TypeScript Strict](https://img.shields.io/badge/TypeScript-Strict%20Mode-3178C6?logo=typescript&logoColor=white)](package.json)
 [![React 18](https://img.shields.io/badge/Web-React%2018%20%2B%20Vite-149ECA?logo=react&logoColor=white)](frontend/website)
-[![Flutter](https://img.shields.io/badge/Android%20%2F%20iOS-Flutter-02569B?logo=flutter&logoColor=white)](frontend/app)
-[![Hono API](https://img.shields.io/badge/API-Hono%20%7C%20Node%20%3E%3D%2022.13-E36002?logo=hono&logoColor=white)](backend)
-[![Vitest Passing](https://img.shields.io/badge/Vitest-328%2F328%20Local-00C853?logo=vitest&logoColor=white)](tests)
-[![Research](https://img.shields.io/badge/Research-CBC%20%2B%20BreathSense-7256AD)](#research)
-[![ABDM Demo](https://img.shields.io/badge/ABDM-Demo%20and%20FHIR%20R4-orange)](packages/shared)
+[![Flutter](https://img.shields.io/badge/Mobile-Flutter%20%2F%20Dart-02569B?logo=flutter&logoColor=white)](frontend/app)
+[![Hono API](https://img.shields.io/badge/API-Hono%204%20%7C%20Node%20%3E%3D%2022.13-E36002?logo=hono&logoColor=white)](backend)
 
-[Explore Online](https://jeevika-beta.vercel.app/) · [Explore the product](#product) · [Screenshots](#screenshots) · [Features](#features) · [Architecture](#architecture) · [Algorithms](#algorithms) · [Research](#research) · [Run locally](#run-locally) · [Evidence](#evidence)
+[Live Demo](https://jeevika-beta.vercel.app/) · [The Problem](#the-healthcare-problem) · [Product Overview](#product-overview) · [Visual Walkthrough](#visual-walkthrough) · [Algorithms](#mathematical-engineering) · [AI Governance](#ai-governance) · [Tech Stack](#technology-stack) · [Architecture](#system-architecture) · [Security](#security-and-privacy) · [Run Locally](#local-setup)
 
 <br />
 
@@ -31,295 +35,408 @@ Deterministic rule engines govern safety. Clinicians retain legal and ethical co
 </div>
 
 > [!IMPORTANT]
-> **Project status: engineering, clinical governance and operational prototype.** Screen data, telemetry, and benchmark fixtures utilize synthetic patients and measurements. Several modules feature local-first SQLite WAL and Cloudflare D1 storage. The research model carries no independent diagnostic clearance. Do not upload real patient records. [Current progress](docs/PROGRESS.md) · [Product requirements](docs/PRD.md) · [Deployment boundaries](docs/DEPLOYMENT.md)
+> **Project status: engineering, clinical governance, and operational prototype.** Screen data, telemetry, and benchmark fixtures use synthetic patients and measurements. Local development uses SQLite WAL; edge builds target Cloudflare Workers + D1. Research modules (CBC, BreathSense X) carry no diagnostic clearance. Do not upload real patient records or PHI. See [Current Progress](docs/PROGRESS.md) · [PRD](docs/PRD.md) · [Deployment Boundaries](docs/DEPLOYMENT.md).
 
 ---
 
-<a id="product"></a>
-## The idea
+<a id="the-healthcare-problem"></a>
+## The healthcare problem
 
-A person's healthcare story typically fractures at every organizational boundary: walk-in intake fails to reach the physician, prescription forms are blind to real-time dispensary inventory, inpatient room distress calls encounter notification lag, and at-home recovery readings lose clinical grounding. **JEEVIKA preserves continuity of care as a consent-controlled Patient Thread.** It unites self-service kiosks, outpatient clinician cockpits, inpatient bedside distress cascades, casualty triage sentries, AYUSH clinical support, pharmacy dispensing, and home follow-up while placing deterministic safety rules ahead of generative text models.
+Healthcare delivery routinely fractures at four organizational handoffs, causing lost context, unsafe dispensing, and preventable deterioration:
 
-| The thread | What the platform demonstrates | Distinctive mechanism |
+| Broken Handoff | What Fails in Practice | How JEEVIKA Preserves Continuity |
 |---|---|---|
-| **Listen and triage** | Multilingual intake, speech review, and adaptive questions | Red-flag rules identify answers that require urgent human review |
-| **Review and prescribe** | Clinician consultation queue, source-linked SOAP notes, vitals telemetry, research-only CBC review, Jan Aushadhi generic substitution | Clinician sign-off, a separate CBC research score, and rules for reviewing eligible generics |
-| **Emergency and inpatient** | Inpatient (IPD) Bedside SOS trigger, two-tier hospital Code Blue cascade, Nurse STAT reporter, Doctor En Route latency telemetry | Bed-linked distress events and authorized clinical acknowledgment |
-| **Fulfil safely** | Inventory, batch eligibility, FEFO dispensing, receipt printing, and integer-paise POS | Exact salt/strength/form matching, full-course stock constraints, and expiry validation before price ranking; zero float rounding leakage |
-| **Stay connected** | Regimen schedules, home biometric observations, nurse review queue, and refill exhaustion risk | Personal baseline change detection (one-sided CUSUM Drift Radar) paired with independent absolute emergency thresholds |
-| **Support daily health** | HER women's health cycle and symptom tracking; Vitalis healthspan metrics; personalized gentle yoga | Explicit contraindication gates, data coverage auditing, and provenance validation before ranking lifestyle advice |
-| **Authenticate and protect** | Public healthcare overview (`/#/`), dedicated Staff Sign-In (`/#/login`), Patient OTP Sign-In (`/#/home/sign-in`), and Role-Based Access Control (RBAC) | Dual authentication portals with demo evaluator roles (`Doctor (OPD)`, `Admin`, `Nurse (IPD)`, `STAT Nurse`, `Clinic Admin`, `Cashier (POS)`) and synthetic ABHA/mobile OTP verification |
-
-### Why this is different
-
-1. **One unified thread across all hospital roles.** Walk-in patients, attending physicians, casualty nurses, pharmacists, hospital superintendents, and chartered accountants share consistent data contracts instead of fragmented silos.
-2. **Algorithms decide; AI translates.** Clinical triage urgency, stock eligibility, and safety gates are governed strictly by versioned, deterministic rule engines. Speech and language models assist communication and translation, operating strictly under human clinician review.
-3. **Inspectable justification for every outcome.** Rejected pharmaceutical batches, red-flag rule IDs, model cutoffs, data coverage bounds, and source audit trails are exposed transparently to attending medical staff.
-4. **Pure software economics without clinical compromise.** Built as 100% pure software requiring zero proprietary hardware. All financial operations execute in integer paise ($\Sigma \text{Debits} = \Sigma \text{Credits}$), eliminating floating-point errors.
-5. **Healthspan tracking over lifespan guesswork.** The Vitalis V1 engine monitors modifiable behaviors, preventive coverage, and adherence rather than generating speculative biological age predictions.
-6. **Research remains research.** CBC machine-learning risk scoring and BreathSense X e-nose research are partitioned in dedicated research modules, strictly separated from legal medical records.
+| **1. Patient Intake → Doctor** | Walk-in patients face language barriers; unstructured intake notes fail to surface red-flag symptoms before consultation. | Multilingual audio-guided kiosk (`/#/kiosk`) + deterministic **Triage Sentinel** Bayesian questioning and immediate `STAT` red-flag escalation. |
+| **2. Doctor → Pharmacy** | Prescriptions are written blind to real-time shelf stock, expiry dates, allergies, and generic bioequivalence. | **Rx-to-Shelf** constraint solver validates salt/strength/form, allergy blocks, 14-day post-course expiry margin, and **FEFO** batch picking. |
+| **3. Pharmacy → Home** | Patients leave with paper slips, unclear dosing schedules, and no structured adherence or wellness guidance. | Consent-controlled **Patient Thread** (`/#/app/home/thread`) syncs active prescriptions, vernacular instructions, HER, and Vitalis toolkits. |
+| **4. Home → Clinic** | Post-discharge warning signs go unnoticed until an acute emergency; clinics lack proactive refill and outreach queues. | **Drift Radar** (Median/MAD + one-sided CUSUM) and **ThreadPulse** surface deterioration and depletion risk directly to the **Nurse Call Queue**. |
 
 ---
 
-<a id="screenshots"></a>
-## Product gallery
+<a id="product-overview"></a>
+## Product overview
 
-The interfaces below capture the current live JEEVIKA UI across startup initialization, patient onboarding, multilingual kiosk intake, clinical cockpits, AYUSH integration, hospital governance, and at-home recovery.
+JEEVIKA is a unified, multi-tenant healthcare operating platform—not a standalone hospital dashboard or generative chatbot. Every role operates on shared, Zod-validated contracts (`packages/shared`) and deterministic engines (`packages/engine`), while AI models are strictly confined to translation, speech, and redacted formatting under clinician authorization.
+
+### Value across every healthcare role
+
+- **Patients:** Self-service 9-language kiosk check-in, QR triage tokens, longitudinal Health Thread, daily recovery check-ins, HER women's health, and Vitalis healthspan tracking.
+- **Doctors:** Unified OPD Cockpit (`/#/app/doctor`), speech-to-SOAP scribe, clinical safety alerts, AYUSH integrative documentation (`/#/app/ayush`), and research-only CBC scoring.
+- **Nurses:** Inpatient Ward (`/#/app/ipd`) bed census, Casualty & STAT triage (`/#/app/casualty`), bedside SOS Code Blue cascade, and outbound **Nurse Call Queue** (`/#/app/nurse-calls`).
+- **Pharmacists:** Prescription-to-shelf **Pharmacy POS** (`/#/app/pos`), FEFO batch allocation (`/#/app/inventory`), Jan Aushadhi generic substitution, and Goods Receipt Notes (`/#/app/procurement`).
+- **Hospital & Clinic Administrators:** Multi-clinic **Command Center** (`/#/app/command`), staff roster & equipment management, subscription billing, and double-entry integer-paise **CA Financial Suite** (`/#/app/ca`).
+- **Healthcare Organizations:** Strict `org_id` tenant scoping, RBAC/contextual route guards, auditable provenance, and governed AI gateway controls (**PRUNE** & **MARITIME**).
+
+### Connected patient journey
+
+```mermaid
+sequenceDiagram
+  autonumber
+  actor Patient as Walk-in / Home Patient
+  participant Kiosk as 9-Language Kiosk
+  participant Sentinel as Triage Sentinel (Engine)
+  participant Doctor as Doctor OPD Cockpit
+  participant Pharmacy as Pharmacy POS (FEFO)
+  participant Home as Patient Thread & Drift Radar
+  participant Nurse as Nurse Call Queue
+
+  Patient->>Kiosk: Selects language & grants care consent
+  Kiosk->>Sentinel: Evaluates symptom vector
+  Sentinel-->>Kiosk: Adaptive questions / red-flag check
+  Kiosk-->>Patient: Issues QR Triage Token (or STAT alert)
+  Kiosk->>Doctor: Transfers structured intake & provenance
+  Doctor->>Doctor: Reviews vitals, SOAP notes & safety alerts
+  Doctor->>Pharmacy: Signs prescription (integer-paise / generic rules)
+  Pharmacy->>Pharmacy: Rx-to-Shelf validates allergy, expiry & FEFO batch
+  Pharmacy-->>Patient: Dispenses medication + balanced ledger receipt
+  Patient->>Home: Logs daily recovery check-ins & vitals
+  Home->>Home: Drift Radar (CUSUM) + ThreadPulse evaluate risk
+  Home-->>Nurse: Flags deterioration or refill depletion for outreach
+```
+
+---
+
+<a id="visual-walkthrough"></a>
+## Complete visual product walkthrough
+
+All screenshots below were captured directly from the running JEEVIKA web application at `1440×900` (desktop) and `390×844` (mobile) using synthetic patient and facility fixtures.
+
+### 1. Public overview, onboarding & multilingual kiosk
 
 <table width="100%">
   <tr>
     <td width="50%" valign="top">
-      <a href="docs/screenshots/01_startup_splash.png">
-        <img src="docs/screenshots/01_startup_splash.png" alt="Animated Startup Splash Screen" width="100%" />
-      </a>
-      <br />
-      <strong>1. Animated Startup Splash Screen</strong><br />
-      <sub>Watercolor startup canvas with layered foliage, hospital &amp; ambulance artwork, live progress feedback, and pause motion control.</sub>
-    </td>
-    <td width="50%" valign="top">
       <a href="docs/screenshots/02_public_landing_page.png">
-        <img src="docs/screenshots/02_public_landing_page.png" alt="Public Clinical Overview Landing Page" width="100%" />
+        <img src="docs/screenshots/02_public_landing_page.png" alt="JEEVIKA Public Overview Landing Page" width="100%" />
       </a>
       <br />
-      <strong>2. Public Clinical Overview (<code>/#/</code>)</strong><br />
-      <sub>Editorial overview uniting 5 connected workspaces, 4 deterministic safety engines, and direct entry to Patient Sign-In, Kiosk, and Staff Workspace.</sub>
+      <strong>Public Clinical Overview (<code>/#/</code>)</strong><br />
+      <sub>Editorial overview presenting JEEVIKA's 5 connected workspaces, 4 deterministic engines, and entry points for Patient Sign-In, Kiosk, and Staff Workspace.</sub>
     </td>
-  </tr>
-  <tr>
-    <td width="50%" valign="top">
-      <a href="docs/screenshots/03_staff_sign_in.png">
-        <img src="docs/screenshots/03_staff_sign_in.png" alt="Staff Sign-In Gateway" width="100%" />
-      </a>
-      <br />
-      <strong>3. Protected Staff Sign-In (<code>/#/login</code>)</strong><br />
-      <sub>Role-based credential gateway with quick-fill evaluator personas (Doctor, Admin, IPD Nurse, STAT Nurse, Clinic Admin, Cashier).</sub>
-    </td>
-    <td width="50%" valign="top">
-      <a href="docs/screenshots/04_patient_sign_in.png">
-        <img src="docs/screenshots/04_patient_sign_in.png" alt="Patient ABHA and Mobile OTP Sign-In" width="100%" />
-      </a>
-      <br />
-      <strong>4. Patient OTP Sign-In (<code>/#/home/sign-in</code>)</strong><br />
-      <sub>14-digit ABHA and mobile number OTP verification alongside synthetic trial identity verification and password access.</sub>
-    </td>
-  </tr>
-  <tr>
     <td width="50%" valign="top">
       <a href="docs/screenshots/05_patient_kiosk.png">
         <img src="docs/screenshots/05_patient_kiosk.png" alt="9-Language Patient Intake Kiosk" width="100%" />
       </a>
       <br />
-      <strong>5. 9-Language Patient Kiosk (<code>/#/kiosk</code>)</strong><br />
-      <sub>Audio-guided multilingual check-in (English + 8 Indic scripts), urgent help escalation button, and standardized JEEVIKA kiosk branding.</sub>
+      <strong>9-Language Patient Kiosk (<code>/#/kiosk</code>)</strong><br />
+      <sub>Audio-guided multilingual check-in supporting English and 8 Indic scripts with local Noto fonts, consent capture, and urgent escalation.</sub>
+    </td>
+  </tr>
+</table>
+
+<details>
+<summary><strong>More onboarding &amp; authentication screens (Splash, Staff Login, Patient OTP, Org Onboarding, QR Token)</strong></summary>
+<br />
+<table width="100%">
+  <tr>
+    <td width="50%" valign="top">
+      <a href="docs/screenshots/01_startup_splash.png"><img src="docs/screenshots/01_startup_splash.png" alt="Startup Splash Screen" width="100%" /></a><br />
+      <strong>Startup Splash Canvas</strong> — Chunk-aware botanical loading screen with pause-motion accessibility toggle.
     </td>
     <td width="50%" valign="top">
-      <a href="docs/screenshots/06_patient_kiosk_token.png">
-        <img src="docs/screenshots/06_patient_kiosk_token.png" alt="Kiosk Triage Token and QR Receipt" width="100%" />
-      </a>
-      <br />
-      <strong>6. Kiosk Triage Token &amp; QR Receipt</strong><br />
-      <sub>Cryptographic consent receipt ID, priority classification badge, scannable reception QR code, and print-ready token summary.</sub>
+      <a href="docs/screenshots/06_patient_kiosk_token.png"><img src="docs/screenshots/06_patient_kiosk_token.png" alt="Kiosk Triage Token and QR Receipt" width="100%" /></a><br />
+      <strong>Kiosk Triage Token &amp; QR Receipt</strong> — Priority classification badge, consent receipt ID, and scannable reception QR.
     </td>
   </tr>
   <tr>
     <td width="50%" valign="top">
-      <a href="docs/screenshots/07_clinician_opd_cockpit.png">
-        <img src="docs/screenshots/07_clinician_opd_cockpit.png" alt="Clinician OPD Cockpit and Botanical Sidebar" width="100%" />
-      </a>
-      <br />
-      <strong>7. Clinician OPD Cockpit (<code>/#/app/doctor</code>)</strong><br />
-      <sub>Isolated collapsible botanical sidebar, patient intake queue metrics, active clinical alerts summary, CBC lab analysis, and Rx shortcuts.</sub>
+      <a href="docs/screenshots/03_staff_sign_in.png"><img src="docs/screenshots/03_staff_sign_in.png" alt="Staff Sign-In Gateway" width="100%" /></a><br />
+      <strong>Staff Sign-In (<code>/#/login</code>)</strong> — Role-based credential gateway with 6 evaluator demo personas.
     </td>
     <td width="50%" valign="top">
-      <a href="docs/screenshots/08_clinician_alerts_console.png">
-        <img src="docs/screenshots/08_clinician_alerts_console.png" alt="Clinical and Operational Alerts Console" width="100%" />
-      </a>
-      <br />
-      <strong>8. Clinical &amp; Operational Alerts (<code>/#/app/alerts</code>)</strong><br />
-      <sub>Aggregated Emergency, High, Medium, and Info warnings for allergy checks, unrecorded vitals, STAT triage, and prescribing safety.</sub>
+      <a href="docs/screenshots/04_patient_sign_in.png"><img src="docs/screenshots/04_patient_sign_in.png" alt="Patient ABHA and Mobile OTP Sign-In" width="100%" /></a><br />
+      <strong>Patient Sign-In (<code>/#/home/sign-in</code>)</strong> — 14-digit ABHA / mobile OTP and password authentication.
     </td>
   </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="docs/screenshots/25_org_registration.png"><img src="docs/screenshots/25_org_registration.png" alt="Organization Onboarding" width="100%" /></a><br />
+      <strong>Organization Onboarding (<code>/#/register</code>)</strong> — Tenant-isolated staff and facility account provisioning.
+    </td>
+    <td width="50%" valign="top"></td>
+  </tr>
+</table>
+</details>
+
+### 2. Clinical operations (OPD, IPD, Casualty, AYUSH & Nursing)
+
+<a href="docs/screenshots/07_clinician_opd_cockpit.png">
+  <img src="docs/screenshots/07_clinician_opd_cockpit.png" alt="Doctor OPD Cockpit" width="100%" />
+</a>
+<p align="center"><strong>Doctor OPD Cockpit (<code>/#/app/doctor</code>)</strong> — Collapsible botanical sidebar, live patient intake queue, clinical safety alerts, SOAP documentation, generic substitution, and CBC research explorer.</p>
+
+<table width="100%">
   <tr>
     <td width="50%" valign="top">
       <a href="docs/screenshots/09_ipd_ward_careboard.png">
         <img src="docs/screenshots/09_ipd_ward_careboard.png" alt="Inpatient Ward Census and Admission Board" width="100%" />
       </a>
       <br />
-      <strong>9. Inpatient Ward Management (<code>/#/app/ipd</code>)</strong><br />
-      <sub>Ward bed census tracking, admission request queue, clinic bed provisioning, and bedside escalation coordination.</sub>
+      <strong>Inpatient Ward Management (<code>/#/app/ipd</code>)</strong><br />
+      <sub>Ward bed census, admission queue, clinic bed provisioning, and bedside SOS escalation coordination.</sub>
     </td>
     <td width="50%" valign="top">
       <a href="docs/screenshots/10_casualty_triage_board.png">
         <img src="docs/screenshots/10_casualty_triage_board.png" alt="Emergency and Casualty Triage Board" width="100%" />
       </a>
       <br />
-      <strong>10. Casualty &amp; STAT Triage (<code>/#/app/casualty</code>)</strong><br />
-      <sub>Emergency resuscitation bay availability, active STAT referral routing, and critical alert banners for high-acuity arrivals.</sub>
+      <strong>Casualty &amp; STAT Triage (<code>/#/app/casualty</code>)</strong><br />
+      <sub>Emergency resuscitation bay availability, STAT referral routing, and high-acuity arrival alerts.</sub>
+    </td>
+  </tr>
+</table>
+
+<details>
+<summary><strong>More clinical screens (Clinical Alerts Console, AYUSH Portal, Nurse Call Queue)</strong></summary>
+<br />
+<table width="100%">
+  <tr>
+    <td width="33%" valign="top">
+      <a href="docs/screenshots/08_clinician_alerts_console.png"><img src="docs/screenshots/08_clinician_alerts_console.png" alt="Clinical Alerts Console" width="100%" /></a><br />
+      <strong>Clinical Alerts (<code>/#/app/alerts</code>)</strong> — Allergy, vitals, and STAT prescribing safety warnings.
+    </td>
+    <td width="33%" valign="top">
+      <a href="docs/screenshots/11_ayush_clinical_support.png"><img src="docs/screenshots/11_ayush_clinical_support.png" alt="AYUSH Clinical Portal" width="100%" /></a><br />
+      <strong>AYUSH Portal (<code>/#/app/ayush</code>)</strong> — Prakriti/Agni notes, NAMASTE/ICD-11 TM-2, herb–drug gates.
+    </td>
+    <td width="33%" valign="top">
+      <a href="docs/screenshots/20_nurse_call_queue.png"><img src="docs/screenshots/20_nurse_call_queue.png" alt="Nurse Call Queue" width="100%" /></a><br />
+      <strong>Nurse Call Queue (<code>/#/app/nurse-calls</code>)</strong> — Outbound follow-up queue for post-discharge outreach.
+    </td>
+  </tr>
+</table>
+</details>
+
+### 3. Pharmacy, inventory, procurement & CA finance
+
+<table width="100%">
+  <tr>
+    <td width="50%" valign="top">
+      <a href="docs/screenshots/14_pharmacy_pos_dispensing.png">
+        <img src="docs/screenshots/14_pharmacy_pos_dispensing.png" alt="Pharmacy POS Dispensing" width="100%" />
+      </a>
+      <br />
+      <strong>Pharmacy POS &amp; Dispensing (<code>/#/app/pos</code>)</strong><br />
+      <sub>Signed prescription inflow, Rx-to-Shelf FEFO batch matching, refill requests, and integer-paise cash receipts.</sub>
+    </td>
+    <td width="50%" valign="top">
+      <a href="docs/screenshots/15_medicine_inventory_fefo.png">
+        <img src="docs/screenshots/15_medicine_inventory_fefo.png" alt="Medicine Inventory and FEFO" width="100%" />
+      </a>
+      <br />
+      <strong>Medicine Inventory &amp; FEFO (<code>/#/app/inventory</code>)</strong><br />
+      <sub>Batch-level stock tracking, expiry monitoring, cross-clinic transfers, and catalog imports.</sub>
     </td>
   </tr>
   <tr>
     <td width="50%" valign="top">
-      <a href="docs/screenshots/11_ayush_clinical_support.png">
-        <img src="docs/screenshots/11_ayush_clinical_support.png" alt="AYUSH Clinical Decision Support Portal" width="100%" />
+      <a href="docs/screenshots/17_procurement_grn.png">
+        <img src="docs/screenshots/17_procurement_grn.png" alt="Procurement and Goods Receipt Notes" width="100%" />
       </a>
       <br />
-      <strong>11. AYUSH Clinical Portal (<code>/#/app/ayush</code>)</strong><br />
-      <sub>Integrative documentation supporting Dashavidha Pariksha, Prakriti/Agni notes, NAMASTE / ICD-11 TM-2 coding, and herb–drug interaction gates.</sub>
+      <strong>Procurement &amp; GRN (<code>/#/app/procurement</code>)</strong><br />
+      <sub>Supplier orders, partial and full Goods Receipt Notes, and batch intake reconciliation.</sub>
     </td>
+    <td width="50%" valign="top">
+      <a href="docs/screenshots/18_ca_financial_suite.png">
+        <img src="docs/screenshots/18_ca_financial_suite.png" alt="CA Financial Suite" width="100%" />
+      </a>
+      <br />
+      <strong>CA Financial Suite (<code>/#/app/ca</code>)</strong><br />
+      <sub>Double-entry integer-paise ledger (<code>Σ Debits = Σ Credits</code>), P&amp;L, balance sheet, and audit trail.</sub>
+    </td>
+  </tr>
+</table>
+
+### 4. Hospital administration & headquarters
+
+<a href="docs/screenshots/13_hospital_command_center.png">
+  <img src="docs/screenshots/13_hospital_command_center.png" alt="Hospital Headquarters Command Center" width="100%" />
+</a>
+<p align="center"><strong>Headquarters Command Center (<code>/#/app/command</code>)</strong> — Multi-clinic network governance, bed census, integer-paise revenue analytics, and inter-branch stock transfers.</p>
+
+<details>
+<summary><strong>More administration screens (Subscription Billing, Staff Roster &amp; Equipment)</strong></summary>
+<br />
+<table width="100%">
+  <tr>
+    <td width="50%" valign="top">
+      <a href="docs/screenshots/19_hospital_billing_subscription.png"><img src="docs/screenshots/19_hospital_billing_subscription.png" alt="Subscription Billing" width="100%" /></a><br />
+      <strong>Subscription Billing (<code>/#/app/command/billing</code>)</strong> — Sandbox plan status, Razorpay webhook checkout, and billing history.
+    </td>
+    <td width="50%" valign="top">
+      <a href="docs/screenshots/26_hospital_roster_equipment.png"><img src="docs/screenshots/26_hospital_roster_equipment.png" alt="Staff Roster and Shift Management" width="100%" /></a><br />
+      <strong>Staff Roster (<code>/#/app/command/roster</code>)</strong> — Clinic shift scheduling and operational coverage.
+    </td>
+  </tr>
+</table>
+</details>
+
+### 5. Patient recovery portal, HER & Vitalis
+
+<table width="100%">
+  <tr>
     <td width="50%" valign="top">
       <a href="docs/screenshots/12_patient_recovery_portal.png">
-        <img src="docs/screenshots/12_patient_recovery_portal.png" alt="Patient Home Health Thread and Recovery Portal" width="100%" />
+        <img src="docs/screenshots/12_patient_recovery_portal.png" alt="Patient Health Thread" width="100%" />
       </a>
       <br />
-      <strong>12. Patient Health Thread (<code>/#/app/home/thread</code>)</strong><br />
-      <sub>Longitudinal care timeline linking clinic kiosk encounters with daily check-ins, drift monitoring, and medicine schedules.</sub>
+      <strong>Patient Health Thread (<code>/#/app/home/thread</code>)</strong><br />
+      <sub>Longitudinal care timeline linking clinic encounters with daily check-ins, prescriptions, and recovery milestones.</sub>
+    </td>
+    <td width="50%" valign="top">
+      <a href="docs/screenshots/24_patient_drift_radar.png">
+        <img src="docs/screenshots/24_patient_drift_radar.png" alt="Patient Drift Radar" width="100%" />
+      </a>
+      <br />
+      <strong>Drift Radar Monitoring (<code>/#/app/home/drift</code>)</strong><br />
+      <sub>Baseline-adaptive CUSUM trend monitoring for blood pressure and home recovery vitals.</sub>
     </td>
   </tr>
+</table>
+
+<details>
+<summary><strong>Wellness companion views (HER Women's Health &amp; Vitalis Healthspan)</strong></summary>
+<br />
+<table width="100%">
   <tr>
     <td width="50%" valign="top">
-      <a href="docs/screenshots/13_hospital_command_center.png">
-        <img src="docs/screenshots/13_hospital_command_center.png" alt="Headquarters Command Center" width="100%" />
-      </a>
-      <br />
-      <strong>13. Headquarters Command Center (<code>/#/app/command</code>)</strong><br />
-      <sub>Network-wide fleet governance, integer-paise financial analytics (<code>Debits = Credits</code>), bed census, and stock transfer workflows.</sub>
+      <a href="docs/screenshots/22_patient_her_wellness.png"><img src="docs/screenshots/22_patient_her_wellness.png" alt="HER Women's Wellness" width="100%" /></a><br />
+      <strong>HER Wellness (<code>/#/app/home/her</code>)</strong> — Consent-gated cycle, symptom, and maternal safety rules (A0–A4).
     </td>
     <td width="50%" valign="top">
+      <a href="docs/screenshots/23_patient_vitalis_healthspan.png"><img src="docs/screenshots/23_patient_vitalis_healthspan.png" alt="Vitalis Healthspan" width="100%" /></a><br />
+      <strong>Vitalis Healthspan (<code>/#/app/home/vitalis</code>)</strong> — Modifiable lifestyle markers and preventive adherence (V0–V14).
+    </td>
+  </tr>
+</table>
+</details>
+
+### 6. AI governance & clinical agent simulation
+
+<table width="100%">
+  <tr>
+    <td width="50%" valign="top">
       <a href="docs/screenshots/16_prune_ai_gateway.png">
-        <img src="docs/screenshots/16_prune_ai_gateway.png" alt="Prune AI Gateway and Firewall Console" width="100%" />
+        <img src="docs/screenshots/16_prune_ai_gateway.png" alt="Prune AI Gateway Console" width="100%" />
       </a>
       <br />
-      <strong>14. Prune AI Gateway (<code>/#/app/prune</code>)</strong><br />
-      <sub>Synthetic gateway checks, cache telemetry, firewall events, and local redaction preview.</sub>
+      <strong>Prune AI Gateway (<code>/#/app/prune</code>)</strong><br />
+      <sub>Synthetic availability check, bounded cache telemetry, prompt firewall, and local PHI redaction preview.</sub>
+    </td>
+    <td width="50%" valign="top">
+      <a href="docs/screenshots/21_maritime_swarm_mesh.png">
+        <img src="docs/screenshots/21_maritime_swarm_mesh.png" alt="Maritime Agent Swarm Mesh" width="100%" />
+      </a>
+      <br />
+      <strong>MARITIME Swarm Mesh (<code>/#/app/swarm</code>)</strong><br />
+      <sub>Labelled synthetic clinical handoff simulations exercising replay protection and role verification.</sub>
     </td>
   </tr>
 </table>
 
----
-
-<a id="features"></a>
-## Complete feature map
-
-### Web: patient, clinical and operations
+### 7. Mobile responsive web (`390×844`) & Flutter app
 
 <table width="100%">
-  <thead>
-    <tr>
-      <th width="16%" align="left">Module</th>
-      <th width="18%" align="left">Purpose</th>
-      <th width="50%" align="left">Key capabilities</th>
-      <th width="16%" align="left">Implementation</th>
-    </tr>
-  </thead>
-  <tbody>
-    <tr>
-      <td valign="top"><strong>Startup Splash &amp; Public Overview</strong></td>
-      <td valign="top">Initial boot canvas &amp; public entry</td>
-      <td valign="top">Chunk-aware animated splash screen with pause control; editorial overview introducing workspaces, engines, and sign-in entry points</td>
-      <td valign="top"><a href="frontend/website/src/components/JeevikaLoading.tsx"><code>JeevikaLoading.tsx</code></a>, <a href="frontend/website/src/components/PublicOverview.tsx"><code>PublicOverview.tsx</code></a></td>
-    </tr>
-    <tr>
-      <td valign="top"><strong>Staff &amp; Patient Authentication</strong></td>
-      <td valign="top">Access control &amp; identity verification</td>
-      <td valign="top">Staff credential sign-in with 6 demo evaluator roles; Patient ABHA/mobile OTP and password login with protected RBAC routing</td>
-      <td valign="top"><a href="frontend/website/src/components/LoginPage.tsx"><code>LoginPage.tsx</code></a>, <a href="frontend/website/src/components/PatientSignIn.tsx"><code>PatientSignIn.tsx</code></a></td>
-    </tr>
-    <tr>
-      <td valign="top"><strong>Patient Kiosk (Phase 1)</strong></td>
-      <td valign="top">Self-service multilingual hospital reception</td>
-      <td valign="top">Multilingual audio-guided intake, consent capture, simulated ABHA verification, red-flag screening, and QR queue tokens</td>
-      <td valign="top"><a href="frontend/website/src/features/patient/KioskIntake.tsx"><code>KioskIntake.tsx</code></a>, <a href="packages/engine"><code>packages/engine</code></a></td>
-    </tr>
-    <tr>
-      <td valign="top"><strong>Doctor OPD Cockpit &amp; Alerts</strong></td>
-      <td valign="top">Clinical consultation and triage alerts</td>
-      <td valign="top">Attending workflow; Ambient Scribe (Speech-to-SOAP); PMBJP generic substitution; CBC research panel; centralized clinical alerts feed</td>
-      <td valign="top"><a href="frontend/website/src/components/DoctorConsultation.tsx"><code>DoctorConsultation.tsx</code></a>, <a href="frontend/website/src/features/opd/ClinicianAlertsPage.tsx"><code>ClinicianAlertsPage.tsx</code></a></td>
-    </tr>
-    <tr>
-      <td valign="top"><strong>IPD &amp; Casualty CareBoard</strong></td>
-      <td valign="top">Ward beds, STAT triage &amp; bedside SOS</td>
-      <td valign="top">Unified board handling Emergency/Casualty bay routing, IPD bed census, admission requests, and distress escalations</td>
-      <td valign="top"><a href="frontend/website/src/components/CareBoard.tsx"><code>CareBoard.tsx</code></a>, <a href="frontend/website/src/features/care"><code>features/care</code></a></td>
-    </tr>
-    <tr>
-      <td valign="top"><strong>AYUSH Decision Support</strong></td>
-      <td valign="top">Integrative clinical documentation</td>
-      <td valign="top">Dashavidha Pariksha, Prakriti &amp; Agni assessment, NAMASTE / ICD-11 TM-2 coding, and herb–drug collision safety checks</td>
-      <td valign="top"><a href="frontend/website/src/components/AyushDashboard.tsx"><code>AyushDashboard.tsx</code></a></td>
-    </tr>
-    <tr>
-      <td valign="top"><strong>Patient Home Recovery Portal</strong></td>
-      <td valign="top">At-home longitudinal care thread</td>
-      <td valign="top">Health Thread timeline, daily check-ins, Drift Radar trends, medicine adherence, HER &amp; Vitalis companion views</td>
-      <td valign="top"><a href="frontend/website/src/components/layout/PatientHome.tsx"><code>PatientHome.tsx</code></a>, <a href="frontend/website/src/components/patient-portal"><code>patient-portal</code></a></td>
-    </tr>
-    <tr>
-      <td valign="top"><strong>Clinic Operations &amp; Pharmacy POS</strong></td>
-      <td valign="top">Single-clinic operations &amp; FEFO dispensing</td>
-      <td valign="top">Prescription-to-shelf FEFO allocation, inventory and receipt traceability, GST billing, and journal reconciliation</td>
-      <td valign="top"><a href="frontend/website/src/components/ClinicalPharmacy.tsx"><code>ClinicalPharmacy.tsx</code></a>, <a href="frontend/website/src/components/ClinicAdminDashboard.tsx"><code>ClinicAdminDashboard.tsx</code></a></td>
-    </tr>
-    <tr>
-      <td valign="top"><strong>Hospital Command &amp; CA Finance</strong></td>
-      <td valign="top">Multi-clinic governance &amp; audit</td>
-      <td valign="top">Fleet bed census, multi-branch stock transfers, integer-paise balance sheet &amp; P&amp;L, and tamper-evident audit lock</td>
-      <td valign="top"><a href="frontend/website/src/components/HospitalDashboard.tsx"><code>HospitalDashboard.tsx</code></a>, <a href="frontend/website/src/components/CAFinancialSuite.tsx"><code>CAFinancialSuite.tsx</code></a></td>
-    </tr>
-    <tr>
-      <td valign="top"><strong>Maritime Swarm &amp; Prune AI</strong></td>
-      <td valign="top">Background safety &amp; AI privacy gateway</td>
-      <td valign="top">Labelled clinical, language, and supply simulations plus a synthetic Prune availability check, prompt firewall, and local redaction preview</td>
-      <td valign="top"><a href="frontend/website/src/components/MaritimeAgentMesh.tsx"><code>MaritimeAgentMesh.tsx</code></a>, <a href="frontend/website/src/components/PruneGatewayDashboard.tsx"><code>PruneGatewayDashboard.tsx</code></a></td>
-    </tr>
-  </tbody>
+  <tr>
+    <td width="33%" valign="top">
+      <a href="docs/screenshots/27_mobile_landing.png"><img src="docs/screenshots/27_mobile_landing.png" alt="Mobile Landing Page" width="100%" /></a><br />
+      <strong>Mobile Public Overview</strong><br />
+      <sub>Responsive editorial hero and navigation at 390×844.</sub>
+    </td>
+    <td width="33%" valign="top">
+      <a href="docs/screenshots/28_mobile_doctor_opd.png"><img src="docs/screenshots/28_mobile_doctor_opd.png" alt="Mobile Doctor OPD Cockpit" width="100%" /></a><br />
+      <strong>Mobile Doctor OPD</strong><br />
+      <sub>Collapsible botanical drawer and clinical queue on mobile.</sub>
+    </td>
+    <td width="33%" valign="top">
+      <a href="docs/screenshots/29_mobile_patient_thread.png"><img src="docs/screenshots/29_mobile_patient_thread.png" alt="Mobile Patient Health Thread" width="100%" /></a><br />
+      <strong>Mobile Patient Thread</strong><br />
+      <sub>5-tab bottom/top patient portal navigation on mobile.</sub>
+    </td>
+  </tr>
 </table>
 
-### Flutter patient and kiosk application
-
+<details>
+<summary><strong>Flutter native patient &amp; wellness companion previews (<code>frontend/app</code>)</strong></summary>
+<br />
 <table width="100%">
-  <thead>
-    <tr>
-      <th width="22%" align="left">Screen</th>
-      <th width="58%" align="left">Responsibility</th>
-      <th width="20%" align="left">Source path</th>
-    </tr>
-  </thead>
-  <tbody>
-    <tr>
-      <td valign="top"><strong>Intake kiosk</strong></td>
-      <td valign="top">Touchscreen and audio check-in for walk-in patients</td>
-      <td valign="top"><a href="frontend/app/lib/features/intake"><code>features/intake</code></a></td>
-    </tr>
-    <tr>
-      <td valign="top"><strong>Portal &amp; home companion</strong></td>
-      <td valign="top">Portal selection, longevity companion, medicine tracker, and clinical updates</td>
-      <td valign="top"><a href="frontend/app/lib/features/portal"><code>features/portal</code></a>, <a href="frontend/app/lib/features/longevity"><code>features/longevity</code></a></td>
-    </tr>
-    <tr>
-      <td valign="top"><strong>HER cycle &amp; women's care</strong></td>
-      <td valign="top">Symptom logging, cycle phase tracking, and maternal wellness rules</td>
-      <td valign="top"><a href="frontend/app/lib/features/her"><code>features/her</code></a></td>
-    </tr>
-    <tr>
-      <td valign="top"><strong>Vitalis healthspan</strong></td>
-      <td valign="top">Modifiable lifestyle markers, preventive adherence, and sleep tracking</td>
-      <td valign="top"><a href="frontend/app/lib/features/vitalis"><code>features/vitalis</code></a></td>
-    </tr>
-    <tr>
-      <td valign="top"><strong>Personalized gentle yoga</strong></td>
-      <td valign="top">Contraindication-filtered physical wellness postures</td>
-      <td valign="top"><a href="frontend/app/lib/features/yoga"><code>features/yoga</code></a></td>
-    </tr>
-  </tbody>
+  <tr>
+    <td width="33%" valign="top">
+      <a href="docs/images/android-home.png"><img src="docs/images/android-home.png" alt="Flutter Patient Home" width="100%" /></a><br />
+      <strong>Flutter Patient Home</strong>
+    </td>
+    <td width="33%" valign="top">
+      <a href="docs/images/android-vitalis.png"><img src="docs/images/android-vitalis.png" alt="Flutter Vitalis Screen" width="100%" /></a><br />
+      <strong>Flutter Vitalis Healthspan</strong>
+    </td>
+    <td width="33%" valign="top">
+      <a href="docs/images/android-yoga.png"><img src="docs/images/android-yoga.png" alt="Flutter Gentle Yoga Screen" width="100%" /></a><br />
+      <strong>Flutter Gentle Yoga</strong>
+    </td>
+  </tr>
 </table>
+</details>
 
 ---
 
-<a id="architecture"></a>
+<a id="mathematical-engineering"></a>
+## Mathematical engineering
+
+All clinical and operational decision engines are implemented as pure, deterministic TypeScript modules in [`packages/engine`](packages/engine). Generative models never assign triage priority, select drug batches, or override safety thresholds.
+
+| Engine | Mathematical Foundation | Clinical or Operational Purpose | Source |
+|---|---|---|---|
+| **Triage Sentinel** | Bayesian information gain ($IG(q) = H(C) - \mathbb{E}[H(C \mid q)]$) with hard red-flag veto | Adaptive clinical questioning; unconditionally prioritizes chest pain, breathlessness, or fainting | [`packages/engine/index.ts`](packages/engine/index.ts) |
+| **Rx-to-Shelf** | Integer linear constraint matching + FEFO ordering | Validates salt/strength/form, allergy blocks, $\text{expiry}_b \ge \text{courseEnd} + 14\text{d}$, and min-cost full-course fulfillment | [`packages/engine/dispensing.ts`](packages/engine/dispensing.ts) |
+| **Drift Radar** | Median, MAD ($s = \max(3, 1.4826 \cdot \text{MAD})$), and one-sided CUSUM ($C_t$) | Detects sustained systolic BP upward drift ($C_t \ge 5$) alongside absolute emergency threshold ($x_t \ge 180\text{ mmHg}$) | [`packages/engine/index.ts`](packages/engine/index.ts) |
+| **ThreadPulse** | Beta-Binomial / Poisson-Binomial depletion distribution | Models adherence uncertainty over time to prioritize outbound nurse follow-ups | [`packages/engine/index.ts`](packages/engine/index.ts) |
+| **HER (A0–A4)** | Deterministic rule gates (cycle bounds, trimester contraindications) | Flags cycle irregularity, PCOS/iron-deficiency audit triggers, NSAID/Category-X pregnancy blocks | [`packages/engine/her/safety_gate.ts`](packages/engine/her/safety_gate.ts) |
+| **Vitalis (V0–V14)** | Bounded rule scoring & data coverage auditing | Tracks cardiovascular, sleep consistency, and preventive adherence without speculative biological-age claims | [`packages/engine/vitalis/index.ts`](packages/engine/vitalis/index.ts) |
+| **CBC Research** | Standardized logistic regression ($P = \frac{1}{1+e^{-z}}$, cutoff `0.626816175626443`) | **Research-only** on-device blood-count risk signal across 7 features (`WBC, Lym, Neu, Mon, RBC, NLR, LMR`); non-diagnostic | [`packages/engine/cbc/inference.ts`](packages/engine/cbc/inference.ts) |
+
+> [!NOTE]
+> These mathematical models are engineering and clinical-governance prototypes evaluated on synthetic datasets. They have not undergone prospective clinical trials or regulatory diagnostic clearance.
+
+---
+
+<a id="ai-governance"></a>
+## AI governance and clinical agents
+
+JEEVIKA enforces a strict boundary between deterministic safety logic and AI assistance:
+
+- **PRUNE AI Gateway ([`backend/src/modules/prune/index.ts`](backend/src/modules/prune/index.ts)):**
+  - **Provider Restrictions:** Restricts external provider traffic to a single fixed synthetic appointment check when configured; clinical free text stays outside the external provider path.
+  - **Local Redaction & Prompt Firewall:** Strips identifiers locally and inspects prompts before any external dispatch.
+  - **Cache Isolation & Single-Flight Coalescing:** Verified in local Workerd/D1 checks—5 simultaneous equivalent cold requests trigger 1 simulated provider call within an isolate, and warm repeats trigger 0 calls.
+- **MARITIME Supervised Handoffs ([`backend/src/modules/maritime/index.ts`](backend/src/modules/maritime/index.ts)):**
+  - Labelled synthetic clinical, language, and supply handoff simulations exercising replay protection, role checks, and human authorization gates.
+- **Integration Boundaries (Live vs. Sandbox/Simulated):**
+  - **Implemented & Verified Locally:** Core Hono API, SQLite WAL / D1 schema (24 migrations), deterministic engines, RBAC, integer-paise ledger, Kiosk, OPD/IPD/Casualty, POS, PRUNE gateway.
+  - **Simulated / Sandbox:** Razorpay webhook & checkout ([`backend/src/modules/billing/razorpay.ts`](backend/src/modules/billing/razorpay.ts)), ABDM/ABHA verification, MARITIME agent swarm, and PRUNE external provider probe.
+
+---
+
+<a id="technology-stack"></a>
+## Latest technology stack
+
+| Layer | Technology | Status | Role in JEEVIKA |
+|---|---|---|---|
+| **Web Frontend** | React 18, Vite 8, TypeScript 7 (Strict), Tailwind CSS | **Current** | Clinical OS, Kiosk, OPD/IPD/Casualty, POS, HQ Command, Patient Portal |
+| **Mobile App** | Flutter / Dart (`frontend/app`) | **Current** | Cross-platform patient companion, kiosk, HER, Vitalis, and yoga app |
+| **Backend & API** | Hono 4, Node.js `>= 22.13`, Zod 4 | **Current** | Unified `/api/v1` router running identically on Node local & Cloudflare Workers |
+| **Edge & Storage** | Cloudflare Workers, Cloudflare D1, SQLite (WAL) | **Current** | Multi-tenant edge SQL (`org_id` scoped) and local-first development DB |
+| **Hosting & CI/CD** | Vercel (Frontend), Cloudflare Workers (API), GitHub Actions | **Current** | Automated lint, typecheck, Vitest, Playwright, Flutter, Gitleaks & OSV-Scanner |
+| **Testing & Quality** | Vitest 4, Playwright 1.64, Biome 2.5 | **Current** | Unit/integration tests, browser E2E, strict formatting & linting |
+| **PostgreSQL RLS** | PostgreSQL Row-Level Security (`infra/postgres-pilot/`) | **Local Pilot** | Verified local tenant-isolation & recovery pilot; not yet production DB |
+| **Future Upgrades** | Neon, Drizzle, Better Auth, WebAuthn/MFA | **Planned** | Target architecture for production DB-enforced RLS and hardware MFA |
+
+---
+
+<a id="system-architecture"></a>
 ## System architecture
 
-### Runtime topology
+### 1. Overall system architecture
 
 ```mermaid
 flowchart TB
@@ -328,260 +445,152 @@ flowchart TB
   classDef data fill:#fff2de,stroke:#cb8528,color:#5e3a12,stroke-width:2px
   classDef agent fill:#f3ebfb,stroke:#8c66aa,color:#4b2c63,stroke-width:2px
 
-  subgraph PresentationTier["Edge Presentation Tier (React Web + Flutter App)"]
-    LOGIN["Landing & Auth Gateways<br/>Staff RBAC + Patient ABHA OTP"]:::client
-    KIOSK["Patient Kiosk<br/>9-Language Audio &amp; QR Token"]:::client
-    DOCTOR["Doctor OPD Cockpit &amp; Alerts<br/>SOAP Scribe, CBC &amp; AYUSH"]:::client
-    IPD["IPD Ward &amp; Casualty CareBoard<br/>Bed Census + STAT Triage"]:::client
-    PORTAL["Patient Health Thread<br/>Drift Radar + HER + Vitalis"]:::client
-    COMMAND["Command Center &amp; Pharmacy POS<br/>FEFO Integer-Paise Ledger"]:::client
+  subgraph Clients["Presentation Tier (React 18 + Flutter)"]
+    WEB["Web Clinical OS &amp; Kiosk<br/>(Vercel / Workers Assets)"]:::client
+    MOBILE["Flutter Patient &amp; Kiosk App<br/>(Android / iOS / Web)"]:::client
   end
 
-  subgraph GatewayTier["Security, AI Gateway &amp; WAF Tier"]
-    PRUNE["Prune AI Gateway<br/>Synthetic Check · Cache · Prompt Firewall"]:::compute
+  subgraph Edge["Edge API &amp; Governance Tier (Hono /api/v1)"]
+    ACCESS["apiAccess Middleware<br/>Headers · Body Bounds · RBAC"]:::compute
+    API["Modular Hono Routers<br/>Clinical · Ops · Billing · Home"]:::compute
+    PRUNE["PRUNE AI Gateway<br/>Redaction · Firewall · Cache"]:::agent
+    MARITIME["MARITIME Mesh<br/>Labelled Handoff Audits"]:::agent
   end
 
-  subgraph ComputeTier["Edge Compute &amp; API Tier"]
-    API["Hono Core Engine (/api/v1)<br/>Cloudflare Workers + Node Local"]:::compute
-    ENGINE["packages/engine<br/>Deterministic Clinical &amp; Dispensing Rules"]:::compute
-    SHARED["packages/shared<br/>Zod Schemas + FHIR R4"]:::compute
+  subgraph Core["Deterministic Core"]
+    ENGINE["packages/engine<br/>Sentinel · Rx2Shelf · Drift · ThreadPulse · CBC"]:::compute
+    SHARED["packages/shared<br/>Zod Contracts · FHIR R4 · Roles"]:::compute
   end
 
-  subgraph AgentTier["Background Audit Swarm"]
-    MARITIME["Maritime Mesh<br/>Labelled Synthetic Audits"]:::agent
+  subgraph Storage["Storage Tier"]
+    D1[("Cloudflare D1 / SQLite WAL<br/>org_id Scoped Multi-Tenant DB")]:::data
+    PG[("PostgreSQL RLS Pilot<br/>infra/postgres-pilot (Local Only)")]:::data
   end
 
-  subgraph StorageTier["Resilient Storage Tier"]
-    SQLITE[("SQLite WAL<br/>Local-First Development Engine")]:::data
-    D1[("Cloudflare D1<br/>Multi-Tenant Edge SQL DB")]:::data
-    VAULT[("Audit &amp; Hash Ledger<br/>SHA-256 Tamper-Evident Records")]:::data
-  end
-
-  LOGIN & KIOSK & DOCTOR & IPD & PORTAL & COMMAND -->|REST / WebSockets| API
-  KIOSK & DOCTOR -.->|Redacted AI Queries| PRUNE
-  PRUNE -->|Sanitized &amp; Cached Proxy| API
+  WEB & MOBILE -->|HTTPS / WebSocket| ACCESS
+  ACCESS --> API
   API --> ENGINE & SHARED
-  API <--> MARITIME
-  API --> SQLITE & D1 & VAULT
+  API <--> PRUNE & MARITIME
+  API --> D1
+  PG -.->|Local Verification Pilot| D1
 ```
 
-### API route map
-
-| Route prefix | Primary responsibility | Source implementation |
-|---|---|---|
-| `/api/v1/intake`, `/api/v1/kiosk` | Multilingual kiosk registration, voice prompts, symptom intake, and queue token dispatch | [`backend/src/modules/intake/routes.ts`](backend/src/modules/intake/routes.ts), [`patient_experience/index.ts`](backend/src/modules/patient_experience/index.ts) |
-| `/api/v1/clinical/*`, `/api/v1/patients`, `/api/v1/prescriptions` | OPD/IPD/Casualty workflows, bedside SOS, nurse calls, consultation notes, and pharmacy | [`backend/src/modules/clinical_ops/index.ts`](backend/src/modules/clinical_ops/index.ts), [`clinical_records/index.ts`](backend/src/modules/clinical_records/index.ts), [`dispensing/index.ts`](backend/src/modules/dispensing/index.ts) |
-| `/api/v1/ayush` | Integrative Ayurveda Prakriti/Agni notes and herb–drug collision screening | [`backend/src/modules/ayush/index.ts`](backend/src/modules/ayush/index.ts) |
-| `/api/v1/ops`, `/api/v1/bridge` | Operational inventory control, FEFO batch selection, POS sales, and double-entry ledger | [`backend/src/modules/ops/routes.ts`](backend/src/modules/ops/routes.ts), [`bridge/routes.ts`](backend/src/modules/bridge/routes.ts) |
-| `/api/v1/home`, `/api/v1/patient`, `/api/v1/auth/patient/*` | Patient ABHA/mobile OTP sessions and home companion thread telemetry | [`backend/src/modules/home/routes.ts`](backend/src/modules/home/routes.ts), [`patient_auth/routes.ts`](backend/src/modules/patient_auth/routes.ts) |
-| `/api/v1/maritime` | Maritime sentinel swarm status, telemetry, and synthetic batch clinical audits | [`backend/src/modules/maritime/index.ts`](backend/src/modules/maritime/index.ts) |
-| `/api/v1/prune` | Synthetic appointment check with bounded cache reuse, prompt firewall, and local redaction preview | [`backend/src/modules/prune/index.ts`](backend/src/modules/prune/index.ts) |
-| `/api/v1/cbc` | Doctor-authorized synthetic CBC laboratory extraction and research model scoring | [`backend/src/modules/cbc/routes.ts`](backend/src/modules/cbc/routes.ts) |
-| `/api/v1/her`, `/api/v1/vitalis` | Women's health cycle rules (A0–A4) and Vitalis healthspan toolkit (V0–V14) | [`backend/src/modules/her/routes.ts`](backend/src/modules/her/routes.ts), [`vitalis/routes.ts`](backend/src/modules/vitalis/routes.ts) |
-| `/api/v1/platform`, `/api/v1/abdm`, `/api/v1/insurance` | Staff authentication, role validation, ABDM Milestone 2 health records, and claims | [`backend/src/modules/platform/routes.ts`](backend/src/modules/platform/routes.ts) |
-
-### One intake, many guarded handoffs
+### 2. Clinical engine & AI governance architecture
 
 ```mermaid
-sequenceDiagram
-  autonumber
-  actor Patient as Walk-in / In-Bed Patient
-  participant K as Patient Kiosk (Phase 1)
-  participant IPD as IPD Bedside SOS (Phase 2)
-  participant W as Backend Engine (Hono)
-  participant E as Deterministic Sentinel
-  participant N as Floor Nursing Station
-  participant D as Doctor OPD Cockpit
-  participant P as Pharmacy POS (FEFO)
-
-  Note over Patient,K: PHASE 1: Autonomous Triage Sentry
-  Patient->>K: Selects "Stomach Pain / Acidity"
-  K->>E: Evaluates Symptom Vector against Red-Flag Ontology
-  E-->>K: Differential Safety Modal: "Crushing chest heaviness, radiating pain, or cold sweating?"
-  Patient->>K: Taps "YES / Radiating pain to arm or jaw"
-  K->>W: Escalates Encounter to STAT Red-Flag (<15ms)
-  W-->>K: Dispatches Emergency Token (#EMERG-STAT)
-  W-->>D: Flags Casualty Resuscitation Bay 1
-
-  Note over Patient,IPD: PHASE 2: Bedside Distress Cascade
-  Patient->>IPD: Triggers Bedside SOS (Room 105 Bed 1)
-  IPD->>W: Dispatches Code Blue Event (GW-101 -> Room 105 -> Dr. Malhotra)
-  par Tier 1: Floor Nursing Console (<5 sec)
-    W->>N: High-Decibel Alarm & Pulsing CODE BLUE Banner -> Floor Crash Cart Dispatched
-  and Tier 2: Attending Physician Interrupt (Simultaneous)
-    W->>D: High-Priority Interrupt Modal: [CRITICAL BED DISTRESS · ROOM 105]
-    D->>W: Clicks "Acknowledge & En Route" -> Telemetry logs attending latency
-  end
-
-  Note over D,P: Consultation & Safe Dispensing
-  D->>W: Prescribes Medication (Generic Bioequivalence Preferred)
-  W->>E: Evaluates Rx-to-Shelf FEFO Constraints
-  E-->>P: Eligible Batches + Approved Jan Aushadhi Generic Substitution
-  P->>W: Pharmacist Confirms Dispense -> Integer-Paise Ledger Balanced
+flowchart LR
+  INPUT["Patient / Clinician Input"] --> ZOD["Zod Schema Validation"]
+  ZOD --> DET["Deterministic Engine<br/>(Sentinel / Rx-to-Shelf / Drift Radar)"]
+  DET -->|Veto / Safety Gate| HUMAN["Clinician / Pharmacist Authorization"]
+  INPUT -.->|Optional Text / Speech| REDACT["Local PHI Redaction"]
+  REDACT --> FW["PRUNE Prompt Firewall &amp; Cache"]
+  FW -.->|Synthetic / Sanitized Only| LLM["External Provider (Bounded)"]
+  LLM -.->|Formatted Draft Only| HUMAN
+  HUMAN --> LEDGER["Auditable Clinical &amp; Paise Record"]
 ```
 
-### Trust and data rules
-
-- **Validation:** Zod schemas enforce rigid contract boundaries across all API endpoints. Role-Based Access Control (RBAC) verifies identity on all clinical routes.
-- **Tenant isolation:** Data access enforces strict `org_id` isolation. Clinical encounters are partitioned per registered facility.
-- **Provider privacy:** Prune allows one fixed synthetic prompt for external processing. Redaction preview runs locally. Keep clinical notes, credentials, and identifiers out of diagnostic logs and external test traffic.
-- **Financial precision:** Every price, charge, and ledger transaction is computed in integer paise ($\text{Rupees} \times 100$). Floating-point arithmetic is strictly prohibited in financial paths.
-- **Safety priority:** Red-flag rules possess veto power over generative suggestions. AI models cannot write diagnoses, submit prescriptions, or assign triage priority without explicit clinician authorization.
-
----
-
-<a id="algorithms"></a>
-## The algorithm handbook
-
-All algorithms are implemented as deterministic, inspectable TypeScript modules in [`packages/engine`](packages/engine).
-
-### 01 · Sentinel: ask useful questions, keep danger first
-
-For review class $c$ and answered symptoms $E$, the engine computes stable log weights and normalizes them:
-
-$$\log w(c) = \log \text{prior}(c) + \sum_{i \in \text{answered}} \log P(\text{answer}_i \mid c)$$
-
-$$P(c \mid E) = \frac{\exp(\log w(c) - \max_k \log w(k))}{\sum_j \exp(\log w(j) - \max_k \log w(k))}$$
-
-$$H(C) = -\sum_c P(c) \log_2 P(c)$$
-
-$$IG(q) = H(C) - P(\text{yes})H(C \mid \text{yes}) - P(\text{no})H(C \mid \text{no})$$
-
-Questions regarding **chest pain, breathlessness, or fainting** are prioritized unconditionally before any information-gain calculations. Any affirmative response immediately outputs `emergency`; otherwise the case proceeds to `clinician-review`. [Engine Source](packages/engine/index.ts) · [Design Note](docs/algorithms/sentinel.md)
-
-### 02 · Rx-to-Shelf: cheapest feasible full course
-
-$$\begin{aligned}
-\text{minimize} \quad & \sum_b (\text{pricePaise}_b \times \text{units}_b) + \text{transferPaise} \times \text{numberOfUsedRemoteClinics} \\
-\text{subject to} \quad & \sum_b \text{units}_b = \text{requiredUnits}, \quad 0 \leq \text{units}_b \leq \text{stock}_b, \quad \text{units}_b \in \mathbb{Z}^+ \\
-& \text{same salt} + \text{strength} + \text{form}, \quad \text{expiry}_b \geq \text{courseEnd} + 14 \text{ days} \\
-& \text{at most two source clinics}, \quad \text{allergy match blocks planning}
-\end{aligned}$$
-
-The planner filters invalid batches, evaluates single- and dual-clinic subsets, and fills eligible inventory by unit price. The dispensing layer enforces First-Expiry-First-Out (FEFO) within the approved brand while requiring final pharmacist confirmation. [Engine Source](packages/engine/index.ts) · [Dispensing Source](packages/engine/dispensing.ts) · [Design Note](docs/algorithms/rx-to-shelf.md)
-
-### 03 · Drift Radar: change from your personal starting baseline
-
-For longitudinal systolic blood pressure readings, same-day measurements are averaged and ordered. The first seven observed days establish the personal baseline:
-
-$$m = \text{median}(x), \quad s = \max(3, 1.4826 \times \text{MAD}(x))$$
-
-Subsequent observations update a one-sided cumulative sum (CUSUM):
-
-$$C_t = \max(0, C_{t-1} + \frac{x_t - m}{s} - 0.5)$$
-
-$$\text{trend flag} \iff C_t \geq 5, \quad \text{absolute flag} \iff x_t \geq 180 \text{ mmHg}$$
-
-Observations separated by more than three days reset the CUSUM state. The absolute threshold functions reliably even during cold-start phases. [Engine Source](packages/engine/index.ts) · [Design Note](docs/algorithms/drift-radar.md)
-
-### 04 · ThreadPulse: a distribution, not a single forecast
-
-$$\theta \sim \text{Beta}(\alpha, \beta), \quad P(\text{refill on day } t \mid \text{remaining}, \theta) = \sum_k \text{Binomial}(k \mid \text{prescribed}, \theta)$$
-
-Rather than outputting a single estimated exhaustion date, ThreadPulse models adherence as a distribution over time, allowing the clinic to prioritize outbound nurse follow-ups for patients in the highest depletion percentiles. [Engine Source](packages/engine/index.ts) · [Design Note](docs/algorithms/threadpulse.md)
-
-### 05 · HER: A0–A4 women's health rules
-
-1. **A0 (Cycle Irregularity):** Flagged when cycle length falls outside 21–35 days or inter-cycle variation exceeds 7 days.
-2. **A1 (PCOS Screening):** Triggered by cycle irregularity combined with persistent acne or hirsutism, initiating an ultrasound/hormonal review suggestion.
-3. **A2 (Iron-Deficiency Risk):** Triggered when menstrual flow duration $\geq 7$ days or heavy bleeding co-occurs with fatigue, prompting a ferritin audit.
-4. **A3 (Pregnancy Trimester Gates):** Hard contraindication rule barring NSAIDs and category-X medications during confirmed pregnancy.
-5. **A4 (Postpartum Warning Signs):** Immediate escalation flag for postpartum fever $> 100.4^\circ\text{F}$ or abnormal lochia. [HER Engine](packages/engine/her/safety_gate.ts)
-
-### 06 · Vitalis: V0–V14 healthspan toolkit
-
-- **V0–V4 (Cardiovascular & Metabolic):** Monitors mean arterial pressure, resting pulse trends, fasting glucose boundaries, and hydration coverage.
-- **V5–V9 (Sleep & Physical Resilience):** Tracks rolling 7-day sleep duration consistency and sedentary intervals without sensational biological age claims.
-- **V10–V14 (Preventive Adherence):** Tracks immunization milestones, annual screening schedules, and medication adherence indices. [Vitalis Engine](packages/engine/vitalis/index.ts)
-
-### 07 · Bedside Code Blue distress mathematics
-
-| Parameter | Operational constraint | Clinical rationale |
-|---|---|---|
-| **Tier 1 Floor Alarm Latency** | $< 5.0 \text{ seconds}$ | Immediate crash cart arrival at Room 105 Bed 1 within the golden resus window |
-| **Tier 2 Doctor Notification** | Simultaneous broadcast | Consultant alerted regardless of screen location via non-dismissable interrupt banner |
-| **Telemetry SLA** | Sub-second timestamping | Cryptographically records doctor "En Route" acknowledgment time for clinical audits |
-| **Double-Entry Accounting** | $\sum \text{Debits} = \sum \text{Credits}$ | Integer-paise ledger and journal balance checks |
-
----
-
-<a id="research"></a>
-## Research programme
-
-Research components are strictly isolated from legal medical records and operational diagnosis. They comprise a **CBC blood-count research model** and the **BreathSense X** e-nose instrument concept.
-
-### CBC: from source document to a versioned research score
-
-**CBC Research Explorer in Doctor Consultation:** Attending physicians can launch the research explorer, choose synthetic demo values, and execute the frozen model on-device. All five blood measurements remain fully editable with strict unit bounds:
-
-| Synthetic preset | WBC ($10^9/\text{L}$) | RBC ($10^{12}/\text{L}$) | Neutrophils | Lymphocytes | Monocytes | Model output |
-|---|---:|---:|---:|---:|---:|---|
-| Risk signal · experimental | 8.95 | 4.41 | 65% | 25% | 9% | `0.653` — Potential risk signal detected |
-| No risk signal · experimental | 7.00 | 4.80 | 60% | 32% | 5% | `0.286` — No risk signal detected |
-
-The browser computes the logistic score on-device without external cloud dependencies. **These are experimental research flags, not established clinical risk categories or cancer diagnoses. A score below the cutoff does not rule out malignancy.**
+### 3. Multi-tenant security & authorization
 
 ```mermaid
-sequenceDiagram
-  actor Doctor
-  participant Browser as Doctor Portal + Local OCR
-  participant Worker as Backend API /api/v1/cbc
-  participant D1 as D1 Clinical Schema
-  participant Model as Frozen TS Inference
-
-  Doctor->>Browser: Selects synthetic CBC report (PDF/JPEG)
-  Browser-->>Doctor: Candidate values, units, and row bounding boxes
-  Doctor->>Browser: Reviews, corrects and confirms all five measurements
-  Browser->>Worker: Submits validated report revision
-  Worker->>D1: Verifies doctor role, facility, and care consent
-  D1-->>Worker: Authorized context confirmed
-  Doctor->>Browser: Clicks "Run Research Model"
-  Browser->>Worker: Executes prediction request
-  Worker->>Model: Frozen preprocessing + logistic regression score
-  Model-->>Worker: Research score + version + cutoff (0.6268)
-  Worker->>D1: Records immutable audit entry
-  Worker-->>Doctor: Displays research result with explicit non-diagnostic disclaimer
+flowchart TD
+  REQ["Incoming /api/v1/* Request"] --> HDR["Secure Headers &amp; Origin Check"]
+  HDR --> CLASS["apiAccess Route Classifier"]
+  CLASS -->|Public / Kiosk| PUB["Rate-Limited Public Handler"]
+  CLASS -->|Staff Route| STAFF["Staff Session + Revocation Check (0024)"]
+  CLASS -->|Patient Route| PAT["Patient Session / OTP Check"]
+  STAFF --> RBAC["RBAC &amp; Contextual Role Matrix"]
+  RBAC --> TENANT["tenantDb(org_id) Scoped Query"]
+  PAT --> TENANT
+  TENANT --> DB[("D1 / SQLite WAL")]
 ```
 
-**Feature engineering and parameters:** Model inputs are WBC ($10^9/\text{L}$), RBC ($10^{12}/\text{L}$), neutrophils (%), lymphocytes (%), and monocytes (%). The seven model features comprise $[\text{WBC}, \text{lymphocytes}, \text{neutrophils}, \text{monocytes}, \text{RBC}, \text{NLR}, \text{LMR}]$, where $\text{NLR} = \text{Neutrophils} / \text{Lymphocytes}$ and $\text{LMR} = \text{Lymphocytes} / \text{Monocytes}$. Standardized features compute $z = \beta_0 + \sum \beta_i \frac{x_i - \mu_i}{\sigma_i}$, with score $P = \frac{1}{1 + e^{-z}}$ and frozen threshold `0.626816175626443`. [Model JSON](packages/engine/cbc/frozen-model.json) · [Inference Engine](packages/engine/cbc/inference.ts)
+### 4. Deployment architecture
 
-### BreathSense X: non-invasive diagnostic instrument concept
-
-BreathSense X investigates non-invasive volatile organic compound (VOC) pattern detection using an electronic nose (e-nose) sensor array. It serves as an exploratory research instrumentation concept for community screening, maintained strictly independent of active clinical workflows.
-
----
-
-<a id="tech-stack"></a>
-## Technology stack
-
-| Tier | Technology | Role in JEEVIKA | Architectural Rationale |
-|---|---|---|---|
-| **Frontend Framework** | **React 18** | High-concurrency UI for Kiosk, Doctor Cockpit, IPD, and Emergency views | Concurrent rendering prevents interface freezes during real-time speech input and urgent alerts |
-| **Bundler & Server** | **Vite** | Frontend dev server and production packager | Instant Hot Module Replacement (HMR) and optimized chunk splitting |
-| **Mobile Application** | **Flutter (Dart)** | Android/iOS patient companion and floor tablet app | Single codebase compiling to native mobile binaries with hardware-accelerated rendering |
-| **Language** | **TypeScript (Strict Mode)** | Complete end-to-end type safety across browser, engine, and backend | Eliminates `null`/`undefined` errors across triage and financial ledger calculation paths |
-| **Backend & Routing** | **Hono** | Microsecond API core (`backend/src`) | Runs identically across Node.js runtime and Cloudflare Workers serverless edge |
-| **Local-First Storage** | **SQLite (WAL Mode)** | Persistent local encounter, patient, bed, and pharmacy database | Guarantees **local-first operational continuity** during development and offline integration |
-| **Cloud Storage** | **Cloudflare D1** | Distributed multi-tenant edge SQL database | Serverless edge SQL database with strict `org_id` tenant scoping |
-| **Styling & Theme** | **TailwindCSS** | Responsive warm clinical design system | Zero CSS runtime overhead, accessible contrast tokens, and cross-device consistency |
-| **Indic Speech Engine** | **Web Speech API** | Browser speech controls and localized guidance | Availability and processing depend on the browser and adapter |
-| **AI Gateway** | **Prune** | Fixed synthetic availability check, isolated cache, and prompt firewall | Bounds provider requests and records attempts, timeouts, and cache reuse |
-| **Workflow simulation** | **Maritime** | Local, labelled synthetic handoff audits | Exercises replay protection and role checks in the simulation |
-| **Automated Testing** | **Vitest** | Unit and integration regression checks | Clinical, API, finance, and provider fixtures |
-| **Bilingual PDF Output** | **jsPDF** | Client-side prescription and emergency token slip generation | Generates crisp clinical tokens and documents directly in the browser |
+```mermaid
+flowchart LR
+  DEV["Local Dev<br/>Node + SQLite WAL (8790)<br/>Vite HMR (5174)"] --> CI["GitHub Actions<br/>ci.yml · security.yml · android.yml"]
+  CI -.->|Manual Promotion| VERCEL["Vercel Frontend<br/>jeevika-beta.vercel.app"]
+  CI -.->|Manual Promotion| CF["Cloudflare Worker + D1<br/>jeevika-api.jeevika-health.workers.dev"]
+  VERCEL -->|/api/v1 Proxy| CF
+```
 
 ---
 
-<a id="run-locally"></a>
-## Run locally
+<a id="security-and-privacy"></a>
+## Security and privacy
+
+- **Explicit Route Classification ([`backend/src/api-access.ts`](backend/src/api-access.ts)):** Every `/api/v1/*` route is explicitly classified (`public`, `fixture`, `unavailable`, `demo`, `staff`, `patient`, `record`) with fail-closed defaults.
+- **Session Management & Revocation:** Staff and patient sessions use hashed tokens, per-route rate limiting, and explicit credential/session revocation (`0024_credential_session_revocation.sql`). Flutter mobile sessions removed plaintext storage in favor of secure storage (`6cfb3a5`).
+- **RBAC & Contextual Authorization:** Role-based access matrix ([`frontend/website/src/lib/rbac.ts`](frontend/website/src/lib/rbac.ts)) enforces `Full` vs `Read-only` permissions across 8+ staff roles and `PATIENT`, plus dedicated emergency access guards (`emergency-access.ts`).
+- **Tenant Isolation:** Application-level `org_id` isolation is enforced via `tenantDb(ctx)` across D1/SQLite queries. Database-enforced PostgreSQL Row-Level Security (RLS) has been verified in a **local pilot** (`infra/postgres-pilot/`) and is not yet active in the hosted D1 database.
+- **Consent, Provenance & Integrity:** Explicit kiosk consent and withdrawal tracking (`0015_kiosk_consent_withdrawals.sql`), Zod validation on all API boundaries, bounded request bodies and provider responses, callback replay checks, and integer-paise double-entry accounting (`Σ Debits = Σ Credits`).
+- **Automated Security Scanning ([`.github/workflows/security.yml`](.github/workflows/security.yml)):** Runs Gitleaks secret scanning, OSV-Scanner dependency checks, and release checksums.
+- **Compliance Boundary:** JEEVIKA is an engineering prototype and is **not** HIPAA-certified or cleared for live clinical/PHI workloads.
+
+---
+
+<a id="performance-and-verification"></a>
+## Performance and engineering verification
+
+All metrics below are from **local synthetic benchmarks and test runs** (see [`docs/benchmarks/RESULTS.md`](docs/benchmarks/RESULTS.md)); they do not represent hosted production capacity.
+
+| Verification Suite | Scope & Environment | Observed Result |
+|---|---|---|
+| **Vitest Regression Suite** | Local Node (`tests/`) | **328 tests passed** across 43 files |
+| **Algorithm Mechanism Benchmark** | `make bench` (Seed `26047`, 500 synthetic cases, Node `v20.20.1`) | **0 unsafe stock selections** (vs. 276 naive baseline); **250/250** injected BP ramps detected; mean call times: Sentinel `0.0061 ms`, Rx-to-Shelf `0.0133 ms`, Drift Radar `0.0314 ms`, ThreadPulse `0.0402 ms` |
+| **Workerd / D1 Mixed Clinical Workload** | Local Miniflare/Workerd, 5-min run at 5 workflows/s | **1,500/1,500** workflows completed (including partial receipts); ordinary API **P95: 14.4 ms** |
+| **Chrome Lab Mobile Performance** | Matched mobile conditions | Median landing **LCP 2.456 s** (`CLS 0`); warm doctor reload improved from `519.3 ms` to **`421.8 ms`** |
+| **PRUNE Single-Flight Check** | Local Workerd/D1 fixed-prompt check | 5 simultaneous cold requests triggered **1** simulated provider call; warm repeats triggered **0** |
+| **PostgreSQL RLS Pilot** | Local `infra/postgres-pilot/verify.sh` | Verified tenant isolation and synthetic recovery in local PostgreSQL pilot |
+
+---
+
+<a id="repository-structure"></a>
+## Repository structure
+
+```text
+JEEVIKA/
+├── apps/                        # Legacy/compatibility web & API entrypoints
+├── backend/
+│   ├── local/                   # Local SQLite WAL server & migration runner
+│   ├── migrations/              # 24 SQL migrations (0001 through 0024)
+│   ├── src/
+│   │   ├── api-access.ts        # Explicit route access & tenant boundary middleware
+│   │   ├── db/                  # tenantDb(org_id) wrapper
+│   │   └── modules/             # ayush, billing, bridge, cbc, clinical_ops, clinical_records,
+│   │                            # continuity, dispensing, her, home, intake, maritime, ops,
+│   │                            # patient_auth, patient_experience, platform, prune, vitalis
+│   └── wrangler.jsonc           # Cloudflare Worker + D1 + Assets configuration
+├── frontend/
+│   ├── website/                 # React 18 + Vite 8 + Tailwind Clinical OS & Patient Portal
+│   └── app/                     # Flutter / Dart patient companion & kiosk app
+├── packages/
+│   ├── engine/                  # Deterministic Sentinel, Rx-to-Shelf, Drift Radar, ThreadPulse, CBC
+│   ├── shared/                  # Zod schemas, FHIR R4 mappers, roles, billing & release metadata
+│   ├── design/                  # Shared landing CSS tokens
+│   └── i18n/                    # 9-language dictionaries & voice guidance strings
+├── infra/
+│   └── postgres-pilot/          # Local PostgreSQL RLS & recovery verification pilot
+├── docs/
+│   ├── algorithms/              # Mathematical specifications
+│   ├── benchmarks/              # Raw synthetic benchmark outputs
+│   ├── images/                  # Brand banners, continuity SVG, Flutter previews
+│   └── screenshots/             # Live-captured desktop (1440×900) & mobile (390×844) gallery
+├── scripts/                     # Build, migration, smoke-test & release metadata scripts
+└── tests/                       # Vitest unit/integration suites & Playwright E2E specs
+```
+
+---
+
+<a id="local-setup"></a>
+## Local installation and setup
 
 ### Prerequisites
 - **Node.js:** `>= 22.13` (per `engines.node` in [`package.json`](package.json))
-- **npm:** v10.x or higher
-- **Git:** Installed
-- **Flutter SDK:** Optional (only needed for `frontend/app` mobile build)
+- **npm:** `v10+`
+- **Flutter SDK:** Optional (only required for `frontend/app`)
 
-### 1. Clone & install dependencies
+### 1. Install dependencies
 ```bash
 git clone https://github.com/Divyanshgupta2580/JEEVIKA.git
 cd JEEVIKA
@@ -589,33 +598,27 @@ npm ci
 npm ci --prefix frontend/website --ignore-scripts
 ```
 
-### 2. Verify test suite & type safety
+### 2. Run verification checks
 ```bash
-# Check lint and run the regression suite
 npm run lint
-npm test
-
-# Verify strict TypeScript type compliance (root, backend, CBC worker config)
 npm run typecheck
-npm run check:frontend
+npm test
 ```
 
-### 3. Start development servers
+### 3. Start the application locally
 
-**Option A — Single-command local integration server (built web + API on Port `8790`):**
+**Option A — Single-command local integration server (built web + SQLite WAL API on `:8790`):**
 ```bash
 npm run integration:dev
 ```
 
-**Option B — Two-terminal live HMR dev mode (API `8790` + Vite `5174`):**
+**Option B — Two-terminal live HMR dev mode (API `:8790` + Vite `:5174`):**
 ```bash
-# Terminal 1: Backend API + SQLite WAL Engine (Port 8790)
-node --import tsx backend/local/server.ts
-```
+# Terminal 1: Backend API + SQLite WAL
+INTEGRATION_ENVIRONMENT=test node --import tsx backend/local/server.ts
 
-```bash
-# Terminal 2: Frontend Vite Dev Server (Port 5174, proxies /api -> 127.0.0.1:8790)
-npx vite --config frontend/website/vite.config.ts
+# Terminal 2: Frontend Vite Dev Server (proxies /api -> 127.0.0.1:8790)
+VITE_API_URL=/api/v1 npx vite --config frontend/website/vite.config.ts --port 5174
 ```
 
 **Option C — Cloudflare Workers + local D1 emulator:**
@@ -624,102 +627,46 @@ npm run integration:worker:migrate
 npm run integration:worker:dev
 ```
 
-### 4. Direct route navigation map
-Open **`http://localhost:8790/#/`** (Option A) or **`http://localhost:5174/#/`** (Option B) in your browser:
-
-| View | Hash Route | Description |
-|---|---|---|
-| **Public Overview** | `/#/` | Editorial public landing page, workspace tours, and navigation header |
-| **Staff Sign-In Gateway** | `/#/login` | Staff credential authentication & 6 evaluator demo role buttons |
-| **Patient OTP Sign-In** | `/#/home/sign-in` | 14-digit ABHA & mobile OTP login (or password access) for patients |
-| **Patient Kiosk (Phase 1)** | `/#/kiosk` | Multilingual intake, consent, simulated ABHA, red flags, and QR tokens |
-| **Doctor OPD Cockpit** | `/#/app/doctor` | Attending queue, Speech-to-SOAP notes, generic substitution, & CBC explorer |
-| **Clinical & Operational Alerts** | `/#/app/alerts` | Emergency, High, Medium, and Info clinical warnings feed |
-| **Inpatient Ward (IPD)** | `/#/app/ipd` | Ward bed census, admission workflow, and bedside distress monitoring |
-| **Emergency & Casualty Triage** | `/#/app/casualty` | Resuscitation bay availability and acute emergency referral queue |
-| **AYUSH Support Portal** | `/#/app/ayush` | Integrative Ayurveda Prakriti/Agni notes and herb–drug collision safety |
-| **Clinic Operations & POS** | `/#/app/pos` · `/#/app/inventory` | Single-clinic operations, FEFO inventory batches, and pharmacy POS |
-| **Hospital Command Center** | `/#/app/command` | Multi-clinic network governance, bed census, and integer-paise ledger |
-| **Maritime Agent Swarm** | `/#/app/swarm` | Labelled workflow simulation and telemetry |
-| **Prune AI Gateway** | `/#/app/prune` | Synthetic provider check, cache telemetry, firewall events, and local redaction preview |
-| **Patient Recovery Thread** | `/#/app/home/thread` | Longitudinal at-home health thread, daily check-ins, HER, and Vitalis |
-
----
-
-<a id="evidence"></a>
-## Evidence, status and limitations
-
-Local verification used synthetic fixtures. Clinical validation, regulatory certification, deployment parity, and service capacity in production remain unverified.
-
-| Local check | Measured result |
-|---|---|
-| Vitest | 328 tests passed across 43 files |
-| Chrome lab, matched mobile conditions | Median landing LCP 2.456 s with CLS 0. Median warm doctor workspace reload improved from 519.3 ms to 421.8 ms |
-| Workerd/D1, five-minute mixed clinical workload | 1,500/1,500 completed at five workflows/s, including partial receipts. Ordinary API P95 14.4 ms |
-| Workerd/D1, Prune fixed-prompt check | Five equivalent simultaneous cold requests made one simulated provider call within one isolate. Warm repeats made zero calls |
-
-### Integration boundaries
-
-- **Prune** sends one fixed synthetic appointment prompt when the provider is configured in an eligible environment. Clinical free text stays outside its provider path. Live provider cost and quotas remain unverified.
-- **Maritime and identity** use labelled synthetic demonstrations. Verify real contracts, credentials, and deployment boundaries before enabling live workflows.
-- **Billing** exercises synthetic sandbox checkout, receipts, replay, and entitlements. Live charges need separate authorization.
-- **Clinical decisions** require authorized staff. Research scores and synthetic checks are kept separate from active prescribing. Review the [deployment and migration runbook](docs/DEPLOYMENT.md) for hosted environment prerequisites.
-
-> [!CAUTION]
-> Do not upload real patient records or protected health information (PHI) to development environments or public repositories. This repository represents software architecture, clinical engineering, and algorithmic design intent; it does not replace the licensed medical judgment of a Registered Medical Practitioner.
-
----
-
-<a id="repository"></a>
-## Repository map
-
-```text
-JEEVIKA/
-├── backend/                       # Cloudflare Worker & Node.js API core (Hono)
-│   ├── local/                     # SQLite WAL local integration server & demo seeder
-│   └── src/modules/
-│       ├── intake/                # Multilingual intake and queue token engine
-│       ├── patient_experience/    # Kiosk speech guidance & ABHA verification flows
-│       ├── clinical_ops/          # OPD/IPD/Casualty workflows & bedside SOS telemetry
-│       ├── clinical_records/      # Encounters, consultations, notes & prescriptions
-│       ├── dispensing/            # FEFO batch picking, pharmacy POS & procurement
-│       ├── ayush/                 # Integrative Ayurveda docs & herb-drug collision checks
-│       ├── ops/ & bridge/         # Inventory, billing & double-entry ledger
-│       ├── home/ & patient_auth/  # Patient OTP login & recovery companion API
-│       ├── her/ & vitalis/        # Women's health (A0-A4) & healthspan (V0-V14) APIs
-│       ├── maritime/              # Labelled synthetic workflow audit endpoints
-│       ├── prune/                 # Synthetic provider check, cache & prompt firewall
-│       ├── platform/              # Staff auth, RBAC, ABDM & insurance endpoints
-│       └── cbc/                   # Research-only CBC analysis & OCR endpoints
-├── frontend/
-│   ├── website/                   # React 18 + Vite clinical operating system
-│   │   ├── src/components/        # Splash, Auth, OPD Cockpit, CareBoard, AYUSH, Command
-│   │   ├── src/features/          # Kiosk intake, OPD alerts & care sub-views
-│   │   ├── src/context/           # HospitalContext and session management
-│   │   └── src/design-system/     # Clinical ERP styling tokens and CSS
-│   └── app/                       # Flutter patient companion & kiosk app (Dart)
-├── packages/
-│   ├── engine/                    # Deterministic Sentinel, Rx-to-Shelf, Drift Radar, CBC
-│   ├── shared/                    # Shared Zod schemas, contracts, and FHIR mappers
-│   └── i18n/                      # Indic language dictionaries and voice strings
-├── docs/                          # PRD, architecture, benchmarks, and runbooks
-│   ├── algorithms/                # Mathematical formulations and algorithmic proofs
-│   ├── benchmarks/                # Synthetic verification results and raw telemetry
-│   ├── images/                    # Platform hero banner and continuity diagrams
-│   └── screenshots/               # Current verified clinical interface showcase
-└── tests/                         # Unit and integration regression suites
+**Option D — Flutter app (`frontend/app`):**
+```bash
+cd frontend/app
+flutter pub get
+flutter test
+flutter run
 ```
 
-### Read further
+---
 
-| Document | Best for |
-|---|---|
-| [Product Requirements Document (PRD)](docs/PRD.md) | Vision, scope, clinical boundaries, and feature specifications |
-| [Current Progress](docs/PROGRESS.md) · [Final Report](docs/FINAL_REPORT.md) | Tracked milestones, completed features, and verification logs |
-| [Integration Design](docs/INTEGRATION_DESIGN.md) · [Runbook](docs/INTEGRATION_RUNBOOK.md) | Clinical workflow execution and local test environment setup |
-| [Algorithm Handbook](docs/algorithms) · [Benchmark Evidence](docs/benchmarks/RESULTS.md) | Mathematical equations, complexity bounds, and benchmark data |
-| [Deployment Runbook](docs/DEPLOYMENT.md) · [Troubleshooting](docs/TROUBLESHOOTING.md) | Cloudflare Pages/Worker operations and local troubleshooting |
-| [CBC Research Guide](docs/CBC_RUNBOOK.md) · [Model Card](model-api/README.md) | Frozen research model documentation and laboratory validation limits |
+<a id="deployment-status"></a>
+## Deployment and release status
+
+- **Public Frontend (Vercel):** [`https://jeevika-beta.vercel.app/`](https://jeevika-beta.vercel.app/)
+- **Backend API (Cloudflare Worker):** [`https://jeevika-api.jeevika-health.workers.dev/healthz`](https://jeevika-api.jeevika-health.workers.dev/healthz)
+- **Deployment Boundaries:** Git auto-deploy is disabled in Vercel rewrite configs; hosted previews are blocked until a dedicated staging Worker, D1 database, and provider sandbox are provisioned.
+- **Release Parity:** Local security hardening commits on `codex/controlled-release` (through `7b0e9d9` and migrations `0020`–`0024`) are **ahead of** the public hosted demo and require controlled promotion per [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md). Free-tier Cloudflare D1/Worker quotas and provider limits apply.
+
+---
+
+<a id="roadmap"></a>
+## Product impact and roadmap
+
+JEEVIKA demonstrates how deterministic clinical guardrails, integer-paise financial accounting, and multilingual patient engagement can eliminate fragmented healthcare handoffs while keeping every medical and operational decision auditable.
+
+### Active engineering roadmap
+- [ ] Promote **PostgreSQL Row-Level Security (RLS)** from `infra/postgres-pilot/` to hosted multi-tenant storage.
+- [ ] Complete **Better Auth / WebAuthn MFA** and hardware-backed session hardening.
+- [ ] Provision isolated **staging Worker + D1** environment for automated preview & migration rehearsal.
+- [ ] Configure production **Android/iOS release signing** and real-device notification verification for `frontend/app`.
+- [ ] Complete external clinical & regulatory review prior to any non-synthetic deployment.
+
+---
+
+<a id="contributors"></a>
+## Contributors and project information
+
+- **Author:** Jeevika Core Engineering Team (`engineering@jeevika.in`)
+- **Repository:** [`github.com/Divyanshgupta2580/JEEVIKA`](https://github.com/Divyanshgupta2580/JEEVIKA)
+- **Further Reading:** [Product Requirements (PRD)](docs/PRD.md) · [Progress Tracker](docs/PROGRESS.md) · [Deployment Runbook](docs/DEPLOYMENT.md) · [Algorithm Handbook](docs/algorithms) · [Benchmark Results](docs/benchmarks/RESULTS.md)
 
 <br />
 
@@ -728,8 +675,8 @@ JEEVIKA/
 ---
 
 **JEEVIKA · जीविका**<br />
-*Care stays connected. Decisions stay accountable.*
+*Care Stays Connected. Decisions Stay Accountable.*
 
-<img src="frontend/website/public/assets/logo-jeevika.png" alt="JEEVIKA Logo" width="160" />
+<img src="frontend/website/public/assets/logo-jeevika.png" alt="JEEVIKA Logo" width="120" />
 
 </div>
