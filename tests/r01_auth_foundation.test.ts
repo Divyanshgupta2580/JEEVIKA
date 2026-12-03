@@ -52,6 +52,58 @@ async function signup() {
   return response.json<{ token: string; patient: { id: string } }>();
 }
 
+it("requires fresh authentication after a staff clinic or role change", async () => {
+  await seedDemo(db);
+  const login = async () =>
+    loginResponseSchema.parse(
+      await (
+        await request("/auth/login", {
+          orgId: "demo",
+          email: "doctor@demo.test",
+          password: demoPassword,
+        })
+      ).json(),
+    );
+  const before = await login();
+  db.raw
+    .prepare(
+      "UPDATE users SET clinic_id='east' WHERE org_id='demo' AND id='doctor'",
+    )
+    .run();
+  expect((await request("/auth/me", undefined, before.token)).status).toBe(401);
+  const after = await login();
+  expect(after.principal.clinicId).toBe("east");
+  db.raw
+    .prepare(
+      "UPDATE users SET role='CASHIER' WHERE org_id='demo' AND id='doctor'",
+    )
+    .run();
+  expect((await request("/auth/me", undefined, after.token)).status).toBe(401);
+});
+
+it("shares the patient credential attempt budget across email and phone", async () => {
+  await signup();
+  for (let index = 0; index < 10; index++) {
+    const identifier = index % 2 ? account.email : account.phone;
+    expect(
+      (
+        await request("/auth/patient/login", {
+          identifier,
+          password: "not-the-fixture-password",
+        })
+      ).status,
+    ).toBe(401);
+  }
+  expect(
+    (
+      await request("/auth/patient/login", {
+        identifier: account.email,
+        password: account.password,
+      })
+    ).status,
+  ).toBe(429);
+});
+
 function counts() {
   return db.raw
     .prepare(`SELECT (SELECT COUNT(*) FROM patients) AS patients,

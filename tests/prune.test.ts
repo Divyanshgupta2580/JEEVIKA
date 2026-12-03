@@ -526,7 +526,9 @@ describe("Prune AI Gateway", () => {
         response: "Separate scope.",
       });
       move.run(String(alternate?.id));
-      expect(await (await check(superAdmin)).json()).toMatchObject({
+      expect((await check(superAdmin)).status).toBe(401);
+      const movedAdmin = (await fixture.login("admin")).token;
+      expect(await (await check(movedAdmin)).json()).toMatchObject({
         response: "Separate scope.",
       });
       originalResult.resolve(
@@ -534,12 +536,13 @@ describe("Prune AI Gateway", () => {
           choices: [{ message: { content: "Previous clinic." } }],
         }),
       );
-      expect((await old).status).toBe(403);
+      expect((await old).status).toBe(401);
       expect(provider).toHaveBeenCalledTimes(3);
     } finally {
       originalResult.resolve(new Response(null, { status: 503 }));
       await old;
       move.run(String(initial?.clinic_id));
+      superAdmin = (await fixture.login("admin")).token;
     }
   });
 

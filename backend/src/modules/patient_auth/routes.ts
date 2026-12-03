@@ -163,6 +163,8 @@ patientAuthRouter.post("/login", async (c) => {
     WHERE org_id=:org AND status='ACTIVE' AND (lockout_until IS NULL OR lockout_until<=?)
       AND (phone_hash=? OR lower(email)=?)`, new Date().toISOString(), phoneHash, identifier.toLowerCase())
     .first<{ patient_id: string; password_salt: string; password_hash: string }>();
+  if (credential && !await incrementAuthLimit(db, "patient-account-login", credential.patient_id, 10, 60_000))
+    return c.json({ success: false, error: "Too many login attempts. Try again in a minute." }, 429);
   const hash = await passwordHash(password, credential?.password_salt ?? "unknown-patient-account");
   if (!credential || !equalHash(hash, credential.password_hash)) {
     // Exact legacy evaluator credentials remain development/test only, scoped to their fixture organization.

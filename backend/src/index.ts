@@ -467,8 +467,12 @@ export function createIntegrationApp() {
     const expiresAt = new Date(now.getTime() + 3600000).toISOString();
     const saved = await db.statement(
       `INSERT INTO sessions (org_id,token_hash,user_id,expires_at)
-       SELECT org_id,?,id,? FROM users WHERE org_id=:org AND id=? AND password_hash=?`,
-      await tokenHash(token), expiresAt, user.id, hash,
+       SELECT u.org_id,?,u.id,? FROM users u
+       LEFT JOIN staff_clinic_roles r ON r.org_id=u.org_id AND r.clinic_id=u.clinic_id AND r.user_id=u.id
+         AND ((r.role='CLINIC_ADMIN' AND u.role='CASHIER') OR (r.role='STAT_NURSE' AND u.role='NURSE'))
+       WHERE u.org_id=:org AND u.id=? AND u.password_hash=? AND u.password_salt=?
+         AND u.clinic_id=? AND COALESCE(r.role,u.role)=?`,
+      await tokenHash(token), expiresAt, user.id, hash, user.password_salt, user.clinic_id, user.role,
     ).run();
     if (saved.meta.changes !== 1)
       throw new HTTPException(401, { message: "Invalid organization, email or password" });

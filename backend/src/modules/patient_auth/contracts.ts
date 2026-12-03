@@ -2,7 +2,7 @@ import { z } from "zod";
 
 export const patientSignupSchema = z.object({
   phone: z.string().min(10).max(15),
-  password: z.string().min(6),
+  password: z.string().min(12).max(128),
   name: z.string().min(2),
   dob: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Invalid date format, expected YYYY-MM-DD"),
   sex: z.enum(["MALE", "FEMALE", "OTHER"]).default("FEMALE"),
@@ -15,8 +15,8 @@ export const patientSignupSchema = z.object({
 });
 
 export const patientLoginSchema = z.object({
-  identifier: z.string().min(3), // Phone, email, or ABHA
-  password: z.string().min(1),
+  identifier: z.string().trim().min(3).max(254), // Phone, email, or ABHA
+  password: z.string().min(1).max(200),
 });
 
 export const patientProfileUpdateSchema = z.object({

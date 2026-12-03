@@ -124,20 +124,28 @@ it("issues an expiring, audited triage grant to one verified clinician in the en
   fixture.db.raw
     .prepare("UPDATE users SET role='CASHIER' WHERE org_id=? AND id=?")
     .run("demo", "doctor");
-  expect((await request(url, doctor.token)).status).toBe(403);
+  expect((await request(url, doctor.token)).status).toBe(401);
   fixture.db.raw
     .prepare("UPDATE users SET role='DOCTOR' WHERE org_id=? AND id=?")
     .run("demo", "doctor");
+  const fresh = await fixture.login("doctor");
+  expect((await request(url, fresh.token)).status).toBe(404);
+  const renewed = await request(target, fresh.token, "POST", {
+    reason: "urgent-assessment",
+  });
+  expect(renewed.status).toBe(201);
+  const newLease = await renewed.json<{ id: string; expiresAt: string }>();
+  const newUrl = `${target}/${newLease.id}`;
   const clock = vi
     .spyOn(Date, "now")
-    .mockReturnValue(Date.parse(lease.expiresAt));
+    .mockReturnValue(Date.parse(newLease.expiresAt));
   try {
-    expect((await request(url, doctor.token)).status).toBe(404);
+    expect((await request(newUrl, fresh.token)).status).toBe(404);
   } finally {
     clock.mockRestore();
   }
   expect(
-    (await request(`/encounters/${id}/revoke`, doctor.token, "POST")).status,
+    (await request(`/encounters/${id}/revoke`, fresh.token, "POST")).status,
   ).toBe(200);
-  expect((await request(url, doctor.token)).status).toBe(404);
+  expect((await request(newUrl, fresh.token)).status).toBe(404);
 });

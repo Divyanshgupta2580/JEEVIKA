@@ -40,7 +40,7 @@ emergencyAccess.post("/encounters/:id/emergency-access", available, async (c) =>
        WHERE e.org_id=:org AND e.clinic_id=? AND e.id=? AND ${eligible}
        AND NOT EXISTS (
          SELECT 1 FROM emergency_access_grants g WHERE g.org_id=e.org_id AND g.clinic_id=e.clinic_id
-           AND g.encounter_id=e.id AND g.actor_id=? AND g.expires_at>?
+           AND g.encounter_id=e.id AND g.actor_id=? AND g.revoked_at IS NULL AND g.expires_at>?
        )
        RETURNING id, expires_at AS expiresAt`,
       crypto.randomUUID(), principal.userId, reason, at, expires,
@@ -58,7 +58,7 @@ emergencyAccess.get("/encounters/:id/emergency-access/:grant", available, async 
   const result = await tenantDb({ db: c.env.DB, orgId: principal.orgId })
     .statement(
       `UPDATE emergency_access_grants SET last_access_at=?, access_count=access_count+1
-       WHERE org_id=:org AND clinic_id=? AND encounter_id=? AND id=? AND actor_id=? AND expires_at>?
+       WHERE org_id=:org AND clinic_id=? AND encounter_id=? AND id=? AND actor_id=? AND revoked_at IS NULL AND expires_at>?
          AND EXISTS (
            SELECT 1 FROM encounters e WHERE e.org_id=emergency_access_grants.org_id
              AND e.clinic_id=emergency_access_grants.clinic_id AND e.id=emergency_access_grants.encounter_id

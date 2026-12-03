@@ -255,7 +255,7 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
                   controller: _passwordController,
                   obscureText: _obscurePassword,
                   decoration: InputDecoration(
-                    labelText: "Password (min 6 characters) *",
+                    labelText: "Password (12–128 characters) *",
                     prefixIcon: const Icon(Icons.lock_outline_rounded, color: AppColors.primary),
                     suffixIcon: IconButton(
                       icon: Icon(_obscurePassword ? Icons.visibility_outlined : Icons.visibility_off_outlined),
@@ -266,7 +266,9 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
                     border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: Color(0xFFE2E8F0))),
                     enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: Color(0xFFE2E8F0))),
                   ),
-                  validator: (v) => (v == null || v.length < 6) ? "Password must be at least 6 characters" : null,
+                  validator: (v) => (v == null || v.length < 12 || v.length > 128)
+                      ? "Password must be 12–128 characters"
+                      : null,
                 ),
                 const SizedBox(height: 14),
 

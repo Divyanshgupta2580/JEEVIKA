@@ -254,14 +254,16 @@ describe("WebSocket authorization parity", () => {
       )
       .run();
     try {
-      expect((await event(handle, "/encounters")).status).toBe(403);
+      expect((await event(handle, "/encounters")).status).toBe(401);
+      const replacement = await login("admin");
       await tenant
         .statement(
           "UPDATE sessions SET expires_at=? WHERE org_id=:org AND token_hash=?",
           "2000-01-01T00:00:00.000Z",
-          await tokenHash(token),
+          await tokenHash(replacement),
         )
         .run();
+      expect(await upgrade(replacement)).toBeNull();
       expect(await upgrade(token)).toBeNull();
       expect(await event(handle, "/cbc/capabilities")).toMatchObject({
         status: 401,
