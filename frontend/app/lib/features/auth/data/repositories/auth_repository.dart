@@ -1,71 +1,152 @@
 import "dart:convert";
 import "package:flutter/foundation.dart";
+import "package:flutter_secure_storage/flutter_secure_storage.dart";
 import "package:http/http.dart" as http;
 import "package:shared_preferences/shared_preferences.dart";
 import "../../../../core/network/api_config.dart";
 import "../models/auth_models.dart";
 
 class AuthRepository {
-  static const String _legacySessionKey = "jeevika_auth_session_v1";
+  static const _legacySessionKey = "jeevika_auth_session_v1";
+  static const _nativeTokenKey = "jeevika_patient_session_token_v2";
+  static const _nativeRestoreKey = "jeevika_native_session_restore_v2";
+  static const _enableNativePersistence = bool.fromEnvironment(
+    "JEEVIKA_NATIVE_SESSION_PERSISTENCE",
+  );
+  final FlutterSecureStorage? _secureStorage;
   AuthSession? _session;
+  Future<void> _pendingStorage = Future.value();
+  int _revision = 0;
+
+  AuthRepository({FlutterSecureStorage? secureStorage})
+    : _secureStorage = secureStorage ?? _platformStorage();
+
+  static FlutterSecureStorage? _platformStorage() {
+    if (!_enableNativePersistence || kIsWeb) return null;
+    if (defaultTargetPlatform != TargetPlatform.android &&
+        defaultTargetPlatform != TargetPlatform.iOS) {
+      return null;
+    }
+    return const FlutterSecureStorage(
+      iOptions: IOSOptions(
+        accessibility: KeychainAccessibility.unlocked_this_device,
+      ),
+    );
+  }
 
   Future<AuthSession?> restoreSession() async {
+    final revision = _revision;
     try {
-      // Credentials previously stored in plain preferences cannot be reused.
+      await _pendingStorage;
       final prefs = await SharedPreferences.getInstance();
       await prefs.remove(_legacySessionKey);
       final current = _session;
-      return current == null ? null : await _verifySession(current);
+      final token =
+          current?.token ??
+          (prefs.getBool(_nativeRestoreKey) == true
+              ? await _secureStorage?.read(key: _nativeTokenKey)
+              : null);
+      if (token == null || token.isEmpty || revision != _revision) return null;
+      final verified = await _verifySession(token, revision, current);
+      if (revision != _revision) return null;
+      _session = verified;
+      return verified;
     } catch (_) {
       debugPrint("Could not restore the patient session.");
       return null;
     }
   }
 
-  Future<AuthSession?> _verifySession(AuthSession session) async {
-    if (session.token.isEmpty || session.patientId.isEmpty) return null;
+  Future<AuthSession?> _verifySession(
+    String token,
+    int revision, [
+    AuthSession? expected,
+  ]) async {
+    if (token.isEmpty) return null;
     final response = await http
         .get(
           Uri.parse("${ApiConfig.baseUrl}/auth/patient/me"),
-          headers: {"Authorization": "Bearer ${session.token}"},
+          headers: {"Authorization": "Bearer $token"},
         )
         .timeout(const Duration(seconds: 6));
     if (response.statusCode == 401 || response.statusCode == 403) {
-      await clearSession();
+      if (revision == _revision) await clearSession();
       return null;
     }
     if (response.statusCode != 200) return null;
 
     final result = jsonDecode(response.body) as Map<String, dynamic>;
-    if (result["success"] != true || result["patientId"] != session.patientId) {
-      await clearSession();
+    final id = result["patientId"];
+    final expiry = DateTime.tryParse(result["expiresAt"]?.toString() ?? "");
+    if (result["success"] != true ||
+        id is! String ||
+        id.isEmpty ||
+        (expected != null && id != expected.patientId) ||
+        expiry == null ||
+        !expiry.isAfter(DateTime.now())) {
+      if (revision == _revision) await clearSession();
       return null;
     }
-    final expiry = DateTime.tryParse(result["expiresAt"]?.toString() ?? "");
-    return session.copyWith(expiresAt: expiry);
+    if (expected != null) return expected.copyWith(expiresAt: expiry);
+    final patient = result["patient"];
+    if (patient is! Map<String, dynamic> || patient["id"] != id) return null;
+    return AuthSession(
+      token: token,
+      patientId: id,
+      patientName: patient["name"]?.toString() ?? "Jeevika Patient",
+      phone: patient["phone"]?.toString() ?? "",
+      email: patient["email"]?.toString(),
+      abhaNumber: patient["abhaNumber"]?.toString(),
+      onboardingComplete: result["onboardingComplete"] == true,
+      expiresAt: expiry,
+    );
   }
 
   Future<AuthSession> _saveVerifiedSession(AuthSession session) async {
-    final verified = await _verifySession(session);
-    if (verified == null) {
+    final revision = _revision;
+    final verified = await _verifySession(session.token, revision, session);
+    if (verified == null || revision != _revision) {
       throw Exception("The patient session could not be verified.");
     }
     await saveSession(verified);
     return verified;
   }
 
+  Future<void> _store(Future<void> Function() operation) {
+    return _pendingStorage = _pendingStorage.then((_) async {
+      try {
+        await operation();
+      } catch (_) {
+        debugPrint("Native session storage could not be updated.");
+      }
+    });
+  }
+
   Future<void> saveSession(AuthSession session) async {
+    _revision++;
     _session = session;
+    final storage = _secureStorage;
+    if (storage == null) return;
+    await _store(() async {
+      final prefs = await SharedPreferences.getInstance();
+      if (!await prefs.setBool(_nativeRestoreKey, false)) return;
+      await storage.write(key: _nativeTokenKey, value: session.token);
+      await prefs.setBool(_nativeRestoreKey, true);
+    });
   }
 
   Future<void> clearSession() async {
+    _revision++;
     _session = null;
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.remove(_legacySessionKey);
-    } catch (_) {
-      debugPrint("Could not remove the obsolete session entry.");
-    }
+    await _store(() async {
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.remove(_nativeRestoreKey);
+        await prefs.remove(_legacySessionKey);
+      } finally {
+        await _secureStorage?.delete(key: _nativeTokenKey);
+      }
+    });
   }
 
   Future<AuthSession> login({
