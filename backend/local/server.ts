@@ -59,6 +59,7 @@ const env = {
   GEMINI_API_KEY: providerEnv.GEMINI_API_KEY,
   GROQ_API_KEY: providerEnv.GROQ_API_KEY,
   PRUNE_API_KEY: providerEnv.PRUNE_API_KEY,
+  PRUNE_SANDBOX_ENABLED: providerEnv.PRUNE_SANDBOX_ENABLED,
   PRUNE_BASE_URL: providerEnv.PRUNE_BASE_URL ?? "https://api.withprune.com/v1",
   PRUNE_MODEL: providerEnv.PRUNE_MODEL ?? "gemini/gemini-3.5-flash-lite",
   MARITIME_API_KEY: providerEnv.MARITIME_API_KEY,

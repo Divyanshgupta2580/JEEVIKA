@@ -11,6 +11,7 @@ export type Env = {
   PLATFORM_SUPER_ADMINS?: string;
   ORGANIZATION_OWNERS?: string;
   PRUNE_API_KEY?: string;
+  PRUNE_SANDBOX_ENABLED?: string;
   PRUNE_BASE_URL?: string;
   PRUNE_MODEL?: string;
   ASSETS?: { fetch(request: Request): Promise<Response> };

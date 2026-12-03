@@ -15,6 +15,7 @@ afterAll(() => fixture.db.close());
 const appointmentPrompt =
   "Explain how to confirm or reschedule a clinic appointment without including personal details.";
 const pruneBindings = {
+  PRUNE_SANDBOX_ENABLED: "true",
   PRUNE_API_KEY: "synthetic-fixture",
   PRUNE_MODEL: "appointment-fixture",
 };

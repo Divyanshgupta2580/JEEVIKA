@@ -116,9 +116,28 @@ describe("Prune AI Gateway", () => {
     expect(await foreign.json()).toMatchObject({ events: [] });
   });
 
+  it("keeps the sandbox unavailable when only a provider key is configured", async () => {
+    const provider = vi.spyOn(globalThis, "fetch");
+    try {
+      const response = await fixture.request("/prune/gateway/check", {
+        token: superAdmin,
+        method: "POST",
+        body: {},
+        bindings: { PRUNE_API_KEY: "synthetic-disabled-fixture" },
+      });
+      expect(response.status).toBe(503);
+      expect(provider).not.toHaveBeenCalled();
+    } finally {
+      provider.mockRestore();
+    }
+  });
+
   it("previews redaction locally, gates the route, and refuses arbitrary external free text", async () => {
     const provider = vi.spyOn(globalThis, "fetch");
-    const bindings = { PRUNE_API_KEY: "test-provider-key" };
+    const bindings = {
+      PRUNE_SANDBOX_ENABLED: "true",
+      PRUNE_API_KEY: "test-provider-key",
+    };
     try {
       const body = {
         text: "Sample Person, 1 Sample Road, 1234-5678-9012, sample@example.test",
@@ -170,7 +189,10 @@ describe("Prune AI Gateway", () => {
           ],
         }),
       );
-    const bindings = { PRUNE_API_KEY: "test-provider-key" };
+    const bindings = {
+      PRUNE_SANDBOX_ENABLED: "true",
+      PRUNE_API_KEY: "test-provider-key",
+    };
     try {
       const check = (token = superAdmin, grant = "demo/admin") =>
         fixture.request("/prune/gateway/check", {
@@ -223,6 +245,7 @@ describe("Prune AI Gateway", () => {
         }),
       );
     const bindings = {
+      PRUNE_SANDBOX_ENABLED: "true",
       PRUNE_API_KEY: "test-provider-key",
       PRUNE_MODEL: "concurrency-fixture",
     };
@@ -288,6 +311,7 @@ describe("Prune AI Gateway", () => {
         token: superAdmin,
         method: "POST",
         bindings: {
+          PRUNE_SANDBOX_ENABLED: "true",
           PRUNE_API_KEY: "test-provider-key",
           PRUNE_MODEL: "offline-fixture",
         },
@@ -322,6 +346,7 @@ describe("Prune AI Gateway", () => {
           method: "POST",
           token: superAdmin,
           bindings: {
+            PRUNE_SANDBOX_ENABLED: "true",
             PRUNE_API_KEY: "test-provider-key",
             PRUNE_MODEL: `burst-${concurrency}`,
           },
@@ -394,6 +419,7 @@ describe("Prune AI Gateway", () => {
           token: superAdmin,
           method: "POST",
           bindings: {
+            PRUNE_SANDBOX_ENABLED: "true",
             PRUNE_API_KEY: "test-provider-key",
             PRUNE_MODEL: `fault-${fault}`,
           },
@@ -439,6 +465,7 @@ describe("Prune AI Gateway", () => {
         token,
         method: "POST",
         bindings: {
+          PRUNE_SANDBOX_ENABLED: "true",
           PRUNE_API_KEY: credential,
           PRUNE_MODEL: model,
           ...bindings,
@@ -462,7 +489,11 @@ describe("Prune AI Gateway", () => {
         token: superAdmin,
         method: "POST",
         body: { prompt: "Different synthetic input." },
-        bindings: { PRUNE_API_KEY: "fixture-a", PRUNE_MODEL: "partition-a" },
+        bindings: {
+          PRUNE_SANDBOX_ENABLED: "true",
+          PRUNE_API_KEY: "fixture-a",
+          PRUNE_MODEL: "partition-a",
+        },
       }),
     ]);
     expect(all.map(({ status }) => status)).toEqual([
@@ -497,6 +528,7 @@ describe("Prune AI Gateway", () => {
         method: "POST",
         bindings: {
           PLATFORM_SUPER_ADMINS: grant,
+          PRUNE_SANDBOX_ENABLED: "true",
           PRUNE_API_KEY: "test-provider-key",
           PRUNE_MODEL: "staff-scope",
         },
@@ -561,6 +593,7 @@ describe("Prune AI Gateway", () => {
           token,
           method: "POST",
           bindings: {
+            PRUNE_SANDBOX_ENABLED: "true",
             PRUNE_API_KEY: "test-provider-key",
             PRUNE_MODEL: `session-${state}`,
           },
@@ -626,6 +659,7 @@ describe("Prune AI Gateway", () => {
           DB: fixture.db,
           ENVIRONMENT: "test",
           PLATFORM_SUPER_ADMINS: "demo/admin",
+          PRUNE_SANDBOX_ENABLED: "true",
           PRUNE_API_KEY: "test-provider-key",
           PRUNE_MODEL: "request-cancellation",
         },
@@ -660,6 +694,7 @@ describe("Prune AI Gateway", () => {
         token: superAdmin,
         method: "POST",
         bindings: {
+          PRUNE_SANDBOX_ENABLED: "true",
           PRUNE_API_KEY: "test-provider-key",
           PRUNE_MODEL: "cache-database-failure",
         },

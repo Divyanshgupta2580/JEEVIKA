@@ -126,7 +126,7 @@ function keepAlive(c: GatewayContext, job: Promise<void>) {
 
 function configured(c: GatewayContext) {
   const base = (c.env.PRUNE_BASE_URL ?? providerBase).trim().replace(/\/+$/, "");
-  return Boolean(c.env.PRUNE_API_KEY?.trim()) &&
+  return c.env.PRUNE_SANDBOX_ENABLED === "true" && Boolean(c.env.PRUNE_API_KEY?.trim()) &&
     ["development", "test", "staging"].includes(c.env.ENVIRONMENT) && base === providerBase;
 }
 

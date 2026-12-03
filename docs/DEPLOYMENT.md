@@ -46,6 +46,10 @@ the frontend. Preserve the previous build references. Roll back the application
 only while it is compatible with the installed schema. Verify the public health
 check and approved workflows after promotion.
 
+The PRUNE provider probe is disabled by default. Enable `PRUNE_SANDBOX_ENABLED`
+only in isolated synthetic staging after verifying revocation of historical keys
+and configuring a replacement through secret bindings. MARITIME runs as a simulation.
+
 API responses include `Server-Timing` for handler duration. Prune reports
 cache hits, joins, attempts, timeouts and failures in tenant-scoped telemetry.
 Production metrics, billing, recovery drills and provider capacity need account
