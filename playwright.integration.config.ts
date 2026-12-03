@@ -10,6 +10,7 @@ export default defineConfig({
   webServer: {
     env: {
       INTEGRATION_PORT: port,
+      INTEGRATION_ENVIRONMENT: "test",
       INTEGRATION_DB: database,
       INTEGRATION_ASSETS_DIR: `.local/integration-e2e-assets-${process.pid}`,
       INTEGRATION_E2E_CLINICAL: process.env.INTEGRATION_E2E_CLINICAL ?? "1",

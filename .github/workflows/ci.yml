@@ -37,7 +37,7 @@ jobs:
         run: npx playwright install --with-deps chromium
       - name: Run synthetic browser journeys
         run: |
-          npm run integration:e2e
+          bash scripts/integration-browser-ci.sh
           npm run cbc:e2e
 
   mobile-typecheck:

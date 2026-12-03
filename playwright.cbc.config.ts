@@ -5,8 +5,15 @@ export default defineConfig({
   testDir: "tests/cbc-browser", timeout: 90000, workers: 1,
   use: { baseURL: "http://127.0.0.1:8791", ...devices["Desktop Chrome"], trace: "retain-on-failure" },
   webServer: {
-    command: "node --import tsx backend/local/server.ts",
-    env: { INTEGRATION_PORT: "8791", INTEGRATION_DB: databasePath },
-    url: "http://127.0.0.1:8791/healthz", timeout: 30000, reuseExistingServer: false,
+    command: "vite build --config frontend/website/vite.config.ts && node --import tsx backend/local/server.ts",
+    env: {
+      INTEGRATION_ENVIRONMENT: "test",
+      INTEGRATION_PORT: "8791",
+      INTEGRATION_DB: databasePath,
+      INTEGRATION_ASSETS_DIR: `.local/cbc-e2e-assets-${process.pid}`,
+      INTEGRATION_E2E_CLINICAL: "0",
+      VITE_API_URL: "/api/v1",
+    },
+    url: "http://127.0.0.1:8791/healthz", timeout: 60000, reuseExistingServer: false,
   },
 });

@@ -259,6 +259,7 @@ it.each(["consent", "allergy", "staff session"] as const)(
 
 it("caps persistent stock conflicts and rolls back without retrying a journal failure", async () => {
   const { db, sign, checkout, intercept, state } = await checkoutFixture();
+  const clock = vi.spyOn(performance, "now");
   try {
     const rx = await sign();
     let attempts = 0;
@@ -270,6 +271,7 @@ it("caps persistent stock conflicts and rolls back without retrying a journal fa
     db.raw.exec(`CREATE TRIGGER synthetic_stock_fault BEFORE INSERT ON reservation_lines
       WHEN EXISTS (SELECT 1 FROM reservation_lines WHERE org_id=NEW.org_id AND reservation_id=NEW.reservation_id)
       BEGIN SELECT RAISE(ABORT,'STOCK_CONFLICT'); END`);
+    clock.mockReturnValue(0);
     const rejected = await checkout(
       rx.prescriptionId,
       crypto.randomUUID(),
@@ -281,6 +283,20 @@ it("caps persistent stock conflicts and rolls back without retrying a journal fa
     });
     expect(attempts).toBe(3);
     expect(await state()).toEqual(expected(0));
+    attempts = 0;
+    const expired = intercept(async (statements) => {
+      attempts += 1;
+      try {
+        return await db.batch(statements);
+      } finally {
+        clock.mockReturnValue(1_000);
+      }
+    });
+    expect(
+      (await checkout(rx.prescriptionId, crypto.randomUUID(), expired)).status,
+    ).toBe(409);
+    expect(attempts).toBe(1);
+    expect(await state()).toEqual(expected(0));
     db.raw.exec(`DROP TRIGGER synthetic_stock_fault;
       CREATE TRIGGER synthetic_journal_fault BEFORE UPDATE ON journals WHEN NEW.ref_type='sale'
       BEGIN SELECT RAISE(ABORT,'SYNTHETIC_JOURNAL_FAILURE'); END`);
@@ -291,6 +307,7 @@ it("caps persistent stock conflicts and rolls back without retrying a journal fa
     expect(attempts).toBe(1);
     expect(await state()).toEqual(expected(0));
   } finally {
+    clock.mockRestore();
     db.close();
   }
 });

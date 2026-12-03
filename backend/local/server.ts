@@ -1,6 +1,8 @@
-try {
-  (process as any).loadEnvFile?.();
-} catch {}
+if (process.env.INTEGRATION_ENVIRONMENT !== "test") {
+  try {
+    process.loadEnvFile?.();
+  } catch {}
+}
 
 import { mkdirSync } from "node:fs";
 import { resolve } from "node:path";
@@ -39,6 +41,8 @@ const assets = new Hono();
 assets.use("*", serveStatic({ root: assetsDirectory }));
 assets.get("*", serveStatic({ path: `${assetsDirectory}/index.html` }));
 const integrationPort = Number(process.env.INTEGRATION_PORT ?? 8790);
+// Synthetic browser runs must never inherit live provider credentials.
+const providerEnv = mode === "test" ? {} : process.env;
 const env = {
   DB: db,
   ENVIRONMENT: mode,
@@ -46,20 +50,20 @@ const env = {
   PLATFORM_SUPER_ADMINS: process.env.PLATFORM_SUPER_ADMINS,
   ORGANIZATION_OWNERS: process.env.ORGANIZATION_OWNERS,
   PATIENT_SIGNUP_ORG: process.env.PATIENT_SIGNUP_ORG,
-  BILLING_TEST_ORG: process.env.BILLING_TEST_ORG,
-  RAZORPAY_TEST_KEY_ID: process.env.RAZORPAY_TEST_KEY_ID,
-  RAZORPAY_TEST_KEY_SECRET: process.env.RAZORPAY_TEST_KEY_SECRET,
-  RAZORPAY_TEST_WEBHOOK_SECRET: process.env.RAZORPAY_TEST_WEBHOOK_SECRET,
-  SARVAM_API_KEY: process.env.SARVAM_API_KEY,
-  SARVAM_SPEECH_ENABLED: process.env.SARVAM_SPEECH_ENABLED ?? "true",
-  GEMINI_API_KEY: process.env.GEMINI_API_KEY,
-  GROQ_API_KEY: process.env.GROQ_API_KEY,
-  PRUNE_API_KEY: process.env.PRUNE_API_KEY,
-  PRUNE_BASE_URL: process.env.PRUNE_BASE_URL ?? "https://api.withprune.com/v1",
-  PRUNE_MODEL: process.env.PRUNE_MODEL ?? "gemini/gemini-3.5-flash-lite",
-  MARITIME_API_KEY: process.env.MARITIME_API_KEY,
-  MARITIME_BASE_URL: process.env.MARITIME_BASE_URL ?? "https://api.maritime.sh",
-  MARITIME_PARTICIPANT_CODE: process.env.MARITIME_PARTICIPANT_CODE ?? "JEEVIKA_ENTERPRISE",
+  BILLING_TEST_ORG: providerEnv.BILLING_TEST_ORG,
+  RAZORPAY_TEST_KEY_ID: providerEnv.RAZORPAY_TEST_KEY_ID,
+  RAZORPAY_TEST_KEY_SECRET: providerEnv.RAZORPAY_TEST_KEY_SECRET,
+  RAZORPAY_TEST_WEBHOOK_SECRET: providerEnv.RAZORPAY_TEST_WEBHOOK_SECRET,
+  SARVAM_API_KEY: providerEnv.SARVAM_API_KEY,
+  SARVAM_SPEECH_ENABLED: providerEnv.SARVAM_SPEECH_ENABLED ?? "true",
+  GEMINI_API_KEY: providerEnv.GEMINI_API_KEY,
+  GROQ_API_KEY: providerEnv.GROQ_API_KEY,
+  PRUNE_API_KEY: providerEnv.PRUNE_API_KEY,
+  PRUNE_BASE_URL: providerEnv.PRUNE_BASE_URL ?? "https://api.withprune.com/v1",
+  PRUNE_MODEL: providerEnv.PRUNE_MODEL ?? "gemini/gemini-3.5-flash-lite",
+  MARITIME_API_KEY: providerEnv.MARITIME_API_KEY,
+  MARITIME_BASE_URL: providerEnv.MARITIME_BASE_URL ?? "https://api.maritime.sh",
+  MARITIME_PARTICIPANT_CODE: providerEnv.MARITIME_PARTICIPANT_CODE ?? "JEEVIKA_ENTERPRISE",
   ASSETS: { fetch: (req: Request) => Promise.resolve(assets.fetch(req)) },
 };
 let stopping = false;
