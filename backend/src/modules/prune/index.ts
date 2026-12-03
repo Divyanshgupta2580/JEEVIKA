@@ -1,3 +1,4 @@
+import { readProviderJson } from "../../http";
 import { Hono, type Context } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
@@ -422,28 +423,6 @@ async function currentAuthorization(c: GatewayContext): Promise<200 | 401 | 403 
   }
 }
 
-async function readProviderBody(upstream: Response): Promise<unknown> {
-  const reader = upstream.body?.getReader();
-  if (!reader) throw new Error("Missing provider body");
-  const bytes = new Uint8Array(providerBodyLimit);
-  let length = 0;
-  try {
-    for (;;) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      if (length + value.length > bytes.length) {
-        void reader.cancel().catch(() => {});
-        throw new Error("Provider body is too large");
-      }
-      bytes.set(value, length);
-      length += value.length;
-    }
-  } finally {
-    reader.releaseLock();
-  }
-  return JSON.parse(new TextDecoder().decode(bytes.subarray(0, length)));
-}
-
 async function resolveMiss(
   c: GatewayContext, key: string, generation: number, apiKey: string, body: string, deadline: AbortSignal,
 ): Promise<GatewayResult> {
@@ -477,7 +456,7 @@ async function resolveMiss(
       void upstream.body?.cancel().catch(() => {});
       throw new Error("Provider unavailable");
     }
-    const data = providerResponse.parse(await readProviderBody(upstream));
+    const data = providerResponse.parse(await readProviderJson(upstream, providerBodyLimit));
     const choice = data.choices[0];
     if (!choice || timeout.aborted || deadline.aborted) throw new Error("No timely provider response");
     const header = upstream.headers.get("X-Prune-Cache-Hit");

@@ -74,6 +74,25 @@ async function open() {
   expect(data.provider).not.toBeNull();
   return data;
 }
+
+it("rejects an oversized sandbox response before recording a provider order", async () => {
+  vi.stubGlobal("fetch", async (url: string, init?: RequestInit) =>
+    init?.method === "GET"
+      ? Response.json({ items: [], padding: "x".repeat(40000) })
+      : fake.fetcher(url, init),
+  );
+  expect((await start()).status).toBe(503);
+  expect(
+    fixture.db.raw
+      .prepare("SELECT COUNT(*) AS count FROM billing_payments")
+      .get(),
+  ).toEqual({ count: 0 });
+  expect(
+    fixture.db.raw
+      .prepare("SELECT provider_order FROM billing_checkouts")
+      .get(),
+  ).toEqual({ provider_order: null });
+});
 async function notify(
   event: string,
   order: string,
@@ -226,6 +245,10 @@ it("grants one paid term on verified capture and safely consumes replayed or out
     notify("payment.captured", order, pending.id, eventId),
   ]);
   expect(raced.map(({ status }) => status)).toEqual([200, 200, 200]);
+  expect(
+    (await notify("payment.captured", "order_unknown", pending.id, eventId))
+      .status,
+  ).toBe(409);
   expect((await notify("payment.authorized", order, pending.id)).status).toBe(
     200,
   );

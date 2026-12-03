@@ -6,3 +6,25 @@ export async function jsonBody(request: Request): Promise<unknown> {
     throw new HTTPException(400, { message: "Invalid JSON" });
   }
 }
+
+export async function readProviderJson(upstream: Response, limit: number): Promise<unknown> {
+  const reader = upstream.body?.getReader();
+  if (!reader) throw new Error("Missing provider body");
+  const bytes = new Uint8Array(limit);
+  let length = 0;
+  try {
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      if (length + value.length > bytes.length) {
+        void reader.cancel().catch(() => {});
+        throw new Error("Provider body is too large");
+      }
+      bytes.set(value, length);
+      length += value.length;
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  return JSON.parse(new TextDecoder().decode(bytes.subarray(0, length)));
+}

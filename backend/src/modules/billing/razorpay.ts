@@ -1,6 +1,7 @@
 import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
 import type { Env } from "../../context";
+import { readProviderJson } from "../../http";
 
 export const orderId = z.string().regex(/^order_[a-zA-Z0-9]{1,40}$/);
 export const paymentId = z.string().regex(/^pay_[a-zA-Z0-9]{1,40}$/);
@@ -55,7 +56,8 @@ export function razorpay(credentials: NonNullable<ReturnType<typeof sandboxCrede
         redirect: "manual",
         signal: AbortSignal.timeout(4500),
       });
-      if (response.ok) return schema.parse(await response.json());
+      if (response.ok) return schema.parse(await readProviderJson(response, 32_768));
+      void response.body?.cancel().catch(() => {});
     } catch {
       // Do not echo potentially identifying provider responses or credentials.
     }

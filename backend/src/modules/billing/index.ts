@@ -262,10 +262,6 @@ billingRouter.post("/webhook/razorpay", bodyLimit({ maxSize: 32000 }), async (c)
   if (!["payment.captured", "payment.failed", "payment.authorized", "order.paid"].includes(event.data.event) || !entity?.order_id)
     return c.json({ received: true });
   const db = tenantDb({ db: c.env.DB, orgId });
-  const check = await db.statement(
-    `SELECT ${checkoutFields} FROM billing_checkouts WHERE org_id=:org AND provider_order=?`, entity.order_id,
-  ).first<Checkout>();
-  if (!check) return c.json({ received: true });
   const digest = await crypto.subtle.digest("SHA-256", bytes);
   const hash = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
   const previous = await db.statement(
@@ -275,6 +271,10 @@ billingRouter.post("/webhook/razorpay", bodyLimit({ maxSize: 32000 }), async (c)
     if (previous.hash !== hash) throw mismatch();
     return c.json({ received: true });
   }
+  const check = await db.statement(
+    `SELECT ${checkoutFields} FROM billing_checkouts WHERE org_id=:org AND provider_order=?`, entity.order_id,
+  ).first<Checkout>();
+  if (!check) return c.json({ received: true });
   const provider = razorpay(credentials);
   const [order, payment] = await Promise.all([provider.order(entity.order_id), provider.payment(entity.id)]);
   if (payment.id !== entity.id) throw mismatch();
