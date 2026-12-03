@@ -6,6 +6,7 @@ This runner is intentionally separate from the public demo API.
 """
 import asyncio
 import ipaddress
+from importlib.metadata import version
 import json
 import os
 from pathlib import Path
@@ -18,6 +19,7 @@ ROOT.mkdir(mode=0o700,parents=True,exist_ok=True)
 # Set BEFORE importing Cognee so defaults cannot select a cloud inference backend.
 for key,value in {
  'TELEMETRY_DISABLED':'true','ENABLE_BACKEND_ACCESS_CONTROL':'false','CACHING':'false',
+ 'COGNEE_LOG_FILE':'false','LITELLM_OFFLINE_MODE':'true',
  'LLM_PROVIDER':'ollama','LLM_MODEL':os.environ.get('LOCAL_LLM_MODEL','aya-expanse:8b'),
  'LLM_ENDPOINT':'http://127.0.0.1:11434','LLM_API_KEY':'ollama','LLM_TEMPERATURE':'0.0',
  'EMBEDDING_PROVIDER':'ollama','EMBEDDING_MODEL':'nomic-embed-text:latest',
@@ -56,21 +58,38 @@ def guarded_connect_ex(sock,address):
     return original_connect_ex(sock,address)
 
 async def main():
+    # Install the guard before importing provider libraries that can initialize
+    # network clients at import time.
+    socket.socket.connect=guarded_connect
+    socket.socket.connect_ex=guarded_connect_ex
+    prior_env_file = os.environ.get('COGNEE_ENV_FILE')
+    try:
+        # Cognee gives dotenv values precedence over environment variables. A
+        # private empty file prevents discovery of the repository's live settings.
+        with tempfile.NamedTemporaryFile(prefix='jeevika-cognee-env-') as settings:
+            os.environ['COGNEE_ENV_FILE'] = settings.name
+            await run_local_proof()
+    finally:
+        if prior_env_file is None:
+            os.environ.pop('COGNEE_ENV_FILE', None)
+        else:
+            os.environ['COGNEE_ENV_FILE'] = prior_env_file
+        socket.socket.connect=original_connect
+        socket.socket.connect_ex=original_connect_ex
+
+async def run_local_proof():
     import cognee
     from cognee.modules.search.types import SearchType
     cognee.config.data_root_directory(str(ROOT/'data'))
     cognee.config.system_root_directory(str(ROOT/'system'))
     cognee.config.set_graph_database_provider('ladybug')
     cognee.config.set_vector_db_provider('lancedb')
-    if os.environ.get('PRIVACY_NODE_ENFORCE_EGRESS','true')=='true':
-        socket.socket.connect=guarded_connect
-        socket.socket.connect_ex=guarded_connect_ex
     began=time.perf_counter()
     # MOCK: synthetic record for reproducible local graph extraction.
     text='Sunita is a synthetic demo patient. Her clinic recorded systolic blood pressure of 124 mmHg. Her intake recorded systolic blood pressure of 128 mmHg. Both observations belong to the same synthetic record. No diagnosis is made.'
     await cognee.remember(text,dataset_name='jeevika_synthetic',self_improvement=False)
     results=await cognee.recall(query_text='Which systolic blood pressure readings were recorded for Sunita?',query_type=SearchType.GRAPH_COMPLETION,datasets=['jeevika_synthetic'])
-    report={'synthetic':True,'cognee':'1.6.5','storage':str(ROOT),'graph':'ladybug','vectors':'lancedb','metadata':'sqlite','llm':os.environ['LLM_MODEL'],'embedding':'nomic-embed-text:latest','elapsedSeconds':round(time.perf_counter()-began,3),'blockedPythonConnections':len(blocked),'networkProof':'Python socket guard only; not system-wide egress proof','recall':[str(getattr(r,'text',r)) for r in results]}
+    report={'synthetic':True,'cognee':version('cognee'),'storage':str(ROOT),'graph':'ladybug','vectors':'lancedb','metadata':'sqlite','llm':os.environ['LLM_MODEL'],'embedding':'nomic-embed-text:latest','elapsedSeconds':round(time.perf_counter()-began,3),'blockedPythonConnections':len(blocked),'networkProof':'Python socket guard only; not system-wide egress proof','recall':[str(getattr(r,'text',r)) for r in results]}
     (ROOT/'verification.json').write_text(json.dumps(report,indent=2))
     print(json.dumps(report,indent=2))
 
