@@ -788,10 +788,29 @@ export function createIntegrationApp() {
 
 const app = new Hono<{ Bindings: Env; Variables: IntegrationContext["Variables"] }>();
 
+app.use("/api/v1/*", secureHeaders({
+  contentSecurityPolicy: { defaultSrc: ["'none'"], frameAncestors: ["'none'"], baseUri: ["'none'"] },
+  referrerPolicy: "no-referrer",
+  xFrameOptions: "DENY",
+  permissionsPolicy: { camera: [], microphone: [], geolocation: [] },
+}));
+
 app.use("/api/v1/*", async (c, next) => {
   const start = performance.now();
+  c.set("requestId", crypto.randomUUID());
+  c.header("X-Request-Id", c.get("requestId"));
+  c.header("Cache-Control", "no-store");
   await next();
   c.header("Server-Timing", `app;dur=${(performance.now() - start).toFixed(1)}`);
+});
+
+const boundedApiBody = bodyLimit({ maxSize: 32_000 });
+app.use("/api/v1/*", (c, next) => {
+  // Disabled legacy OCR responds without reading an uploaded document.
+  if (c.req.method === "POST" && c.req.path === "/api/v1/documents/ocr") return next();
+  // CBC authorizes the binary route and applies a dedicated document allowance.
+  if (c.req.method === "PUT" && /^\/api\/v1\/cbc\/reports\/[^/]+\/document$/.test(c.req.path)) return next();
+  return boundedApiBody(c, next);
 });
 
 app.get(dataSocketPath, async (c) => {
@@ -2006,7 +2025,6 @@ app.route("/", createIntegrationApp());
 // Mount demo app for legacy compatibility (/api/v1/demo/session, /api/v1/consent, /api/v1/record, etc.)
 const demoEnv = (globalThis as { process?: { env?: Record<string, string> } }).process?.env;
 const demoApp = createApp({
-  trustedProxy: true,
   speechEnabled: (demoEnv?.SARVAM_SPEECH_ENABLED ?? "true") === "true",
   speechKey: demoEnv?.SARVAM_API_KEY,
 });

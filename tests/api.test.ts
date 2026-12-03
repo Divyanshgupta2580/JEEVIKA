@@ -171,6 +171,15 @@ describe("API security and integration", () => {
     });
     expect(r.status).toBe(403);
   });
+  it("allows an exact local origin and refuses unrelated hosts on the legacy demo API", async () => {
+    const send = (origin: string) =>
+      app.request("https://demo.example/api/v1/demo/session", {
+        method: "POST",
+        headers: { Origin: origin },
+      });
+    expect((await send("http://localhost:8790")).status).toBe(201);
+    expect((await send("https://unconfigured.pages.dev")).status).toBe(403);
+  });
   it("sets private-response cache and security headers", async () => {
     const r = await app.request("/api/v1/capabilities");
     expect(r.headers.get("Cache-Control")).toBe("no-store");
@@ -179,6 +188,21 @@ describe("API security and integration", () => {
     );
     expect(r.headers.get("X-Request-Id")).toBeTruthy();
   });
+});
+
+it("applies body limits and security headers at the mounted API perimeter", async () => {
+  const response = await backendApp.request("/api/v1/algorithms/sentinel", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ answers: {}, padding: "a".repeat(33_000) }),
+  });
+  expect(response.status).toBe(413);
+  expect(response.headers.get("Content-Security-Policy")).toContain(
+    "frame-ancestors 'none'",
+  );
+  expect(response.headers.get("X-Content-Type-Options")).toBe("nosniff");
+  expect(response.headers.get("Cache-Control")).toBe("no-store");
+  expect(response.headers.get("X-Request-Id")).toBeTruthy();
 });
 
 it("accepts HTTPS viewer Origin only when the proxy is explicitly trusted", async () => {
