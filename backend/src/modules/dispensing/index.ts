@@ -16,6 +16,7 @@ import {
 import type { IntegrationContext } from "../../context";
 import { tenantDb } from "../../database";
 import { equalHash, tokenHash } from "../../security";
+import { staffCredential } from "../../staff-cookie";
 import { staffAccess, staffBody } from "../../staff-access";
 import { validateStaffSession } from "../../staff-session";
 import { clinicalDay, profileAllergies, recordedAllergies, reviewPrescription } from "./prescription-review";
@@ -421,9 +422,9 @@ clinicalPharmacyRouter.post("/checkout", posRoles, async (c) => {
   for (let attempt = 0; attempt <= checkoutRetryLimit; attempt += 1) {
     if (attempt > 0) {
       if (!retryAllowed()) break;
-      const authorization = c.req.header("Authorization");
-      const session = authorization?.startsWith("Bearer ")
-        ? await validateStaffSession(c.env, authorization.slice(7))
+      const credential = staffCredential(c);
+      const session = credential
+        ? await validateStaffSession(c.env, credential.token)
         : null;
       if (!session) throw new HTTPException(401, { message: "Staff session required" });
       const current = session.principal;

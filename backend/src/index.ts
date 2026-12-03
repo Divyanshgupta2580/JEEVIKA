@@ -1,6 +1,7 @@
 import { clinicalSchemaTarget } from "../../packages/shared/clinical-migrations";
 import { apiAccess } from "./api-access";
 import { getStaffPrincipal } from "./staff-access";
+import { staffCookieOriginAllowed, staffCredential, writeStaffCookie } from "./staff-cookie";
 import { apiCompatibility, sourceRevision } from "../../packages/shared/release-revision";
 import { sandboxCredentials, sandboxOrg } from "./modules/billing/razorpay";
 import { billingRouter } from "./modules/billing";
@@ -418,6 +419,10 @@ export function createIntegrationApp() {
     }),
   );
   integrationApp.post("/api/v1/auth/login", async (c) => {
+    const browserSession = c.req.header("X-Jeevika-Session") === "cookie";
+    if (browserSession && !staffCookieOriginAllowed(c)) {
+      throw new HTTPException(403, { message: "Browser session origin is unavailable" });
+    }
     const demoAuthEnabled =
       ["development", "test"].includes(c.env.ENVIRONMENT) ||
       c.env.DEMO_MODE === "true";
@@ -476,8 +481,9 @@ export function createIntegrationApp() {
     ).run();
     if (saved.meta.changes !== 1)
       throw new HTTPException(401, { message: "Invalid organization, email or password" });
+    if (browserSession) writeStaffCookie(c, token, new Date(expiresAt));
     return c.json({
-      token,
+      ...(browserSession ? {} : { token }),
       expiresAt,
       principal: {
         orgId: input.orgId,
@@ -508,15 +514,48 @@ export function createIntegrationApp() {
   integrationApp.get("/api/v1/auth/me", (c) => c.json(c.get("principal")));
   integrationApp.route("/api/v1/cbc", cbcRouter);
   integrationApp.post("/api/v1/auth/logout", async (c) => {
-    const token = c.req.header("Authorization")?.slice(7) ?? "";
+    const credential = staffCredential(c);
     const p = c.get("principal");
     await integrationTenantDb({ db: c.env.DB, orgId: p.orgId })
       .statement(
         "DELETE FROM sessions WHERE org_id = :org AND token_hash = ?",
-        await tokenHash(token),
+        await tokenHash(credential?.token ?? ""),
       )
       .run();
+    if (credential?.cookie) writeStaffCookie(c, "");
     return c.json({ loggedOut: true });
+  });
+  integrationApp.post("/api/v1/auth/sessions/rotate", async (c) => {
+    const principal = c.get("principal");
+    const credential = staffCredential(c);
+    const token = `${principal.orgId}.${newToken()}`;
+    const [nextHash, currentHash] = await Promise.all([tokenHash(token), tokenHash(credential?.token ?? "")]);
+    const session = await integrationTenantDb({ db: c.env.DB, orgId: principal.orgId })
+      .statement(
+        `UPDATE sessions SET token_hash = ?
+         WHERE org_id = :org AND user_id = ? AND token_hash = ? AND expires_at > ?
+         RETURNING expires_at`,
+        nextHash, principal.userId, currentHash, new Date().toISOString(),
+      )
+      .first<{ expires_at: string }>();
+    if (!session) throw new HTTPException(401, { message: "Session expired or revoked" });
+    if (credential?.cookie) writeStaffCookie(c, token, new Date(session.expires_at));
+    return c.json({ ...(credential?.cookie ? {} : { token }), expiresAt: session.expires_at, principal });
+  });
+  integrationApp.post("/api/v1/auth/sessions/revoke-others", async (c) => {
+    const principal = c.get("principal");
+    const currentHash = await tokenHash(staffCredential(c)?.token ?? "");
+    const result = await integrationTenantDb({ db: c.env.DB, orgId: principal.orgId })
+      .statement(
+        `DELETE FROM sessions
+         WHERE org_id = :org AND user_id = ? AND token_hash <> ?
+           AND EXISTS (SELECT 1 FROM sessions AS active
+             WHERE active.org_id = sessions.org_id AND active.user_id = sessions.user_id
+               AND active.token_hash = ? AND active.expires_at > ?)`,
+        principal.userId, currentHash, currentHash, new Date().toISOString(),
+      )
+      .run();
+    return c.json({ revoked: result.meta.changes });
   });
   integrationApp.use("/api/v1/encounters*", async (c, next) => {
     const { role } = c.get("principal");

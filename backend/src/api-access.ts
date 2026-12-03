@@ -59,6 +59,8 @@ const unavailable = new Set([
 ]);
 const staffRoutes = new Set([
   "POST /auth/logout",
+  "POST /auth/sessions/revoke-others",
+  "POST /auth/sessions/rotate",
   "GET /auth/me",
   "GET /ayush/cases/:id",
   "PUT /ayush/cases/:id",

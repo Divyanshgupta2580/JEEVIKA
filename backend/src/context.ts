@@ -8,6 +8,7 @@ export type Env = {
   PATIENT_SIGNUP_ORG?: string;
   PASSWORD_RECOVERY?: { fetch(request: Request): Promise<Response> };
   PUBLIC_ORIGIN?: string;
+  STAFF_COOKIE_AUTH?: string;
   PLATFORM_SUPER_ADMINS?: string;
   ORGANIZATION_OWNERS?: string;
   PRUNE_API_KEY?: string;

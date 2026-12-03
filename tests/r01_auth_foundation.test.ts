@@ -383,6 +383,146 @@ describe("R01 verified recovery", () => {
   });
 });
 
+it("rotates a staff credential once without extending its lifetime and revokes only sibling sessions", async () => {
+  await seedDemo(db);
+  const login = async (orgId: string, handle: string) =>
+    loginResponseSchema.parse(
+      await (
+        await request("/auth/login", {
+          orgId,
+          email: `${handle}@demo.test`,
+          password: demoPassword,
+        })
+      ).json(),
+    );
+  const [current, sibling, otherActor, otherTenant] = await Promise.all([
+    login("demo", "doctor"),
+    login("demo", "doctor"),
+    login("demo", "nurse"),
+    login("other-org", "doctor"),
+  ]);
+  const rotate = "/auth/sessions/rotate";
+  const revokeOthers = "/auth/sessions/revoke-others";
+  expect((await request(rotate, {})).status).toBe(401);
+  const rotations = await Promise.all([
+    request(rotate, {}, current.token),
+    request(rotate, {}, current.token),
+  ]);
+  expect(rotations.map((result) => result.status).sort()).toEqual([200, 401]);
+  const winner = rotations.find((result) => result.status === 200)!;
+  const issued = loginResponseSchema.parse(await winner.json());
+  expect(issued).toMatchObject({
+    expiresAt: current.expiresAt,
+    principal: current.principal,
+  });
+  expect(issued.token).not.toBe(current.token);
+  expect((await request("/auth/me", undefined, current.token)).status).toBe(
+    401,
+  );
+  expect((await request(revokeOthers, {}, current.token)).status).toBe(401);
+  expect((await request(revokeOthers, {}, issued.token)).status).toBe(200);
+  expect((await request("/auth/me", undefined, sibling.token)).status).toBe(
+    401,
+  );
+  for (const remaining of [issued, otherActor, otherTenant]) {
+    expect((await request("/auth/me", undefined, remaining.token)).status).toBe(
+      200,
+    );
+  }
+});
+
+it("uses host-only staff cookies only on configured HTTPS origins and rejects cross-origin writes", async () => {
+  await seedDemo(db);
+  const origin = "https://staging.example.test";
+  const credentials = {
+    orgId: "demo",
+    email: "doctor@demo.test",
+    password: demoPassword,
+  };
+  async function browser(
+    path: string,
+    options: {
+      method?: string;
+      cookie?: string;
+      origin?: string;
+      login?: boolean;
+      enabled?: boolean;
+      base?: string;
+    } = {},
+  ) {
+    const headers = new Headers();
+    if (options.cookie) headers.set("Cookie", options.cookie);
+    if (options.origin) headers.set("Origin", options.origin);
+    if (options.login) {
+      headers.set("Content-Type", "application/json");
+      headers.set("X-Jeevika-Session", "cookie");
+    }
+    return app.request(
+      `${options.base ?? origin}/api/v1${path}`,
+      {
+        method: options.method ?? "GET",
+        headers,
+        body: options.login ? JSON.stringify(credentials) : undefined,
+      },
+      {
+        ...env,
+        PUBLIC_ORIGIN: origin,
+        STAFF_COOKIE_AUTH: options.enabled === false ? undefined : "true",
+      },
+    );
+  }
+  const login = { login: true, method: "POST", origin };
+  expect(
+    (await browser("/auth/login", { ...login, enabled: false })).status,
+  ).toBe(403);
+  expect(
+    (
+      await browser("/auth/login", {
+        ...login,
+        origin: "https://other.example.test",
+      })
+    ).status,
+  ).toBe(403);
+  const signedIn = await browser("/auth/login", login);
+  expect(signedIn.status).toBe(200);
+  const serverCookie = signedIn.headers.get("Set-Cookie")!;
+  expect(serverCookie).toMatch(/^__Host-jeevika-staff=/);
+  expect(serverCookie).toMatch(/; Secure/i);
+  expect(serverCookie).toMatch(/; HttpOnly/i);
+  expect(serverCookie).toMatch(/; SameSite=Strict/i);
+  expect(serverCookie).toMatch(/; Path=\//i);
+  expect(serverCookie).not.toMatch(/; Domain=/i);
+  expect(await signedIn.json()).not.toHaveProperty("token");
+  const cookie = serverCookie.split(";")[0];
+  expect((await browser("/auth/me", { cookie })).status).toBe(200);
+  expect(
+    (await browser("/auth/me", { cookie, base: "https://other.example.test" }))
+      .status,
+  ).toBe(401);
+  expect(
+    (await browser("/auth/logout", { cookie, method: "POST" })).status,
+  ).toBe(401);
+  const rotated = await browser("/auth/sessions/rotate", {
+    cookie,
+    method: "POST",
+    origin,
+  });
+  expect(rotated.status).toBe(200);
+  expect(await rotated.json()).not.toHaveProperty("token");
+  expect((await browser("/auth/me", { cookie })).status).toBe(401);
+  const replacementCookie = rotated.headers.get("Set-Cookie")!.split(";")[0];
+  const signedOut = await browser("/auth/logout", {
+    cookie: replacementCookie,
+    method: "POST",
+    origin,
+  });
+  expect(signedOut.status).toBe(200);
+  expect(signedOut.headers.get("Set-Cookie")).toMatch(/Max-Age=0/);
+  expect(
+    (await browser("/auth/me", { cookie: replacementCookie })).status,
+  ).toBe(401);
+});
+
 describe("R01 canonical staff principals", () => {
   it("authenticates the eight staff roles and enforces narrow read/write permissions", async () => {
     await seedDemo(db);
