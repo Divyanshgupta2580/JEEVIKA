@@ -24,33 +24,32 @@
         "@radix-ui/react-tabs": "^1.1.0",
         "@radix-ui/react-toast": "^1.2.1",
         "@react-three/fiber": "8.16.8",
-        "@remotion/cli": "4.0.438",
-        "@remotion/tailwind": "^4.0.438",
-        "@remotion/three": "4.0.438",
+        "@remotion/cli": "4.0.548",
+        "@remotion/tailwind": "4.0.548",
+        "@remotion/three": "4.0.548",
         "@types/three": "0.160.0",
         "class-variance-authority": "^0.7.0",
         "clsx": "^2.1.1",
         "dompurify": "^3.3.1",
         "framer-motion": "^12.35.0",
-        "jspdf": "^2.5.2",
+        "jspdf": "4.2.1",
         "lucide-react": "^0.441.0",
         "react": "^18.3.1",
         "react-dom": "^18.3.1",
         "react-ga4": "^2.1.0",
         "react-router-dom": "^7.18.5",
         "recharts": "^3.7.0",
-        "remotion": "4.0.438",
+        "remotion": "4.0.548",
         "tailwind-merge": "^2.5.2",
         "tailwindcss-animate": "^1.0.7",
         "three": "0.160.0",
-        "xlsx": "^0.18.5"
+        "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz"
     },
     "devDependencies": {
         "@eslint/js": "^9.9.0",
         "@types/node": "^22.5.5",
         "@types/react": "^18.3.3",
         "@types/react-dom": "^18.3.0",
-        "@vitejs/plugin-react": "^4.3.1",
         "autoprefixer": "^10.4.20",
         "cross-env": "^10.1.0",
         "dotenv": "^17.3.1",
@@ -65,6 +64,10 @@
         "tailwindcss": "^3.4.13",
         "typescript": "^5.5.3",
         "typescript-eslint": "^8.0.1",
-        "vite": "^5.4.1"
+        "vite": "8.4.1"
+    },
+    "overrides": {
+        "@remotion/renderer": { "ws": "8.23.0" },
+        "brace-expansion@^1.0.0": "1.1.21"
     }
 }

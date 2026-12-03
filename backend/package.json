@@ -17,5 +17,8 @@
     "typescript": "7.0.2",
     "wrangler": "^4.151.1"
   },
-  "type": "module"
+  "type": "module",
+  "overrides": {
+    "ws": "8.23.0"
+  }
 }

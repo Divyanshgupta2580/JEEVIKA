@@ -51,7 +51,7 @@
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "tesseract.js": "7.0.0",
-    "ws": "8.21.0",
+    "ws": "8.23.0",
     "zod": "4.6.7"
   },
   "devDependencies": {
@@ -73,5 +73,9 @@
     "vite": "8.3.4",
     "vitest": "4.1.11",
     "wrangler": "^4.151.1"
+  },
+  "overrides": {
+    "ws": "$ws",
+    "undici": "7.30.1"
   }
 }
