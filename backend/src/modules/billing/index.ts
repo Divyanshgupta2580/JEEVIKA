@@ -4,7 +4,7 @@ import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
 import { billingFeature, type BillingCheckout, type BillingSnapshot } from "../../../../packages/shared/billing";
 import type { Env, IntegrationContext } from "../../context";
-import { tenantDb, type Statement } from "../../database";
+import { tenantDb, type ScopedStatement } from "../../database";
 import { staffAccess, staffBody } from "../../staff-access";
 import {
   orderId, paymentId, razorpay, sandboxCredentials, sandboxOrg, signature, verifyCheckoutSignature, verifySignature,
@@ -60,11 +60,11 @@ function matchesPayment(check: Checkout, payment: ProviderPayment) {
 }
 
 async function applyPayment(
-  db: Repo, check: Checkout, order: ProviderOrder, payment: ProviderPayment, receipt?: Statement,
+  db: Repo, check: Checkout, order: ProviderOrder, payment: ProviderPayment, receipt?: ScopedStatement,
 ) {
   matchesOrder(check, order);
   matchesPayment(check, payment);
-  const statements: Statement[] = [];
+  const statements: ScopedStatement[] = [];
   if (payment.status === "captured" && payment.captured && payment.amount_refunded === 0) {
     if (order.status !== "paid" || order.amount_paid !== check.amountPaise || order.amount_due !== 0)
       throw new HTTPException(503, { message: "Razorpay capture is awaiting reconciliation" });

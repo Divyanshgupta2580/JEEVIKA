@@ -2,6 +2,27 @@ import { describe, expect, it } from "vitest";
 import app from "../backend/src/index";
 
 describe("Jeevika Vitalis — API Routes (/api/v1/vitalis)", () => {
+  it("keeps the standalone wellness demo disconnected from durable storage", async () => {
+    let prepares = 0;
+    const DB = {
+      prepare() {
+        prepares++;
+        throw new Error("Demo must not access D1");
+      },
+    };
+    const path = "/api/v1/vitalis/profile";
+    const demo = await app.request(path, {}, { ENVIRONMENT: "test", DB });
+    expect(demo.status).toBe(200);
+    expect(demo.headers.get("X-Jeevika-Provenance")).toBe("synthetic-demo");
+    const hosted = await app.request(
+      path,
+      {},
+      { ENVIRONMENT: "production", DB },
+    );
+    expect(hosted.status).toBe(503);
+    expect(prepares).toBe(0);
+  });
+
   it("GET /api/v1/vitalis/overview returns patient overview and calculated HPI score", async () => {
     const res = await app.request("/api/v1/vitalis/overview", {
       headers: { "X-Patient-Id": "test_patient_001" },

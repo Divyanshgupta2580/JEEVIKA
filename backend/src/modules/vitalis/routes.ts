@@ -23,7 +23,6 @@ import {
   vitalisBehaviorSimulator,
 } from "../../../../packages/engine";
 import { vitalisObservationSchema, vitalisProfileSchema } from "../../../../packages/shared/vitalis_contracts";
-import { tenantDb } from "../../db/tenant";
 import type { Env } from "../../index";
 import {
   VitalisProfile,
@@ -37,7 +36,7 @@ export const vitalisRouter = new Hono<{ Bindings: Env }>();
 
 type VitalisContext = Context<{ Bindings: Env }>;
 
-// Standalone storage store for rapid testing and cloudflare worker runtime
+// Standalone synthetic demo storage. Durable patient data uses the authenticated companion routes.
 const store = {
   profiles: new Map<string, VitalisProfile>(),
   consents: new Map<string, VitalisConsent>(),
@@ -122,7 +121,7 @@ store.observations.set("test_patient_001", [
   },
 ]);
 
-function getPatientId(c: any): string {
+function getPatientId(c: VitalisContext): string {
   const header = c.req.header("X-Patient-Id") || c.req.header("x-patient-id");
   if (header) return header;
   const auth = c.req.header("Authorization");
@@ -146,93 +145,15 @@ const HPI_DOMAINS = [
   "cardio_health", "metabolic_health", "preventive_care", "psychosocial_wellbeing",
 ] as const;
 
-function vitalisTenantDb(c: VitalisContext) {
-  return c.env?.DB ? tenantDb(c.env.DB, { orgId: "org-jeevika-primary" }) : null;
-}
-
-function parseJsonArray(value: unknown): string[] {
-  if (typeof value !== "string") return [];
-  try {
-    const parsed: unknown = JSON.parse(value);
-    return Array.isArray(parsed) ? parsed.filter((item): item is string => typeof item === "string") : [];
-  } catch {
-    return [];
-  }
-}
-
-async function getProfile(c: VitalisContext, patientId: string): Promise<VitalisProfile | undefined> {
-  const db = vitalisTenantDb(c);
-  if (!db) return store.profiles.get(patientId);
-  const row = await db.prepare(
-    `SELECT patient_id, year_of_birth, sex, height_cm, weight_kg, waist_circumference_cm,
-            diagnosed_conditions_json, medications_json, allergies_json, diet_preference,
-            activity_limitations_json, goals_json, smoking_status, alcohol_intake,
-            clinician_restricted_exertion, onboarding_version, updated_at
-       FROM vitalis_profiles WHERE org_id = ? AND patient_id = ? LIMIT 1`,
-  ).bind(db.orgId, patientId).first<Record<string, unknown>>();
-  if (!row) return store.profiles.get(patientId);
-  return vitalisProfileSchema.parse({
-    patientId: row.patient_id,
-    yearOfBirth: row.year_of_birth,
-    sex: row.sex,
-    heightCm: row.height_cm ?? undefined,
-    weightKg: row.weight_kg ?? undefined,
-    waistCircumferenceCm: row.waist_circumference_cm ?? undefined,
-    diagnosedConditions: parseJsonArray(row.diagnosed_conditions_json),
-    medications: parseJsonArray(row.medications_json),
-    allergies: parseJsonArray(row.allergies_json),
-    dietPreference: row.diet_preference,
-    activityLimitations: parseJsonArray(row.activity_limitations_json),
-    goals: parseJsonArray(row.goals_json),
-    smokingStatus: row.smoking_status,
-    alcoholIntake: row.alcohol_intake,
-    clinicianRestrictedExertion: row.clinician_restricted_exertion === 1,
-    onboardingVersion: row.onboarding_version,
-    updatedAt: row.updated_at,
-  });
-}
-
-async function getObservations(c: VitalisContext, patientId: string): Promise<VitalisObservation[]> {
-  const db = vitalisTenantDb(c);
-  if (!db) return store.observations.get(patientId) ?? [];
-  const { results } = await db.prepare(
-    `SELECT id, patient_id, metric_code, metric_name, value_numeric, value_text, unit,
-            observed_start_utc, observed_end_utc, iana_timezone, source_type, source_id,
-            source_record_id, method, quality, reference_range, is_abnormal
-       FROM vitalis_observations
-      WHERE org_id = ? AND patient_id = ?
-      ORDER BY observed_start_utc DESC LIMIT 500`,
-  ).bind(db.orgId, patientId).all<Record<string, unknown>>();
-  return results.map((row) => vitalisObservationSchema.parse({
-    id: row.id,
-    patientId: row.patient_id,
-    metricCode: row.metric_code,
-    metricName: row.metric_name,
-    valueNumeric: row.value_numeric,
-    valueText: row.value_text ?? undefined,
-    unit: row.unit,
-    observedStartUtc: row.observed_start_utc,
-    observedEndUtc: row.observed_end_utc ?? undefined,
-    ianaTimezone: row.iana_timezone,
-    sourceType: row.source_type,
-    sourceId: row.source_id,
-    sourceRecordId: row.source_record_id ?? undefined,
-    method: row.method ?? undefined,
-    quality: row.quality,
-    referenceRange: row.reference_range ?? undefined,
-    isAbnormal: Boolean(row.is_abnormal),
-  }));
-}
-
-async function latestUsableValue(c: VitalisContext, patientId: string, metricCode: string): Promise<number | undefined> {
+function latestUsableValue(patientId: string, metricCode: string): number | undefined {
   const freshnessCutoff = Date.now() - 45 * 24 * 60 * 60 * 1000;
-  return (await getObservations(c, patientId))
+  return (store.observations.get(patientId) ?? [])
     .filter((observation) => observation.metricCode === metricCode && observation.quality !== "quarantined" && (observation.quality === "verified" || (observation.sourceType === "patient_reported" && observation.quality === "unverified")) && Number.isFinite(Date.parse(observation.observedStartUtc)) && Date.parse(observation.observedStartUtc) >= freshnessCutoff)
     .sort((a, b) => b.observedStartUtc.localeCompare(a.observedStartUtc))[0]?.valueNumeric;
 }
 
-async function computeHealthspanIndex(c: VitalisContext, patientId: string) {
-  const observations = await getObservations(c, patientId);
+function computeHealthspanIndex(patientId: string) {
+  const observations = store.observations.get(patientId) ?? [];
   const now = Date.now();
   const freshnessCutoff = now - 45 * 24 * 60 * 60 * 1000;
   const isRecent = (observedStartUtc: string) => {
@@ -275,7 +196,7 @@ async function computeHealthspanIndex(c: VitalisContext, patientId: string) {
 // ----------------------------------------------------
 vitalisRouter.get("/overview", async (c) => {
   const patientId = getPatientId(c);
-  let profile = await getProfile(c, patientId);
+  let profile = store.profiles.get(patientId);
   if (!profile) {
     profile = {
       patientId,
@@ -297,7 +218,7 @@ vitalisRouter.get("/overview", async (c) => {
     store.profiles.set(patientId, profile);
   }
 
-  const hpi = await computeHealthspanIndex(c, patientId);
+  const hpi = computeHealthspanIndex(patientId);
 
   const recs = vitalisRecommendationSelector({
     age: 2026 - profile.yearOfBirth,
@@ -331,7 +252,7 @@ vitalisRouter.get("/overview", async (c) => {
 // ----------------------------------------------------
 vitalisRouter.get("/profile", async (c) => {
   const patientId = getPatientId(c);
-  let profile = await getProfile(c, patientId);
+  let profile = store.profiles.get(patientId);
   if (!profile) {
     profile = {
       patientId,
@@ -365,36 +286,7 @@ vitalisRouter.put("/profile", async (c) => {
     patientId,
     updatedAt: new Date().toISOString(),
   };
-  const db = vitalisTenantDb(c);
-  if (db) {
-    await db.prepare(
-      `INSERT INTO vitalis_profiles
-        (id, org_id, patient_id, year_of_birth, sex, height_cm, weight_kg, waist_circumference_cm,
-         diagnosed_conditions_json, medications_json, allergies_json, diet_preference,
-         activity_limitations_json, goals_json, smoking_status, alcohol_intake,
-         clinician_restricted_exertion, onboarding_version, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-       ON CONFLICT(patient_id) DO UPDATE SET
-         year_of_birth=excluded.year_of_birth, sex=excluded.sex, height_cm=excluded.height_cm,
-         weight_kg=excluded.weight_kg, waist_circumference_cm=excluded.waist_circumference_cm,
-         diagnosed_conditions_json=excluded.diagnosed_conditions_json, medications_json=excluded.medications_json,
-         allergies_json=excluded.allergies_json, diet_preference=excluded.diet_preference,
-         activity_limitations_json=excluded.activity_limitations_json, goals_json=excluded.goals_json,
-         smoking_status=excluded.smoking_status, alcohol_intake=excluded.alcohol_intake,
-         clinician_restricted_exertion=excluded.clinician_restricted_exertion,
-         onboarding_version=excluded.onboarding_version, updated_at=excluded.updated_at
-       WHERE org_id = excluded.org_id AND patient_id = excluded.patient_id`,
-    ).bind(
-      updated.id ?? `vprof_${patientId}`, db.orgId, patientId, updated.yearOfBirth, updated.sex,
-      updated.heightCm ?? null, updated.weightKg ?? null, updated.waistCircumferenceCm ?? null,
-      JSON.stringify(updated.diagnosedConditions), JSON.stringify(updated.medications),
-      JSON.stringify(updated.allergies), updated.dietPreference, JSON.stringify(updated.activityLimitations),
-      JSON.stringify(updated.goals), updated.smokingStatus, updated.alcoholIntake,
-      updated.clinicianRestrictedExertion ? 1 : 0, updated.onboardingVersion, updated.updatedAt,
-    ).run();
-  } else {
-    store.profiles.set(patientId, updated);
-  }
+  store.profiles.set(patientId, updated);
   audit(patientId, "PROFILE_UPDATED", { yearOfBirth: updated.yearOfBirth });
   return c.json({ data: updated });
 });
@@ -431,40 +323,13 @@ vitalisRouter.post("/observations", async (c) => {
     return c.json({ error: "Only bounded, unverified patient behavior check-ins are accepted by this endpoint" }, 400);
   }
 
-  const db = vitalisTenantDb(c);
-  if (db) {
-    const statements = observations.map((observation) => db.prepare(
-      `INSERT INTO vitalis_observations
-        (id, org_id, patient_id, metric_code, metric_name, value_numeric, value_text, unit,
-         observed_start_utc, observed_end_utc, iana_timezone, source_type, source_id,
-         source_record_id, method, quality, reference_range, is_abnormal)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-       ON CONFLICT(id) DO UPDATE SET
-         metric_code=excluded.metric_code, metric_name=excluded.metric_name,
-         value_numeric=excluded.value_numeric, value_text=excluded.value_text, unit=excluded.unit,
-         observed_start_utc=excluded.observed_start_utc, observed_end_utc=excluded.observed_end_utc,
-         iana_timezone=excluded.iana_timezone, source_type=excluded.source_type, source_id=excluded.source_id,
-         source_record_id=excluded.source_record_id, method=excluded.method, quality=excluded.quality,
-         reference_range=excluded.reference_range, is_abnormal=excluded.is_abnormal
-       WHERE org_id = excluded.org_id AND patient_id = excluded.patient_id`,
-    ).bind(
-      observation.id, db.orgId, patientId, observation.metricCode, observation.metricName,
-      observation.valueNumeric, observation.valueText ?? null, observation.unit,
-      observation.observedStartUtc, observation.observedEndUtc ?? null, observation.ianaTimezone,
-      observation.sourceType, observation.sourceId, observation.sourceRecordId ?? null,
-      observation.method ?? null, observation.quality, observation.referenceRange ?? null,
-      observation.isAbnormal ? 1 : 0,
-    ));
-    await db.raw.batch(statements);
-  } else {
-    const current = store.observations.get(patientId) ?? [];
-    store.observations.set(patientId, [
-      ...current.filter((item) => !observations.some((observation) => observation.id === item.id)),
-      ...observations,
-    ]);
-  }
+  const current = store.observations.get(patientId) ?? [];
+  store.observations.set(patientId, [
+    ...current.filter((item) => !observations.some((observation) => observation.id === item.id)),
+    ...observations,
+  ]);
   audit(patientId, "OBSERVATION_RECORDED", { count: observations.length, source: observations[0]?.sourceId });
-  return c.json({ data: observations, storage: db ? "d1" : "in_memory_demo" }, 201);
+  return c.json({ data: observations, storage: "in_memory_demo" }, 201);
 });
 
 // ----------------------------------------------------
@@ -624,7 +489,7 @@ vitalisRouter.get("/readiness", async (c) => {
 });
 
 vitalisRouter.get("/healthspan-index", async (c) => {
-  const hpi = await computeHealthspanIndex(c, getPatientId(c));
+  const hpi = computeHealthspanIndex(getPatientId(c));
   return c.json({ data: hpi });
 });
 
@@ -633,11 +498,11 @@ vitalisRouter.get("/healthspan-index", async (c) => {
 // ----------------------------------------------------
 vitalisRouter.get("/plans/exercise", async (c) => {
   const patientId = getPatientId(c);
-  const profile = await getProfile(c, patientId);
-  const observedWeeklyMinutes = await latestUsableValue(c, patientId, "weekly_activity_minutes");
-  const observedAdherence = await latestUsableValue(c, patientId, "activity_adherence_percent");
-  const observedFatigue = await latestUsableValue(c, patientId, "fatigue_rating");
-  const observedSymptoms = await latestUsableValue(c, patientId, "exercise_symptoms_reported");
+  const profile = store.profiles.get(patientId);
+  const observedWeeklyMinutes = latestUsableValue(patientId, "weekly_activity_minutes");
+  const observedAdherence = latestUsableValue(patientId, "activity_adherence_percent");
+  const observedFatigue = latestUsableValue(patientId, "fatigue_rating");
+  const observedSymptoms = latestUsableValue(patientId, "exercise_symptoms_reported");
   const hasActivityBaseline = observedWeeklyMinutes !== undefined;
   const progression = vitalisExerciseProgression({
     currentWeeklyMinutes: Math.max(0, Math.round(observedWeeklyMinutes ?? 0)),
@@ -653,7 +518,7 @@ vitalisRouter.get("/plans/exercise", async (c) => {
     id: "plan_ex_01",
     patientId,
     weeklyAerobicMinutesTarget: progression.nextTargetMinutes,
-    weeklyStrengthSessionsTarget: await latestUsableValue(c, patientId, "weekly_strength_sessions") ?? 0,
+    weeklyStrengthSessionsTarget: latestUsableValue(patientId, "weekly_strength_sessions") ?? 0,
     recommendedActivities: hasActivityBaseline ? ["Walking", "Strength and mobility"] : [],
     contraindicatedActivities: ["Unsupervised HIIT 4x4"],
     intensityLevel: progression.intensityCap,
@@ -703,7 +568,7 @@ vitalisRouter.get("/plans/nutrition", async (c) => {
 
 vitalisRouter.get("/recommendations", async (c) => {
   const patientId = getPatientId(c);
-  const profile = await getProfile(c, patientId) || {
+  const profile = store.profiles.get(patientId) || {
     patientId,
     yearOfBirth: 1978,
     sex: "MALE",
@@ -732,7 +597,7 @@ vitalisRouter.get("/recommendations", async (c) => {
 // ----------------------------------------------------
 vitalisRouter.get("/preventive-care", async (c) => {
   const patientId = getPatientId(c);
-  const profile = await getProfile(c, patientId);
+  const profile = store.profiles.get(patientId);
   const age = profile ? 2026 - profile.yearOfBirth : 48;
 
   const items = vitalisPreventiveEligibility({

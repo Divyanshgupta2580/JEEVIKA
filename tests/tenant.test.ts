@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { LocalDatabase } from "../backend/local/database";
+import { tenantDb as sqlTenantDb } from "../backend/src/database";
 import { tenantDb } from "../backend/src/db/tenant";
 
 // Lightweight mock of Cloudflare D1Database for unit testing query scoping
@@ -90,6 +92,15 @@ function createMockD1() {
 }
 
 describe("tenantDb multi-tenancy isolation (AGENTS.md Rule 6)", () => {
+  it("exposes only named repository operations to callers", () => {
+    const { mockDb } = createMockD1();
+    const scoped = tenantDb(mockDb, { orgId: "org-alpha" });
+    expect(scoped).not.toHaveProperty("raw");
+    expect(scoped).not.toHaveProperty("prepare");
+    expect(scoped).not.toHaveProperty("db");
+    expect(scoped).not.toHaveProperty("orgId");
+  });
+
   it("rejects empty orgId context to prevent cross-tenant data leaks", () => {
     const { mockDb } = createMockD1();
     expect(() => tenantDb(mockDb, { orgId: "" })).toThrow(
@@ -142,5 +153,31 @@ describe("tenantDb multi-tenancy isolation (AGENTS.md Rule 6)", () => {
     const dbGamma = tenantDb(mockDb, { orgId: "org-gamma" });
     const gammaPatients = await dbGamma.patients.list();
     expect(gammaPatients.length).toBe(0);
+  });
+});
+
+describe("scoped SQL statements", () => {
+  it("binds an immutable tenant and checks the scope of every batch member", async () => {
+    const db = new LocalDatabase(":memory:");
+    await db.prepare("CREATE TABLE fixture (org_id TEXT NOT NULL)").run();
+    const alpha = sqlTenantDb({ db, orgId: "org-alpha" });
+    const beta = sqlTenantDb({ db, orgId: "org-beta" });
+    const own = alpha.statement("INSERT INTO fixture (org_id) VALUES (:org)");
+    const foreign = beta.statement(
+      "INSERT INTO fixture (org_id) VALUES (:org)",
+    );
+    expect(own).not.toHaveProperty("bind");
+    expect(() => alpha.statement("SELECT org_id FROM fixture")).toThrow(
+      /tenant marker/i,
+    );
+    await expect(alpha.batch([own, foreign])).rejects.toThrow(/scope/i);
+    await expect(
+      db.prepare("SELECT COUNT(*) AS count FROM fixture").first(),
+    ).resolves.toEqual({ count: 0 });
+    const sameScope = sqlTenantDb({ db, orgId: "org-alpha" });
+    await sameScope.batch([own]);
+    await expect(
+      alpha.statement("SELECT org_id FROM fixture WHERE org_id=:org").first(),
+    ).resolves.toEqual({ org_id: "org-alpha" });
   });
 });

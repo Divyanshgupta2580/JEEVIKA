@@ -141,43 +141,30 @@ export interface AuditEventRecord {
 }
 
 export class TenantDb {
-  readonly orgId: string;
-  private readonly db: D1Database;
+  readonly #orgId: string;
+  readonly #db: D1Database;
 
   constructor(db: D1Database, ctx: TenantContext) {
     if (!ctx.orgId || ctx.orgId.trim() === "") {
       throw new Error("TenantDb requires a valid, non-empty orgId context");
     }
-    this.db = db;
-    this.orgId = ctx.orgId.trim();
-  }
-
-  get raw(): D1Database {
-    return this.db;
-  }
-
-  /**
-   * Prepares a SQL statement with mandatory org_id enforcement.
-   * If the statement contains a WHERE clause for a multi-tenant table,
-   * caller must bind orgId or use the scoped helpers.
-   */
-  prepare(query: string): D1PreparedStatement {
-    return this.db.prepare(query);
+    this.#db = db;
+    this.#orgId = ctx.orgId.trim();
   }
 
   // --- Scoped Patient Methods ---
   readonly patients = {
     findById: async (id: string): Promise<PatientRecord | null> => {
-      return this.db
+      return this.#db
         .prepare("SELECT * FROM patients WHERE id = ? AND org_id = ?")
-        .bind(id, this.orgId)
+        .bind(id, this.#orgId)
         .first<PatientRecord>();
     },
 
     findByPhoneHash: async (phoneHash: string): Promise<PatientRecord | null> => {
-      return this.db
+      return this.#db
         .prepare("SELECT * FROM patients WHERE phone_hash = ? AND org_id = ?")
-        .bind(phoneHash, this.orgId)
+        .bind(phoneHash, this.#orgId)
         .first<PatientRecord>();
     },
 
@@ -192,7 +179,7 @@ export class TenantDb {
       preferredLang?: string;
     }): Promise<D1Response> => {
       try {
-        return await this.db
+        return await this.#db
           .prepare(
             `INSERT INTO patients
               (id, org_id, name, phone_hash, abha_number, abha_address, dob, sex, preferred_lang, birth_date, gender, language, synthetic)
@@ -200,7 +187,7 @@ export class TenantDb {
           )
           .bind(
             data.id,
-            this.orgId,
+            this.#orgId,
             data.name,
             data.phoneHash,
             data.abhaNumber ?? null,
@@ -215,7 +202,7 @@ export class TenantDb {
           .run();
       } catch {
         try {
-          return await this.db
+          return await this.#db
             .prepare(
               `INSERT INTO patients
                 (id, org_id, name, phone_hash, abha_number, abha_address, dob, sex, preferred_lang)
@@ -223,7 +210,7 @@ export class TenantDb {
             )
             .bind(
               data.id,
-              this.orgId,
+              this.#orgId,
               data.name,
               data.phoneHash,
               data.abhaNumber ?? null,
@@ -234,14 +221,14 @@ export class TenantDb {
             )
             .run();
         } catch {
-          return await this.db
+          return await this.#db
             .prepare(
               `INSERT INTO patients
                 (org_id, id, name, birth_date, gender, language, synthetic)
                VALUES (?, ?, ?, ?, ?, ?, 1)`
             )
             .bind(
-              this.orgId,
+              this.#orgId,
               data.id,
               data.name,
               data.dob ?? "1990-01-01",
@@ -254,11 +241,11 @@ export class TenantDb {
     },
 
     list: async (limit = 50): Promise<PatientRecord[]> => {
-      const res = await this.db
+      const res = await this.#db
         .prepare(
           "SELECT * FROM patients WHERE org_id = ? ORDER BY created_at DESC LIMIT ?"
         )
-        .bind(this.orgId, limit)
+        .bind(this.#orgId, limit)
         .all<PatientRecord>();
       return res.results;
     }
@@ -267,31 +254,31 @@ export class TenantDb {
   // --- Scoped Encounter Methods ---
   readonly encounters = {
     findById: async (id: string): Promise<EncounterRecord | null> => {
-      return this.db
+      return this.#db
         .prepare("SELECT * FROM encounters WHERE id = ? AND org_id = ?")
-        .bind(id, this.orgId)
+        .bind(id, this.#orgId)
         .first<EncounterRecord>();
     },
 
     listByClinic: async (clinicId: string, status?: string): Promise<EncounterRecord[]> => {
       if (status) {
-        const res = await this.db
+        const res = await this.#db
           .prepare(
             `SELECT * FROM encounters
              WHERE org_id = ? AND clinic_id = ? AND status = ?
              ORDER BY created_at ASC`
           )
-          .bind(this.orgId, clinicId, status)
+          .bind(this.#orgId, clinicId, status)
           .all<EncounterRecord>();
         return res.results;
       }
-      const res = await this.db
+      const res = await this.#db
         .prepare(
           `SELECT * FROM encounters
            WHERE org_id = ? AND clinic_id = ?
            ORDER BY created_at DESC`
         )
-        .bind(this.orgId, clinicId)
+        .bind(this.#orgId, clinicId)
         .all<EncounterRecord>();
       return res.results;
     },
@@ -305,14 +292,14 @@ export class TenantDb {
       status?: string;
       tokenNumber?: number | null;
     }): Promise<D1Response> => {
-      return this.db
+      return this.#db
         .prepare(
           `INSERT INTO encounters (id, org_id, clinic_id, patient_id, tier, chief_complaint, status, token_number)
            VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
         )
         .bind(
           data.id,
-          this.orgId,
+          this.#orgId,
           data.clinicId,
           data.patientId,
           data.tier ?? 0,
@@ -324,11 +311,11 @@ export class TenantDb {
     },
 
     updateStatus: async (id: string, status: string): Promise<D1Response> => {
-      return this.db
+      return this.#db
         .prepare(
           "UPDATE encounters SET status = ? WHERE id = ? AND org_id = ?"
         )
-        .bind(status, id, this.orgId)
+        .bind(status, id, this.#orgId)
         .run();
     }
   };
@@ -337,34 +324,34 @@ export class TenantDb {
   readonly inventory = {
     listBatches: async (clinicId?: string, saltName?: string): Promise<InventoryBatchRecord[]> => {
       if (clinicId && saltName) {
-        const res = await this.db
+        const res = await this.#db
           .prepare(
             `SELECT * FROM inventory_batches
              WHERE org_id = ? AND clinic_id = ? AND salt_name = ?
              ORDER BY expiry_date ASC`
           )
-          .bind(this.orgId, clinicId, saltName)
+          .bind(this.#orgId, clinicId, saltName)
           .all<InventoryBatchRecord>();
         return res.results;
       }
       if (clinicId) {
-        const res = await this.db
+        const res = await this.#db
           .prepare(
             `SELECT * FROM inventory_batches
              WHERE org_id = ? AND clinic_id = ?
              ORDER BY expiry_date ASC`
           )
-          .bind(this.orgId, clinicId)
+          .bind(this.#orgId, clinicId)
           .all<InventoryBatchRecord>();
         return res.results;
       }
-      const res = await this.db
+      const res = await this.#db
         .prepare(
           `SELECT * FROM inventory_batches
            WHERE org_id = ?
            ORDER BY expiry_date ASC`
         )
-        .bind(this.orgId)
+        .bind(this.#orgId)
         .all<InventoryBatchRecord>();
       return res.results;
     },
@@ -379,7 +366,7 @@ export class TenantDb {
       stockUnits: number;
       unitPricePaise: number;
     }): Promise<D1Response> => {
-      return this.db
+      return this.#db
         .prepare(
           `INSERT INTO inventory_batches (id, org_id, clinic_id, salt_name, brand_name, batch_number, expiry_date, stock_units, unit_price_paise)
            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -389,7 +376,7 @@ export class TenantDb {
         )
         .bind(
           data.id,
-          this.orgId,
+          this.#orgId,
           data.clinicId,
           data.saltName,
           data.brandName,
@@ -405,9 +392,9 @@ export class TenantDb {
   // --- Scoped Prescription Methods ---
   readonly prescriptions = {
     findById: async (id: string): Promise<PrescriptionRecord | null> => {
-      return this.db
+      return this.#db
         .prepare("SELECT * FROM prescriptions WHERE id = ? AND org_id = ?")
-        .bind(id, this.orgId)
+        .bind(id, this.#orgId)
         .first<PrescriptionRecord>();
     },
 
@@ -418,14 +405,14 @@ export class TenantDb {
       itemsJson: string;
       status?: string;
     }): Promise<D1Response> => {
-      return this.db
+      return this.#db
         .prepare(
           `INSERT INTO prescriptions (id, org_id, encounter_id, doctor_id, items_json, status)
            VALUES (?, ?, ?, ?, ?, ?)`
         )
         .bind(
           data.id,
-          this.orgId,
+          this.#orgId,
           data.encounterId,
           data.doctorId,
           data.itemsJson,
@@ -445,14 +432,14 @@ export class TenantDb {
       targetId: string;
       detailsJson?: string;
     }): Promise<D1Response> => {
-      return this.db
+      return this.#db
         .prepare(
           `INSERT INTO audit_events (id, org_id, actor_id, action, target_type, target_id, details_json)
            VALUES (?, ?, ?, ?, ?, ?, ?)`
         )
         .bind(
           data.id,
-          this.orgId,
+          this.#orgId,
           data.actorId,
           data.action,
           data.targetType,
@@ -463,14 +450,14 @@ export class TenantDb {
     },
 
     listRecent: async (limit = 100): Promise<AuditEventRecord[]> => {
-      const res = await this.db
+      const res = await this.#db
         .prepare(
           `SELECT * FROM audit_events
            WHERE org_id = ?
            ORDER BY created_at DESC
            LIMIT ?`
         )
-        .bind(this.orgId, limit)
+        .bind(this.#orgId, limit)
         .all<AuditEventRecord>();
       return res.results;
     }
@@ -487,7 +474,7 @@ export class TenantDb {
       passwordSalt: string;
       passwordHash: string;
     }): Promise<D1Response> => {
-      return this.db
+      return this.#db
         .prepare(
           `INSERT INTO patient_credentials
              (id, org_id, patient_id, phone_number, phone_hash, email, password_salt, password_hash)
@@ -495,7 +482,7 @@ export class TenantDb {
         )
         .bind(
           data.id,
-          this.orgId,
+          this.#orgId,
           data.patientId,
           data.phoneNumber,
           data.phoneHash,
@@ -507,38 +494,38 @@ export class TenantDb {
     },
 
     findCredentialsByPhoneHash: async (phoneHash: string): Promise<PatientCredentialsRecord | null> => {
-      return this.db
+      return this.#db
         .prepare(
           "SELECT * FROM patient_credentials WHERE phone_hash = ? AND org_id = ?"
         )
-        .bind(phoneHash, this.orgId)
+        .bind(phoneHash, this.#orgId)
         .first<PatientCredentialsRecord>();
     },
 
     findCredentialsByEmail: async (email: string): Promise<PatientCredentialsRecord | null> => {
-      return this.db
+      return this.#db
         .prepare(
           "SELECT * FROM patient_credentials WHERE email = ? AND org_id = ?"
         )
-        .bind(email, this.orgId)
+        .bind(email, this.#orgId)
         .first<PatientCredentialsRecord>();
     },
 
     findCredentialsByPatientId: async (patientId: string): Promise<PatientCredentialsRecord | null> => {
-      return this.db
+      return this.#db
         .prepare(
           "SELECT * FROM patient_credentials WHERE patient_id = ? AND org_id = ?"
         )
-        .bind(patientId, this.orgId)
+        .bind(patientId, this.#orgId)
         .first<PatientCredentialsRecord>();
     },
 
     updateLastLogin: async (patientId: string): Promise<D1Response> => {
-      return this.db
+      return this.#db
         .prepare(
           "UPDATE patient_credentials SET last_login = CURRENT_TIMESTAMP, failed_attempts = 0 WHERE patient_id = ? AND org_id = ?"
         )
-        .bind(patientId, this.orgId)
+        .bind(patientId, this.#orgId)
         .run();
     },
 
@@ -549,14 +536,14 @@ export class TenantDb {
       deviceName?: string;
       expiresAt: string;
     }): Promise<D1Response> => {
-      return this.db
+      return this.#db
         .prepare(
           `INSERT INTO patient_sessions
              (org_id, token_hash, patient_id, platform, device_name, expires_at)
            VALUES (?, ?, ?, ?, ?, ?)`
         )
         .bind(
-          this.orgId,
+          this.#orgId,
           data.tokenHash,
           data.patientId,
           data.platform ?? "ANDROID",
@@ -567,20 +554,20 @@ export class TenantDb {
     },
 
     validateSession: async (tokenHash: string): Promise<PatientSessionRecord | null> => {
-      return this.db
+      return this.#db
         .prepare(
           "SELECT * FROM patient_sessions WHERE token_hash = ? AND org_id = ? AND expires_at > CURRENT_TIMESTAMP"
         )
-        .bind(tokenHash, this.orgId)
+        .bind(tokenHash, this.#orgId)
         .first<PatientSessionRecord>();
     },
 
     deleteSession: async (tokenHash: string): Promise<D1Response> => {
-      return this.db
+      return this.#db
         .prepare(
           "DELETE FROM patient_sessions WHERE token_hash = ? AND org_id = ?"
         )
-        .bind(tokenHash, this.orgId)
+        .bind(tokenHash, this.#orgId)
         .run();
     }
   };
@@ -588,11 +575,11 @@ export class TenantDb {
   // --- Scoped Patient Customization Preferences ---
   readonly patientPreferences = {
     get: async (patientId: string): Promise<PatientAppPreferencesRecord | null> => {
-      return this.db
+      return this.#db
         .prepare(
           "SELECT * FROM patient_app_preferences WHERE patient_id = ? AND org_id = ?"
         )
-        .bind(patientId, this.orgId)
+        .bind(patientId, this.#orgId)
         .first<PatientAppPreferencesRecord>();
     },
 
@@ -612,7 +599,7 @@ export class TenantDb {
       reminderAfternoonTime?: string;
       reminderNightTime?: string;
     }): Promise<D1Response> => {
-      return this.db
+      return this.#db
         .prepare(
           `INSERT INTO patient_app_preferences
              (id, org_id, patient_id, primary_focus, primary_modules_json, theme_mode, color_accent, language,
@@ -633,7 +620,7 @@ export class TenantDb {
         )
         .bind(
           data.id,
-          this.orgId,
+          this.#orgId,
           data.patientId,
           data.primaryFocus ?? "longevity",
           data.primaryModulesJson ?? '["prescriptions","vitalis","her","yoga"]',
@@ -653,11 +640,11 @@ export class TenantDb {
   // --- Scoped Patient Ayurvedic Profile ---
   readonly patientAyurveda = {
     get: async (patientId: string): Promise<PatientAyurvedicProfileRecord | null> => {
-      return this.db
+      return this.#db
         .prepare(
           "SELECT * FROM patient_ayurvedic_profiles WHERE patient_id = ? AND org_id = ?"
         )
-        .bind(patientId, this.orgId)
+        .bind(patientId, this.#orgId)
         .first<PatientAyurvedicProfileRecord>();
     },
 
@@ -673,7 +660,7 @@ export class TenantDb {
       dietaryGuidelinesJson?: string;
       yogaRecommendationsJson?: string;
     }): Promise<D1Response> => {
-      return this.db
+      return this.#db
         .prepare(
           `INSERT INTO patient_ayurvedic_profiles
              (id, org_id, patient_id, primary_dosha, secondary_dosha, prakriti_summary, vikriti_aggravation,
@@ -693,7 +680,7 @@ export class TenantDb {
         )
         .bind(
           data.id,
-          this.orgId,
+          this.#orgId,
           data.patientId,
           data.primaryDosha,
           data.secondaryDosha ?? "NONE",
