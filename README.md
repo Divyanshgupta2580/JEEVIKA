@@ -99,7 +99,7 @@ sequenceDiagram
 <a id="visual-walkthrough"></a>
 ## Complete visual product walkthrough
 
-All screenshots below were captured directly from the running JEEVIKA web application at `1440×900` (desktop) and `390×844` (mobile) using synthetic patient and facility fixtures.
+All screenshots below were captured directly from the live Vercel deployment (`https://jeevika-beta.vercel.app/`) at `1440×900` (desktop) and `390×844` (mobile) using synthetic patient and facility fixtures.
 
 ### 1. Public overview, onboarding & multilingual kiosk
 
@@ -125,19 +125,9 @@ All screenshots below were captured directly from the running JEEVIKA web applic
 </table>
 
 <details>
-<summary><strong>More onboarding &amp; authentication screens (Splash, Staff Login, Patient OTP, Org Onboarding, QR Token)</strong></summary>
+<summary><strong>More onboarding &amp; authentication screens (Staff Login, Patient OTP, Org Onboarding, QR Token)</strong></summary>
 <br />
 <table width="100%">
-  <tr>
-    <td width="50%" valign="top">
-      <a href="docs/screenshots/01_startup_splash.png"><img src="docs/screenshots/01_startup_splash.png" alt="Startup Splash Screen" width="100%" /></a><br />
-      <strong>Startup Splash Canvas</strong> — Chunk-aware botanical loading screen with pause-motion accessibility toggle.
-    </td>
-    <td width="50%" valign="top">
-      <a href="docs/screenshots/06_patient_kiosk_token.png"><img src="docs/screenshots/06_patient_kiosk_token.png" alt="Kiosk Triage Token and QR Receipt" width="100%" /></a><br />
-      <strong>Kiosk Triage Token &amp; QR Receipt</strong> — Priority classification badge, consent receipt ID, and scannable reception QR.
-    </td>
-  </tr>
   <tr>
     <td width="50%" valign="top">
       <a href="docs/screenshots/03_staff_sign_in.png"><img src="docs/screenshots/03_staff_sign_in.png" alt="Staff Sign-In Gateway" width="100%" /></a><br />
@@ -153,7 +143,10 @@ All screenshots below were captured directly from the running JEEVIKA web applic
       <a href="docs/screenshots/25_org_registration.png"><img src="docs/screenshots/25_org_registration.png" alt="Organization Onboarding" width="100%" /></a><br />
       <strong>Organization Onboarding (<code>/#/register</code>)</strong> — Tenant-isolated staff and facility account provisioning.
     </td>
-    <td width="50%" valign="top"></td>
+    <td width="50%" valign="top">
+      <a href="docs/screenshots/06_patient_kiosk_token.png"><img src="docs/screenshots/06_patient_kiosk_token.png" alt="Kiosk Triage Token and QR Receipt" width="100%" /></a><br />
+      <strong>Kiosk Triage Token &amp; QR Receipt</strong> — Priority classification badge, consent receipt ID, and scannable reception QR.
+    </td>
   </tr>
 </table>
 </details>
@@ -335,7 +328,7 @@ All screenshots below were captured directly from the running JEEVIKA web applic
   </tr>
 </table>
 
-### 7. Mobile responsive web (`390×844`) & Flutter app
+### 7. Mobile responsive web (`390×844`)
 
 <table width="100%">
   <tr>
@@ -356,27 +349,6 @@ All screenshots below were captured directly from the running JEEVIKA web applic
     </td>
   </tr>
 </table>
-
-<details>
-<summary><strong>Flutter native patient &amp; wellness companion previews (<code>frontend/app</code>)</strong></summary>
-<br />
-<table width="100%">
-  <tr>
-    <td width="33%" valign="top">
-      <a href="docs/images/android-home.png"><img src="docs/images/android-home.png" alt="Flutter Patient Home" width="100%" /></a><br />
-      <strong>Flutter Patient Home</strong>
-    </td>
-    <td width="33%" valign="top">
-      <a href="docs/images/android-vitalis.png"><img src="docs/images/android-vitalis.png" alt="Flutter Vitalis Screen" width="100%" /></a><br />
-      <strong>Flutter Vitalis Healthspan</strong>
-    </td>
-    <td width="33%" valign="top">
-      <a href="docs/images/android-yoga.png"><img src="docs/images/android-yoga.png" alt="Flutter Gentle Yoga Screen" width="100%" /></a><br />
-      <strong>Flutter Gentle Yoga</strong>
-    </td>
-  </tr>
-</table>
-</details>
 
 ---
 
