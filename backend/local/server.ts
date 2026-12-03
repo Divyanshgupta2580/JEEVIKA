@@ -9,6 +9,7 @@ import { resolve } from "node:path";
 import { serve } from "@hono/node-server";
 import { serveStatic } from "@hono/node-server/serve-static";
 import { Hono } from "hono";
+import { compress } from "hono/compress";
 import type { Duplex } from "node:stream";
 import { WebSocket, WebSocketServer } from "ws";
 import { authorizeDataSocket, dataProtocol, dataSocketPath, deliverDataSocketMessage } from "../src/data-socket";
@@ -38,6 +39,17 @@ migrateLocal(db);
 if (mode !== "production") await seedDemo(db);
 const assetsDirectory = process.env.INTEGRATION_ASSETS_DIR ?? "dist/integration";
 const assets = new Hono();
+assets.use("*", compress());
+assets.use("*", async (c, next) => {
+  await next();
+  if (!c.res.ok) return;
+  const contentType = c.res.headers.get("Content-Type") ?? "";
+  if (contentType.startsWith("text/html")) {
+    c.header("Cache-Control", "no-cache");
+  } else if (/^\/assets\/[^/]+-[A-Za-z0-9_-]{8}\.(?:css|js|webp|png|svg|woff2)$/.test(c.req.path)) {
+    c.header("Cache-Control", "public, max-age=31536000, immutable");
+  }
+});
 assets.use("*", serveStatic({ root: assetsDirectory }));
 assets.get("*", serveStatic({ path: `${assetsDirectory}/index.html` }));
 const integrationPort = Number(process.env.INTEGRATION_PORT ?? 8790);

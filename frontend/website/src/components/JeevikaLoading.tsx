@@ -619,12 +619,14 @@ export function StartupBoot({
     };
   }, [phase]);
 
-  // Keep background tree non-interactive while splash covers viewport (React 18 safe)
+  // A verified staff entry can become interactive as the decorative overlay
+  // fades. Public and patient routes keep their existing startup interaction.
+  const staffWorkspace = needsHospitalAuth && /^\/app(?:\/|$)/.test(initialPath);
+  const blocking = phase === "booting" || (phase === "exiting" && !staffWorkspace);
   useEffect(() => {
     const el = underRef.current;
-    if (!el) return;
-    el.inert = phase !== "done";
-  }, [phase]);
+    if (el) el.inert = blocking;
+  }, [blocking]);
 
   const handleRetry = useCallback(() => {
     window.location.reload();
@@ -638,7 +640,7 @@ export function StartupBoot({
     <StartupActiveContext.Provider value={startupActive}>
       <div
         ref={underRef}
-        aria-hidden={startupActive ? true : undefined}
+        aria-hidden={blocking ? true : undefined}
         className="w-full min-h-dvh"
       >
         {children({ startupActive, mountRoutes })}
