@@ -482,7 +482,7 @@ encounterStore.set(defaultPoojaEncounter.patient_id, defaultPoojaEncounter);
 encounterStore.set(defaultMohammedEncounter.id, defaultMohammedEncounter);
 encounterStore.set(defaultMohammedEncounter.patient_id, defaultMohammedEncounter);
 
-export const legacyIntakeFixtureRouter = new Hono<{ Bindings: { DB?: Database } }>();
+export const legacyIntakeFixtureRouter = new Hono();
 
 legacyIntakeFixtureRouter.post("/encounter", async (c) => {
   const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
@@ -564,40 +564,16 @@ legacyIntakeFixtureRouter.post("/encounter", async (c) => {
   const clinicId = String(body.clinic_id || body.clinicId || "clinic-delhi-01");
   const orgId = String(body.org_id || body.orgId || "org-jeevika-primary");
   const serviceDate = new Date().toISOString().slice(0, 10);
-  let sequenceNumber: number;
-  const db = c.env?.DB;
-  if (db) {
-    try {
-      const row = await db.prepare(`
-        INSERT INTO clinic_token_sequences (org_id, clinic_id, service_date, last_value)
-        VALUES (?, ?, ?, COALESCE((
-          SELECT MAX(token_number) FROM encounters
-          WHERE org_id = ? AND clinic_id = ? AND date(created_at) = ?
-        ), 0) + 1)
-        ON CONFLICT (org_id, clinic_id, service_date)
-        DO UPDATE SET last_value = clinic_token_sequences.last_value + 1
-        RETURNING last_value
-      `).bind(orgId, clinicId, serviceDate, orgId, clinicId, serviceDate).first<{ last_value: number }>();
-      if (!row) throw new Error("Token sequence was not returned");
-      sequenceNumber = row.last_value;
-    } catch {
-      const sequenceKey = `${orgId}:${clinicId}:${serviceDate}`;
-      const current = (localTokenSequences.get(sequenceKey) || 48) + 1;
-      localTokenSequences.set(sequenceKey, current);
-      sequenceNumber = current;
-    }
-  } else {
-    const sequenceKey = `${orgId}:${clinicId}:${serviceDate}`;
-    if (!localTokenSequences.has(sequenceKey)) {
-      const existingMax = [...new Map([...encounterStore.values()].map(enc => [enc.id, enc])).values()]
-        .filter(enc => enc.org_id === orgId && enc.clinic_id === clinicId)
-        .map(enc => Number(enc.token_number.match(/\d+/)?.[0] || 0))
-        .reduce((max, value) => Math.max(max, value), 0);
-      localTokenSequences.set(sequenceKey, existingMax);
-    }
-    sequenceNumber = (localTokenSequences.get(sequenceKey) || 0) + 1;
-    localTokenSequences.set(sequenceKey, sequenceNumber);
+  const sequenceKey = `${orgId}:${clinicId}:${serviceDate}`;
+  if (!localTokenSequences.has(sequenceKey)) {
+    const existingMax = [...new Map([...encounterStore.values()].map(enc => [enc.id, enc])).values()]
+      .filter(enc => enc.org_id === orgId && enc.clinic_id === clinicId)
+      .map(enc => Number(enc.token_number.match(/\d+/)?.[0] || 0))
+      .reduce((max, value) => Math.max(max, value), 0);
+    localTokenSequences.set(sequenceKey, existingMax);
   }
+  const sequenceNumber = (localTokenSequences.get(sequenceKey) || 0) + 1;
+  localTokenSequences.set(sequenceKey, sequenceNumber);
   const token = body.token
     ? String(body.token)
     : body.token_number
@@ -640,37 +616,6 @@ legacyIntakeFixtureRouter.post("/encounter", async (c) => {
   encounterStore.set(encounter.id, encounter);
   encounterStore.set(encounter.patient_id, encounter);
 
-  // Persist in D1 if bound
-  if (db) {
-    try {
-      await db.batch([
-        db.prepare("INSERT OR IGNORE INTO clinics (org_id, id, name) VALUES (?, ?, ?)").bind(
-          orgId, encounter.clinic_id, `Clinic ${encounter.clinic_id}`
-        ),
-        db.prepare("INSERT OR IGNORE INTO patients (id, org_id, name, phone_hash, abha_number, abha_address, dob, sex, preferred_lang, birth_date, gender, language, synthetic) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").bind(
-          patientId, orgId, patientName, phoneHash, abhaId, typeof patientRecord.metadata?.abhaAddress === "string" ? patientRecord.metadata.abhaAddress : null, dob, gender, preferredLang, dob, gender, preferredLang, 1
-        ),
-        db.prepare(
-          "INSERT INTO encounters (id, org_id, clinic_id, patient_id, tier, chief_complaint, status, token_number, created_at, answers_json, red_flags_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
-        ).bind(
-        encounter.id,
-        encounter.org_id,
-        encounter.clinic_id,
-        encounter.patient_id,
-        isEmergency ? 3 : 1,
-        encounter.chief_complaint,
-        isEmergency ? "emergency" : (String(encounter.status).toLowerCase() === "reviewed" ? "reviewed" : "waiting"),
-        sequenceNumber,
-        encounter.created_at,
-        JSON.stringify((body as Record<string, unknown>).intake_history || (body as Record<string, unknown>).intakeHistory || []),
-        JSON.stringify(encounter.triage?.red_flags || [])
-        ),
-      ]);
-    } catch (dbErr) {
-      console.warn("D1 batch insert notice (in-memory encounter retained):", dbErr);
-    }
-  }
-
   return c.json({ success: true, encounter });
 });
 
@@ -684,50 +629,6 @@ legacyIntakeFixtureRouter.get("/queue", async (c) => {
     if (!seen.has(enc.id)) {
       seen.add(enc.id);
       encounters.push(enc);
-    }
-  }
-
-  // If D1 is bound, query persisted encounters
-  const db = (c.env as any)?.DB;
-  if (db) {
-    try {
-      const rows = await db.prepare(
-        "SELECT e.* FROM encounters e WHERE NOT EXISTS (SELECT 1 FROM kiosk_intakes k WHERE k.org_id=e.org_id AND k.encounter_id=e.id) ORDER BY e.created_at DESC LIMIT 50",
-      ).all().catch(() => db.prepare("SELECT * FROM encounters ORDER BY created_at DESC LIMIT 50").all());
-      if (rows?.results && rows.results.length > 0) {
-        for (const r of rows.results as any[]) {
-          if (!seen.has(r.id)) {
-            seen.add(r.id);
-            const restored: EncounterRecord = {
-              id: r.id,
-              token: r.token_number ? `${r.tier === 3 ? "E-" : "#"}${String(r.token_number).padStart(3, "0")}` : `#${r.id.slice(-3)}`,
-              token_number: r.token_number ? `${r.tier === 3 ? "E-" : "#"}${String(r.token_number).padStart(3, "0")}` : `#${r.id.slice(-3)}`,
-              clinic_id: r.clinic_id || "clinic-delhi-01",
-              org_id: r.org_id || "org-jeevika-primary",
-              patient_id: r.patient_id,
-              patient_name: "Patient " + (r.patient_id || "").slice(-4),
-              age: 45,
-              gender: "MALE",
-              abha_id: "91-4829-1029-4821",
-              pmjay_eligible: true,
-              chief_complaint: r.chief_complaint || "Clinical consultation",
-              selected_symptom: "",
-              triage_priority: r.tier === 3 ? "EMERGENCY_RED" : "ROUTINE",
-              status: r.status || "WAITING",
-              is_emergency: r.tier === 3,
-              triage: { tier: r.tier === 3 ? "emergency" : "routine" },
-              vitals: { bp: "120/80 mmHg", pulse: 76, spo2: 98, temp: "98.4°F" },
-              soap: null,
-              created_at: r.created_at || new Date().toISOString(),
-              updated_at: r.created_at || new Date().toISOString()
-            };
-            encounterStore.set(restored.id, restored);
-            encounters.push(restored);
-          }
-        }
-      }
-    } catch {
-      // In-memory fallback
     }
   }
 
@@ -795,15 +696,6 @@ const handleUpdateEncounter = async (c: any) => {
   encounterStore.set(encounter.id, updated);
   if (encounter.patient_id) {
     encounterStore.set(encounter.patient_id, updated);
-  }
-
-  const db = (c.env as any)?.DB;
-  if (db) {
-    try {
-      await db.prepare("UPDATE encounters SET status = ? WHERE id = ?").bind(updated.status, encounter.id).run();
-    } catch {
-      // Ignore D1 error
-    }
   }
 
   return c.json({ success: true, encounter: updated });

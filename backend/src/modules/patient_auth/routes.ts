@@ -3,7 +3,7 @@ import { bodyLimit } from "hono/body-limit";
 import type { Env } from "../../context";
 import { tenantDb } from "../../database";
 import { equalHash, newToken, passwordHash, tokenHash } from "../../security";
-import { issuePatientSession, revokePatientSession, validatePatientSession } from "../../patient-session";
+import { issuePatientSession, type PatientSession, revokePatientSession, validatePatientSession } from "../../patient-session";
 import { incrementAuthLimit } from "../../auth-rate";
 import {
   ayurvedicProfileSchema,
@@ -14,7 +14,7 @@ import {
 } from "./contracts";
 import { patientStore } from "../../index";
 
-type AccountContext = { Bindings: Env; Variables: { patientOrgId: string } };
+type AccountContext = { Bindings: Env; Variables: { patientOrgId: string; patientSession?: PatientSession } };
 type PatientDb = ReturnType<typeof tenantDb>;
 const unavailable = { success: false, error: "Patient account service unavailable." };
 const invalidLogin = { success: false, error: "Invalid phone number, email, or password" };
@@ -190,6 +190,8 @@ patientAuthRouter.post("/login", async (c) => {
 });
 
 function sessionFor(c: Context<AccountContext>) {
+  const verified = c.get("patientSession");
+  if (verified) return verified;
   const header = c.req.header("Authorization") ?? "";
   return header.startsWith("Bearer ") ? validatePatientSession(c.env, header.slice(7)) : null;
 }

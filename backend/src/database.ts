@@ -20,18 +20,56 @@ const bindings = new WeakMap<
   { db: Database; orgId: string; statement: Statement }
 >();
 
+const sqlLexemes =
+  /--[^\r\n]*|\/\*[\s\S]*?\*\/|'(?:''|[^'])*'|"(?:""|[^"])*"|`(?:``|[^`])*`|\[[^\]]*\]|:org\b|\?(?:\d+)?|;/g;
+
+function compileTenantStatement(sql: string) {
+  let parameter = 0;
+  let tenantIndex = -1;
+  let offset = -1;
+  const syntax = sql.replace(sqlLexemes, (lexeme: string, position: number) => {
+    if (lexeme === ":org") {
+      if (offset !== -1) throw new Error("Expected exactly one tenant marker");
+      offset = position;
+      tenantIndex = parameter;
+      return lexeme;
+    }
+    if (lexeme === "?") {
+      parameter++;
+      return lexeme;
+    }
+    if (lexeme === ";" || lexeme.startsWith("?"))
+      throw new Error("Expected one statement with positional parameters");
+    return " ".repeat(lexeme.length);
+  });
+  const left = syntax.slice(0, offset);
+  const right = syntax.slice(offset + ":org".length);
+  const filter = /\borg_id\s*=\s*$/i.test(left);
+  const insert = /^\s*INSERT(?:\s+OR\s+\w+)?\s+INTO\s+\w+\s*\(\s*org_id\b[^)]*\)\s*(?:VALUES\s*\(\s*|SELECT\s+)$/i.test(left);
+  const scope =
+    /^\s*WITH\s+\w+\s*\(\s*org_id\s*\)\s+AS\s*\(\s*SELECT\s+$/i.test(left) ||
+    (/^\s*WITH\s+\w+\s+AS\s*\(\s*SELECT\s+$/i.test(left) && /^\s+AS\s+org_id\b/i.test(right));
+  if (offset < 0 || !(filter || insert || scope))
+    throw new Error("Expected a tenant marker in a scope, predicate, or organization column");
+  return { sql: `${sql.slice(0, offset)}?${sql.slice(offset + ":org".length)}`, tenantIndex, parameter };
+}
+const compiledStatements = new Map<string, ReturnType<typeof compileTenantStatement>>();
+
 /** Bind the tenant at the named marker and keep the underlying handle private. */
 export function tenantDb({ db, orgId }: { db: Database; orgId: string }) {
   if (!orgId.trim()) throw new Error("A tenant organization is required");
   return {
     statement(sql: string, ...values: DbValue[]): ScopedStatement {
-      const parts = sql.split(":org");
-      if (parts.length !== 2 || !/\borg_id\b/.test(sql))
-        throw new Error("Expected exactly one tenant marker");
-      const before = (parts[0]?.match(/\?/g) ?? []).length;
+      let compiled = compiledStatements.get(sql);
+      if (!compiled) {
+        compiled = compileTenantStatement(sql);
+        if (compiledStatements.size < 512) compiledStatements.set(sql, compiled);
+      }
+      if (values.length !== compiled.parameter)
+        throw new Error("Unexpected number of query parameters");
       const parameters = [...values];
-      parameters.splice(before, 0, orgId);
-      const statement = db.prepare(sql.replace(":org", "?")).bind(...parameters);
+      parameters.splice(compiled.tenantIndex, 0, orgId);
+      const statement = db.prepare(compiled.sql).bind(...parameters);
       const bound: ScopedStatement = {
         [scoped]: true,
         first: () => statement.first(),

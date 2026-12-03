@@ -1,5 +1,6 @@
 import type { Principal } from "../../packages/shared/integration";
 import type { Database } from "./database";
+import type { PatientSession } from "./patient-session";
 export type Env = {
   DB: Database;
   ENVIRONMENT: string;
@@ -28,5 +29,5 @@ export type Env = {
 };
 export type IntegrationContext = {
   Bindings: Env;
-  Variables: { principal: Principal; requestId: string; cbcSourceAvailable?: boolean };
+  Variables: { principal: Principal; patientSession?: PatientSession; requestId: string; cbcSourceAvailable?: boolean };
 };

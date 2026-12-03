@@ -125,6 +125,34 @@ beforeEach(async () => {
 });
 afterEach(() => db.close());
 describe("CBC protected clinical workflow", () => {
+  it("lets retention cleanup touch only objects in the report's tenant namespace", async () => {
+    const token = await login();
+    const e = await encounter(token);
+    const draft = await create(token, e.id);
+    const owned = `demo/cbc/${draft.id}/${crypto.randomUUID()}`;
+    const foreign = `other-org/cbc/${draft.id}/${crypto.randomUUID()}`;
+    const deleted: string[] = [];
+    const bucket = {
+      list: async () => ({
+        objects: [owned, foreign].map((key) => ({
+          key,
+          uploaded: new Date(0),
+        })),
+        truncated: false,
+      }),
+      delete: async (key: string) => {
+        deleted.push(key);
+      },
+    } as unknown as R2Bucket;
+    const response = await app.request(
+      `/api/v1/cbc/reports/${draft.id}`,
+      { headers: { Authorization: `Bearer ${token}` } },
+      { ...env(), CBC_DOCUMENTS: bucket },
+    );
+    expect(response.status).toBe(200);
+    expect(deleted).toEqual([owned]);
+  });
+
   it("keeps measurements available while optional source storage is unavailable", async () => {
     const token = await login(),
       e = await encounter(token),
@@ -349,24 +377,29 @@ describe("CBC protected clinical workflow", () => {
     ).toBe(409);
   });
   it("keeps two encounters for one patient separate and rejects wrong-dimension units", async () => {
-    const token = await login(),
-      first = await encounter(token),
-      second = await encounter(token);
+    const token = await login();
+    const first = await encounter(token);
+    const secondId = crypto.randomUUID();
+    const createdAt = new Date().toISOString();
     const dbFor = tenantDb({ db, orgId: "demo" });
     await dbFor.batch([
       dbFor.statement(
-        "UPDATE encounters SET patient_id=? WHERE org_id=:org AND id=?",
-        first.patientId,
-        second.id,
+        `INSERT INTO encounters(org_id,id,patient_id,clinic_id,chief_complaint,answers_json,red_flags_json,status,created_at)
+         SELECT org_id,?,patient_id,clinic_id,'Synthetic second visit',answers_json,red_flags_json,'waiting',?
+         FROM encounters WHERE org_id=:org AND id=?`,
+        secondId,
+        createdAt,
+        first.id,
       ),
       dbFor.statement(
-        "UPDATE consents SET patient_id=? WHERE org_id=:org AND encounter_id=?",
+        "INSERT INTO consents(org_id,patient_id,encounter_id,purpose,granted_at) VALUES(:org,?,?,'care',?)",
         first.patientId,
-        second.id,
+        secondId,
+        createdAt,
       ),
     ]);
     const a = await create(token, first.id),
-      b = await create(token, second.id);
+      b = await create(token, secondId);
     expect(a.patientId).toBe(b.patientId);
     expect(a.encounterId).not.toBe(b.encounterId);
     const list = await req(token, `/cbc/reports?encounterId=${first.id}`);

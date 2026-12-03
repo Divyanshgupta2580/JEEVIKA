@@ -519,36 +519,6 @@ opsRouter.post("/pos/sale", async (c) => {
     createdAt: new Date().toISOString(),
   };
 
-  // If DB bound, record in D1 with mandatory tenant scope.
-  if (c.env?.DB) {
-    try {
-      await c.env.DB.prepare(
-        `INSERT OR REPLACE INTO sales
-          (org_id, id, reservation_id, clinic_id, created_by, created_at, status,
-           total_paise, net_paise, tax_paise, cgst_paise, sgst_paise, igst_paise, cost_paise)
-         VALUES (?, ?, ?, ?, ?, ?, 'completed', ?, ?, 0, 0, 0, 0, ?)`
-      ).bind(
-        DEFAULT_ORG_ID,
-        saleId,
-        prescriptionId || `res_${saleId}`,
-        clinicId,
-        "cashier-pos",
-        new Date().toISOString(),
-        totalSalePaise,
-        totalSalePaise,
-        totalCogsPaise
-      ).run();
-    } catch (error) {
-      for (const allocation of allocations) {
-        allocation.item.stockUnits += allocation.units;
-      }
-      console.error("POS sale persistence failed", error);
-      return c.json({
-        success: false,
-        error: "Sale could not be persisted",
-      }, 503);
-    }
-  }
   salesStore.push(saleRecord);
 
   return c.json({

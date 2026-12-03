@@ -102,6 +102,7 @@ function textPdf() {
   return Buffer.from(doc.output("arraybuffer"));
 }
 async function enterStaffCredentials(page: Page, password: string) {
+  await expect(page.locator("[data-jvk-splash]")).toHaveCount(0);
   await page
     .getByLabel("Staff Email", { exact: true })
     .fill("doctor@demo.test");

@@ -2,7 +2,7 @@ import type { Env } from "./context";
 import { tenantDb } from "./db/tenant";
 import { newToken, sessionOrgId, tokenHash } from "./security";
 
-type PatientSession = { orgId: string; patientId: string; expiresAt: string };
+export type PatientSession = { orgId: string; patientId: string; expiresAt: string };
 // Only sessions issued with no durable record belong in this cache.
 const memorySessions = new Map<string, PatientSession>();
 

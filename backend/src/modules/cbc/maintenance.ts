@@ -1,5 +1,16 @@
+import { z } from "zod";
 import type { Env } from "../../context";
 import { tenantDb } from "../../database";
+
+const sourcePart = z.uuid();
+
+export function cbcSourceBelongsTo(key: string, orgId: string, reportId?: string) {
+  const parts = key.split("/");
+  const [org, purpose, report, upload] = parts;
+  return parts.length === 4 && org === orgId && purpose === "cbc" &&
+    (reportId === undefined || report === reportId) &&
+    sourcePart.safeParse(report).success && sourcePart.safeParse(upload).success;
+}
 
 /** Raw sources expire after 30 days; care withdrawal immediately blocks reads. */
 export async function pruneCbcSources(env: Env, orgId: string) {
@@ -16,7 +27,8 @@ export async function pruneCbcSources(env: Env, orgId: string) {
     )
     .all<{ id: string; document_key: string }>();
   for (const report of results) {
-    await env.CBC_DOCUMENTS.delete(report.document_key);
+    if (cbcSourceBelongsTo(report.document_key, orgId, report.id))
+      await env.CBC_DOCUMENTS.delete(report.document_key);
     await db
       .statement(
         "UPDATE cbc_reports SET document_key=NULL,document_type=NULL WHERE org_id=:org AND id=? AND document_key=?",
@@ -36,6 +48,7 @@ export async function pruneCbcSources(env: Env, orgId: string) {
     limit: 10,
   });
   for (const object of objects.objects) {
+    if (!cbcSourceBelongsTo(object.key, orgId)) continue;
     if (object.uploaded.getTime() > Date.now() - 86400000) continue;
     const linked = await db
       .statement(

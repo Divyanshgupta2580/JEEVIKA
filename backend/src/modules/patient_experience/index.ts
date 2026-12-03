@@ -392,14 +392,17 @@ kioskRouter.post("/intake", async (c) => {
 
 type CompanionContext = {
   Bindings: Env;
-  Variables: { patient: { orgId: string; patientId: string } };
+  Variables: {
+    patient: { orgId: string; patientId: string };
+    patientSession?: Awaited<ReturnType<typeof validatePatientSession>>;
+  };
 };
 export const companionRouter = new Hono<CompanionContext>();
 companionRouter.use("*", boundedBody, async (c, next) => {
   const header = c.req.header("Authorization");
-  const patient = header?.startsWith("Bearer ")
+  const patient = c.get("patientSession") ?? (header?.startsWith("Bearer ")
     ? await validatePatientSession(c.env, header.slice(7))
-    : null;
+    : null);
   if (!patient || !c.env?.DB)
     throw new HTTPException(401, {
       message: "Sign in as a patient to continue.",

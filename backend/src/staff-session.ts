@@ -7,8 +7,11 @@ export function clinicalOriginAllowed(request: Request, env?: Env) {
   const origin = request.headers.get("Origin");
   if (!origin) return true;
   if (origin === (env?.PUBLIC_ORIGIN ?? new URL(request.url).origin)) return true;
-  if (env?.PUBLIC_ORIGIN && env.PUBLIC_ORIGIN.split(",").map((s) => s.trim()).includes(origin)) return true;
-  if (/^https:\/\/[a-zA-Z0-9.-]+\.vercel\.app$/.test(origin)) return true;
+  return configuredBrowserOrigin(origin, env);
+}
+
+export function configuredBrowserOrigin(origin: string, env?: Env) {
+  if (env?.PUBLIC_ORIGIN?.split(",").some((entry) => entry.trim() === origin)) return true;
   return (
     env?.ENVIRONMENT !== "production" &&
     /^https?:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?$/.test(origin)

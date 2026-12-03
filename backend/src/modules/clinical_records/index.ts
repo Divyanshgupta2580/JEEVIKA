@@ -4,7 +4,7 @@ import { z } from "zod";
 import type { Principal } from "../../../../packages/shared/integration";
 import type { Env, IntegrationContext } from "../../context";
 import { tenantDb } from "../../database";
-import { validatePatientSession } from "../../patient-session";
+import { type PatientSession, validatePatientSession } from "../../patient-session";
 import { sessionOrgId } from "../../security";
 import { staffAccess } from "../../staff-access";
 import { validateStaffSession } from "../../staff-session";
@@ -16,7 +16,10 @@ type RecordPrincipal =
       orgId: string;
       patientId: string;
     };
-type RecordContext = { Bindings: Env; Variables: { viewer: RecordPrincipal } };
+type RecordContext = {
+  Bindings: Env;
+  Variables: { viewer: RecordPrincipal; patientSession?: PatientSession; principal?: Principal };
+};
 type StaffRole = Principal["role"];
 const clinicalRoles: StaffRole[] = ["DOCTOR", "NURSE", "STAT_NURSE"];
 const pharmacyRoles: StaffRole[] = ["DOCTOR", "CASHIER", "CLINIC_ADMIN"];
@@ -47,14 +50,14 @@ function recordAccess(...roles: StaffRole[]): MiddlewareHandler<RecordContext> {
       : "";
     if (!c.env?.DB || !token)
       throw new HTTPException(401, { message: "Session required" });
-    const patient = sessionOrgId(token, "patient")
+    const patient = c.get("patientSession") ?? (sessionOrgId(token, "patient")
       ? await validatePatientSession(c.env, token)
-      : null;
+      : null);
     const staff =
-      !patient && sessionOrgId(token, "staff")
+      !patient && !c.get("principal") && sessionOrgId(token, "staff")
         ? await validateStaffSession(c.env, token)
         : null;
-    const principal = staff?.principal;
+    const principal = c.get("principal") ?? staff?.principal;
     const viewer: RecordPrincipal | undefined = patient
       ? { role: "PATIENT", ...patient }
       : principal && principal.role !== "PATIENT"

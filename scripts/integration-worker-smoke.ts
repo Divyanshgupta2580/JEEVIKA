@@ -145,8 +145,49 @@ try {
     { headers },
   );
   assert.equal(denied.status, 404);
+  const urgent = await worker.dispatchFetch(
+    "http://localhost/api/v1/encounters",
+    {
+      method: "POST",
+      headers: { ...headers, "Idempotency-Key": crypto.randomUUID() },
+      body: JSON.stringify({
+        ...input,
+        answers: { chestPain: "yes", breathless: "yes", fainting: "yes" },
+      }),
+    },
+  );
+  assert.equal(urgent.status, 201);
+  const emergency = encounterSchema.parse(await urgent.json());
+  const access = `http://localhost/api/v1/clinical/casualty/encounters/${emergency.id}/emergency-access`;
+  const grant = await worker.dispatchFetch(access, {
+    method: "POST",
+    headers,
+    body: JSON.stringify({ reason: "urgent-assessment" }),
+  });
+  assert.equal(grant.status, 201);
+  const lease = (await grant.json()) as { id: string; expiresAt: string };
+  const triage = await worker.dispatchFetch(`${access}/${lease.id}`, {
+    headers,
+  });
+  assert.equal(triage.status, 200);
+  assert.deepEqual(await triage.json(), {
+    encounterId: emergency.id,
+    expiresAt: lease.expiresAt,
+    triageToken: null,
+    purpose: "emergency-triage",
+    status: "emergency",
+  });
+  const urgentWithdrawal = await worker.dispatchFetch(
+    `http://localhost/api/v1/encounters/${emergency.id}/revoke`,
+    { method: "POST", headers },
+  );
+  assert.equal(urgentWithdrawal.status, 200);
+  assert.equal(
+    (await worker.dispatchFetch(`${access}/${lease.id}`, { headers })).status,
+    404,
+  );
   console.log(
-    "PASS: real local workerd/D1 login, atomic intake, concurrent replay, batch rollback, review, scoped ward board and revocation",
+    "PASS: local Workerd/D1 login, atomic intake, replay, rollback, review, scoped ward board, revocation and emergency grant",
   );
 } finally {
   await worker.dispose();

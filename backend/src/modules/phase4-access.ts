@@ -2,21 +2,18 @@ import type { MiddlewareHandler } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { HTTPException } from "hono/http-exception";
 import type { IntegrationContext } from "../context";
-import { clinicalOriginAllowed, validateStaffSession } from "../staff-session";
+import { getStaffPrincipal } from "../staff-access";
+import { clinicalOriginAllowed } from "../staff-session";
 
 export function phase4Access(
   surface: "platform" | "redaction" | "ayush",
 ): MiddlewareHandler<IntegrationContext> {
   return async (c, next) => {
-    const authorization = c.req.header("Authorization") ?? "";
-    const session =
-      c.env?.DB && authorization.startsWith("Bearer ")
-        ? await validateStaffSession(c.env, authorization.slice(7))
-        : null;
-    if (!session)
+    const principal = await getStaffPrincipal(c);
+    if (!principal)
       throw new HTTPException(401, { message: "Staff session required" });
 
-    const { role } = session.principal;
+    const { role } = principal;
     const reading = c.req.method === "GET" || c.req.method === "HEAD";
     const allowed =
       surface === "ayush"
@@ -28,7 +25,7 @@ export function phase4Access(
         message: "Operation is outside your access",
       });
 
-    c.set("principal", session.principal);
+    c.set("principal", principal);
     c.header("Cache-Control", "no-store");
     if (reading) await next();
     else return bodyLimit({ maxSize: 32000 })(c, next);

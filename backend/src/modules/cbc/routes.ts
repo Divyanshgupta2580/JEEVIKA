@@ -19,7 +19,7 @@ import type { IntegrationContext } from "../../context";
 import { tenantDb } from "../../database";
 import { jsonBody } from "../../http";
 import { tokenHash } from "../../security";
-import { pruneCbcSources } from "./maintenance";
+import { cbcSourceBelongsTo, pruneCbcSources } from "./maintenance";
 
 type Ctx = Context<IntegrationContext>;
 type ReportRow = {
@@ -89,7 +89,9 @@ async function report(c: Ctx, id: string) {
     )
     .first<ReportRow>();
   if (!row) throw new HTTPException(404, { message: "CBC report not found" });
-  await encounter(c, row.encounter_id);
+  const access = await encounter(c, row.encounter_id);
+  if (access.patient_id !== row.patient_id)
+    throw new HTTPException(404, { message: "CBC report not found" });
   return row;
 }
 async function response(c: Ctx, row: ReportRow) {
@@ -262,17 +264,18 @@ cbcRouter.get("/reports", async (c) => {
     .min(1)
     .max(100)
     .parse(c.req.query("encounterId"));
-  await encounter(c, encounterId);
+  const access = await encounter(c, encounterId);
   const cursor = c.req.query("cursor");
   const parts = cursor ? z.string().max(150).parse(cursor).split("|") : [];
   const cursorAt = cursor ? z.iso.datetime().parse(parts[0]) : null;
   const cursorId = cursor ? idSchema.parse(parts[1]) : null;
   const { results } = await dbFor(c)
     .statement(
-      `SELECT * FROM cbc_reports WHERE org_id=:org AND encounter_id=? AND clinic_id=? AND deleted_at IS NULL
+      `SELECT * FROM cbc_reports WHERE org_id=:org AND encounter_id=? AND clinic_id=? AND patient_id=? AND deleted_at IS NULL
     AND (? IS NULL OR created_at < ? OR (created_at = ? AND id < ?)) ORDER BY created_at DESC,id DESC LIMIT 21`,
       encounterId,
       c.get("principal").clinicId,
+      access.patient_id,
       cursorAt,
       cursorAt,
       cursorAt,
@@ -562,11 +565,15 @@ cbcRouter.get("/reports/:id/document", async (c) => {
     throw new HTTPException(404, {
       message: "Original source retention expired",
     });
-  const object =
-    row.document_key && (await c.env.CBC_DOCUMENTS?.get(row.document_key));
+  const key = row.document_key;
+  if (!key || !cbcSourceBelongsTo(key, c.get("principal").orgId, row.id))
+    throw new HTTPException(404, { message: "Original source not retained" });
+  const object = await c.env.CBC_DOCUMENTS?.get(key);
   if (!object)
     throw new HTTPException(404, { message: "Original source not retained" });
-  await report(c, row.id);
+  const current = await report(c, row.id);
+  if (current.document_key !== key || current.source_consent_at !== row.source_consent_at)
+    throw new HTTPException(404, { message: "Original source not retained" });
   return new Response(object.body, {
     headers: {
       "Content-Type": row.document_type ?? "application/octet-stream",
@@ -594,11 +601,13 @@ cbcRouter.delete("/reports/:id", async (c) => {
   if (row.document_key) {
     try {
       if (!c.env.CBC_DOCUMENTS) throw new Error("Source binding unavailable");
-      await c.env.CBC_DOCUMENTS.delete(row.document_key);
+      if (cbcSourceBelongsTo(row.document_key, c.get("principal").orgId, row.id))
+        await c.env.CBC_DOCUMENTS.delete(row.document_key);
       await dbFor(c)
         .statement(
-          "UPDATE cbc_reports SET document_key=NULL,document_type=NULL WHERE org_id=:org AND id=?",
+          "UPDATE cbc_reports SET document_key=NULL,document_type=NULL WHERE org_id=:org AND id=? AND document_key=?",
           row.id,
+          row.document_key,
         )
         .run();
     } catch {

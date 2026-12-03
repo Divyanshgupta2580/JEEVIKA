@@ -556,7 +556,12 @@ export class TenantDb {
     validateSession: async (tokenHash: string): Promise<PatientSessionRecord | null> => {
       return this.#db
         .prepare(
-          "SELECT * FROM patient_sessions WHERE token_hash = ? AND org_id = ? AND expires_at > CURRENT_TIMESTAMP"
+          `SELECT s.* FROM patient_sessions s
+           WHERE s.token_hash = ? AND s.org_id = ? AND s.expires_at > CURRENT_TIMESTAMP
+             AND NOT EXISTS (
+               SELECT 1 FROM patient_credentials a
+               WHERE a.org_id=s.org_id AND a.patient_id=s.patient_id AND a.status<>'ACTIVE'
+             )`
         )
         .bind(tokenHash, this.#orgId)
         .first<PatientSessionRecord>();

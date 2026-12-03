@@ -40,34 +40,10 @@ homeRouter.post("/drift", async (c) => {
   return c.json(driftRadar(body));
 });
 
-homeRouter.post("/whatsapp/webhook", async (c) => {
-  return c.json({
-    status: "dispatched",
-    handled: true
-  });
-});
+homeRouter.post("/whatsapp/webhook", (c) =>
+  c.json({ status: "UNAVAILABLE", handled: false }, 503),
+);
 
-homeRouter.get("/nurse/queue", async (c) => {
-  // Execute deterministic drift analysis over longitudinal readings
-  const drift = driftRadar({ readings: demoReadings });
-  const latestTrace = drift.trace.at(-1);
-
-  return c.json({
-    queue: [
-      {
-        patientId: "pat_sunita",
-        name: "Sunita Devi",
-        riskScore: latestTrace?.alert ? 0.92 : 0.45,
-        driftDetected: drift.alert,
-        driftReason: drift.alert
-          ? "Systolic BP steady upward drift exceeding CUSUM threshold"
-          : "Vitals stable within baseline",
-        baseline: drift.baseline,
-        sigma: drift.sigma,
-        latestCusum: latestTrace?.cusum ?? 0,
-        lastVitals: { systolic: latestTrace?.value ?? 148, date: "Today" }
-      }
-    ]
-  });
-});
-
+homeRouter.get("/nurse/queue", (c) =>
+  c.json({ error: "Use the authenticated nurse calls workspace" }, 410),
+);

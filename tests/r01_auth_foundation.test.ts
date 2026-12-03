@@ -97,6 +97,19 @@ describe("R01 canonical schema", () => {
 });
 
 describe("R01 durable patient account", () => {
+  it("revokes existing sessions on suspension without restoring them on reactivation", async () => {
+    const { token, patient } = await signup();
+    const path = `/patient/${patient.id}/profile`;
+    expect((await request(path, undefined, token)).status).toBe(200);
+    const change = db.raw.prepare(
+      "UPDATE patient_credentials SET status=? WHERE org_id=? AND patient_id=?",
+    );
+    change.run("SUSPENDED", "org_default", patient.id);
+    expect((await request(path, undefined, token)).status).toBe(401);
+    change.run("ACTIVE", "org_default", patient.id);
+    expect((await request(path, undefined, token)).status).toBe(401);
+  });
+
   it("rolls back patient, credentials and preferences if the session write fails", async () => {
     db.raw.exec(`CREATE TRIGGER test_abort_session BEFORE INSERT ON patient_sessions
       BEGIN SELECT RAISE(ABORT,'synthetic session write failure'); END;`);

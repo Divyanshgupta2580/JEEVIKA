@@ -170,6 +170,12 @@ describe("scoped SQL statements", () => {
     expect(() => alpha.statement("SELECT org_id FROM fixture")).toThrow(
       /tenant marker/i,
     );
+    expect(() => alpha.statement("SELECT org_id, ':org' FROM fixture")).toThrow(
+      /tenant marker/i,
+    );
+    expect(() => alpha.statement("SELECT org_id, :org FROM fixture")).toThrow(
+      /tenant marker/i,
+    );
     await expect(alpha.batch([own, foreign])).rejects.toThrow(/scope/i);
     await expect(
       db.prepare("SELECT COUNT(*) AS count FROM fixture").first(),

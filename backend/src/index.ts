@@ -1,4 +1,6 @@
 import { clinicalSchemaTarget } from "../../packages/shared/clinical-migrations";
+import { apiAccess } from "./api-access";
+import { getStaffPrincipal } from "./staff-access";
 import { apiCompatibility, sourceRevision } from "../../packages/shared/release-revision";
 import { sandboxCredentials, sandboxOrg } from "./modules/billing/razorpay";
 import { billingRouter } from "./modules/billing";
@@ -28,6 +30,7 @@ import { pruneRouter } from "./modules/prune";
 import { procurementHandoffs } from "./modules/dispensing/procurement";
 import { clinicalPharmacyRouter, postedLedgerRouter } from "./modules/dispensing";
 import { bedsRouter, outreachRouter, wardRouter } from "./modules/clinical_ops";
+import { emergencyAccess } from "./modules/clinical_ops/emergency-access";
 import { commandRouter } from "./modules/clinical_ops/command";
 import { recoveryRouter as outpatientRecovery } from "./modules/continuity/recovery";
 import { refillStaffRouter } from "./modules/continuity/refills";
@@ -80,7 +83,7 @@ import { tenantDb as integrationTenantDb } from "./database";
 import { jsonBody } from "./http";
 import { authorizeDataSocket, dataProtocol, dataSocketPath, deliverDataSocketMessage } from "./data-socket";
 import { equalHash, newToken, passwordHash, tokenHash } from "./security";
-import { clinicalOriginAllowed, effectiveStaffRole, validateStaffSession } from "./staff-session";
+import { clinicalOriginAllowed, configuredBrowserOrigin, effectiveStaffRole, validateStaffSession } from "./staff-session";
 
 // Export Durable Objects for Cloudflare runtime binding
 export { ClinicInventory } from "./do/ClinicInventory";
@@ -347,19 +350,11 @@ export function createIntegrationApp() {
     c.header("X-Request-Id", c.get("requestId"));
     if (c.req.path.startsWith("/api/")) c.header("Cache-Control", "no-store");
     const origin = c.req.header("origin");
-    const isAllowedOrigin =
-      (c.env?.ENVIRONMENT !== "production" && origin && /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)) ||
-      (origin && (
-        origin.endsWith(".pages.dev") ||
-        origin.endsWith(".vercel.app") ||
-        origin === c.env?.PUBLIC_ORIGIN ||
-        ALLOWED_ORIGINS.has(origin)
-      ));
     if (!clinicalOriginAllowed(c.req.raw, c.env))
       throw new HTTPException(403, {
         message: "Cross-origin requests are disabled",
       });
-    if (origin && isAllowedOrigin) {
+    if (origin && (configuredBrowserOrigin(origin, c.env) || ALLOWED_ORIGINS.has(origin))) {
       c.header("Access-Control-Allow-Origin", origin);
       c.header("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS");
       c.header("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Request-Id, X-Tenant-Id, X-Patient-Id, Idempotency-Key, X-Source-Retention-Consent");
@@ -500,13 +495,10 @@ export function createIntegrationApp() {
     if (!c.req.path.startsWith("/api/v1/encounters") && !c.req.path.startsWith("/api/v1/auth") && !c.req.path.startsWith("/api/v1/cbc")) {
       return next();
     }
-    const authorization = c.req.header("Authorization") ?? "";
-    if (!authorization.startsWith("Bearer "))
-      throw new HTTPException(401, { message: "Session required" });
-    const session = await validateStaffSession(c.env, authorization.slice(7));
-    if (!session)
+    const principal = await getStaffPrincipal(c);
+    if (!principal)
       throw new HTTPException(401, { message: "Session expired or revoked" });
-    c.set("principal", session.principal);
+    c.set("principal", principal);
     await next();
   });
   integrationApp.get("/api/v1/auth/me", (c) => c.json(c.get("principal")));
@@ -790,7 +782,7 @@ export function createIntegrationApp() {
 // Main Unified JEEVIKA Cloudflare Worker Application
 // =========================================================================
 
-const app = new Hono<{ Bindings: Env }>();
+const app = new Hono<{ Bindings: Env; Variables: IntegrationContext["Variables"] }>();
 
 app.use("/api/v1/*", async (c, next) => {
   const start = performance.now();
@@ -827,24 +819,16 @@ app.get(dataSocketPath, async (c) => {
 app.use(
   "*",
   cors({
-    origin: (origin) => {
-      if (!origin) return null;
-      if (
-        origin.endsWith(".pages.dev") ||
-        origin.endsWith(".vercel.app") ||
-        origin.startsWith("http://localhost") ||
-        origin.startsWith("http://127.0.0.1") ||
-        ALLOWED_ORIGINS.has(origin)
-      ) {
-        return origin;
-      }
-      return null;
-    },
+    origin: (origin, c) =>
+      origin && (ALLOWED_ORIGINS.has(origin) || configuredBrowserOrigin(origin, c.env))
+        ? origin : null,
     allowMethods: ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
     allowHeaders: ["Content-Type", "Authorization", "X-Tenant-Id", "X-Patient-Id", "Idempotency-Key", "X-Source-Retention-Consent"],
     credentials: false,
   })
 );
+
+app.use("/api/v1/*", apiAccess);
 
 // Liveness check
 app.get("/healthz", (c) => {
@@ -1221,20 +1205,6 @@ legacyPrescriptionFixtureRouter.get("/", async (c) => {
     filtered = filtered.filter((rx) => !rx.clinicId || rx.clinicId === clinicId);
   }
 
-  // Also query D1 if available
-  if (c.env?.DB) {
-    try {
-      const rows = await c.env.DB.prepare(
-        "SELECT * FROM prescriptions ORDER BY signed_at DESC LIMIT 50"
-      ).all();
-      if (rows?.results && rows.results.length > 0) {
-        // Fallback / merge D1 data if any
-      }
-    } catch {
-      // In-memory fallback
-    }
-  }
-
   const defaultRx = prescriptionStore.get("pat-048291") ?? defaultRameshPrescription;
 
   return c.json({
@@ -1351,24 +1321,6 @@ legacyPrescriptionFixtureRouter.post("/", async (c) => {
     prescriptionStore.set(rxId, newRecord);
     const cleanId = rxId.replace("#", "");
     prescriptionStore.set(cleanId, newRecord);
-
-    if (c.env?.DB) {
-      try {
-        await c.env.DB.prepare(
-          "INSERT OR REPLACE INTO prescriptions (id, org_id, encounter_id, doctor_id, signed_at, items_json, status) VALUES (?, ?, ?, ?, ?, ?, ?)"
-        ).bind(
-          rxId,
-          "org-jeevika-primary",
-          patientId,
-          doctorName,
-          now,
-          JSON.stringify(medicines),
-          "SIGNED"
-        ).run();
-      } catch {
-        // Fallback safely to in-memory store
-      }
-    }
 
     return c.json({
       success: true,
@@ -1558,29 +1510,9 @@ legacyPatientFixtureRouter.post("/", async (c) => {
       updatedAt: now,
     };
 
-    if (c.env?.DB) {
-      try {
-        const tDb = tenantDb(c.env.DB, { orgId });
-        await tDb.patients.create({
-          id: newPatient.id,
-          name: newPatient.name,
-          phoneHash: newPatient.phoneHash,
-          abhaNumber: newPatient.abhaNumber,
-          abhaAddress: typeof newPatient.metadata?.abhaAddress === "string"
-            ? newPatient.metadata.abhaAddress
-            : null,
-          dob: newPatient.dob,
-          sex: newPatient.gender,
-          preferredLang: newPatient.preferredLang,
-        });
-      } catch (dbErr) {
-        console.warn("Patient DB insertion warning, proceeding with in-memory persistence:", dbErr);
-      }
-    }
-
     savePatientToStore(newPatient);
 
-    return c.json({ success: true, patient: newPatient, storage: c.env?.DB ? "d1" : "in_memory_demo" }, 201);
+    return c.json({ success: true, patient: newPatient, storage: "in_memory_demo" }, 201);
   } catch (err) {
     if (err instanceof z.ZodError) {
       return c.json({ success: false, error: "Validation error", issues: err.issues }, 422);
@@ -1600,35 +1532,6 @@ legacyPatientFixtureRouter.get("/", async (c) => {
   const uniqueMap = new Map<string, PatientRecord>();
   for (const p of patientStore.values()) {
     uniqueMap.set(p.id, p);
-  }
-
-  if (c.env?.DB) {
-    try {
-      const tDb = tenantDb(c.env.DB, { orgId: "org-jeevika-primary" });
-      const d1Patients = await tDb.patients.list(100);
-      for (const dp of d1Patients) {
-        if (!uniqueMap.has(dp.id)) {
-          const restored: PatientRecord = {
-            id: dp.id,
-            orgId: dp.org_id,
-            name: dp.name || "Patient " + dp.id.slice(-4),
-            phone: "",
-            phoneHash: dp.phone_hash,
-            dob: dp.dob || "1980-01-01",
-            gender: dp.sex === "FEMALE" ? "FEMALE" : dp.sex === "OTHER" ? "OTHER" : "MALE",
-            preferredLang: dp.preferred_lang || "hi",
-            abhaNumber: dp.abha_number || undefined,
-            metadata: dp.abha_address ? { abhaAddress: dp.abha_address } : undefined,
-            createdAt: dp.created_at,
-            updatedAt: dp.created_at,
-          };
-          savePatientToStore(restored);
-          uniqueMap.set(restored.id, restored);
-        }
-      }
-    } catch {
-      // In-memory store fallback
-    }
   }
 
   let filtered = Array.from(uniqueMap.values());
@@ -1697,32 +1600,6 @@ legacyPatientFixtureRouter.get("/:id", async (c) => {
         patient = p;
         break;
       }
-    }
-  }
-
-  if (!patient && c.env?.DB) {
-    try {
-      const tDb = tenantDb(c.env.DB, { orgId: "org-jeevika-primary" });
-      const d1p = await tDb.patients.findById(rawId);
-      if (d1p) {
-        patient = {
-          id: d1p.id,
-          orgId: d1p.org_id,
-          name: d1p.name || "Patient " + d1p.id.slice(-4),
-          phone: "",
-          phoneHash: d1p.phone_hash,
-          dob: d1p.dob || "1980-01-01",
-          gender: d1p.sex === "FEMALE" ? "FEMALE" : d1p.sex === "OTHER" ? "OTHER" : "MALE",
-          preferredLang: d1p.preferred_lang || "hi",
-          abhaNumber: d1p.abha_number || undefined,
-          metadata: d1p.abha_address ? { abhaAddress: d1p.abha_address } : undefined,
-          createdAt: d1p.created_at,
-          updatedAt: d1p.created_at,
-        };
-        savePatientToStore(patient);
-      }
-    } catch {
-      // In-memory store fallback
     }
   }
 
@@ -1819,18 +1696,6 @@ legacyPatientFixtureRouter.put("/:id", async (c) => {
     };
 
     savePatientToStore(updated);
-
-    if (c.env?.DB) {
-      try {
-        await c.env.DB.prepare(
-          "UPDATE patients SET dob = ?, sex = ?, preferred_lang = ? WHERE id = ? AND org_id = ?"
-        )
-          .bind(updated.dob, updated.gender, updated.preferredLang, updated.id, updated.orgId)
-          .run();
-      } catch {
-        // fallback
-      }
-    }
 
     return c.json({ success: true, patient: updated }, 200);
   } catch (err) {
@@ -2048,6 +1913,7 @@ v1.route("/billing", billingRouter);
 v1.route("/clinical/command", commandRouter);
 v1.route("/clinical/ipd", wardRouter);
 v1.route("/clinical/casualty", bedsRouter);
+v1.route("/clinical/casualty", emergencyAccess);
 v1.route("/clinical/pharmacy", clinicalPharmacyRouter);
 v1.route("/clinical/ledger", postedLedgerRouter);
 v1.route("/clinical/procurement", procurementHandoffs);
@@ -2153,8 +2019,10 @@ export default Object.assign(app, {
   async scheduled(_controller: ScheduledController, env: Env) {
     // Explicit configured tenant inventory: maintenance never issues an unscoped
     // organization-discovery query. R2/cron provisioning is an optional operator step.
-    for (const orgId of (env.CBC_MAINTENANCE_ORGS ?? "").split(",").filter(Boolean)) {
-      if (!/^[a-z0-9-]{1,80}$/.test(orgId)) throw new Error("Invalid CBC maintenance organization");
+    const organizations = new Set((env.CBC_MAINTENANCE_ORGS ?? "").split(",").filter(Boolean));
+    if ([...organizations].some((orgId) => !/^[a-z0-9-]{1,80}$/.test(orgId)))
+      throw new Error("Invalid CBC maintenance organization");
+    for (const orgId of organizations) {
       await pruneCbcSources(env, orgId);
     }
   },
