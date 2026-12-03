@@ -7,6 +7,7 @@ jobs:
   verify:
     name: Platform Verification & Clinical Test Suite
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
         with:
@@ -27,6 +28,17 @@ jobs:
         run: npm test
       - name: Bundle the production Worker without deploying
         run: npm run build:worker
+      - name: Verify local Worker bindings and run synthetic D1 and CBC smoke tests
+        run: |
+          npm run integration:worker:build
+          npm run integration:worker:smoke
+          npm run cbc:worker:smoke
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+      - name: Run synthetic browser journeys
+        run: |
+          npm run integration:e2e
+          npm run cbc:e2e
 
   mobile-typecheck:
     name: Mobile Typecheck

@@ -1,9 +1,12 @@
 import { spawnSync } from "node:child_process";
 import { resolve } from "node:path";
+import { assertLocalWorkerConfig } from "./local-worker-config";
 import { buildRevision } from "./release-metadata";
 
 const productionConfig = process.argv.includes("--production-config");
 const deploy = productionConfig && process.argv.includes("--deploy");
+const config = productionConfig ? "wrangler.jsonc" : "backend/wrangler.jsonc";
+if (!productionConfig) assertLocalWorkerConfig(config);
 const revision = buildRevision();
 
 const result = spawnSync(
@@ -12,7 +15,7 @@ const result = spawnSync(
     resolve("node_modules/wrangler/bin/wrangler.js"),
     "deploy",
     "--config",
-    productionConfig ? "wrangler.jsonc" : "backend/wrangler.jsonc",
+    config,
     ...(!deploy
       ? [
           "--dry-run",
