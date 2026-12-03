@@ -5,3 +5,7 @@ numpy==2.2.6
 scikit-learn==1.7.2
 scipy==1.15.3
 joblib==1.6.0
+# Security-sensitive transitive dependencies pinned for repeatable local inference.
+anyio==4.15.1
+h11==0.16.0
+idna==3.20
