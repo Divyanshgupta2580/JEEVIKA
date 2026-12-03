@@ -802,6 +802,14 @@ app.use("/api/v1/*", async (c, next) => {
   c.header("Cache-Control", "no-store");
   await next();
   c.header("Server-Timing", `app;dur=${(performance.now() - start).toFixed(1)}`);
+  if (c.env?.ENVIRONMENT === "production" && [401, 403, 429].includes(c.res.status)) {
+    console.warn(JSON.stringify({
+      event: "api-access-denied",
+      requestId: c.get("requestId"),
+      method: c.req.method,
+      status: c.res.status,
+    }));
+  }
 });
 
 const boundedApiBody = bodyLimit({ maxSize: 32_000 });
