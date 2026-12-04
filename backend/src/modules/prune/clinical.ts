@@ -13,7 +13,7 @@ import { staffCredential } from "../../staff-cookie";
 import { validateStaffSession } from "../../staff-session";
 import { kioskPurposeDenied } from "../kiosk-consent";
 import { clinicalDay } from "../dispensing/prescription-review";
-import { providerBodyLimit, providerTimeoutMs, providerUrl } from "./provider";
+import { providerBodyLimit, providerTimeoutMs, providerUrl, untilProviderDeadline } from "./provider";
 
 type ClinicalContext = Context<IntegrationContext>;
 const capabilities = ["translate-symptoms", "translate-note", "draft-soap", "explain-recovery", "explain-medicine"] as const;
@@ -183,7 +183,8 @@ async function generate(c: ClinicalContext, capability: Capability) {
         !await incrementAuthLimit(db, "prune-clinical-org", "synthetic-fixtures", 30, 86_400_000))
       throw new HTTPException(429, { message: "Clinical draft budget reached" });
     const signal = AbortSignal.any([c.req.raw.signal, AbortSignal.timeout(providerTimeoutMs)]);
-    const response = await transport.fetch(new Request(providerUrl, {
+    const data = await untilProviderDeadline(signal, async () => {
+      const response = await transport.fetch(new Request(providerUrl, {
       method: "POST",
       headers: noCache,
       redirect: "manual",
@@ -196,12 +197,13 @@ async function generate(c: ClinicalContext, capability: Capability) {
             ...(targetLanguage ? { targetLanguage: languageName[targetLanguage] } : {}) }) },
         ],
       }),
-    }));
-    if (!response.ok) {
-      await response.body?.cancel();
-      throw new Error("Fixture unavailable");
-    }
-    const data = envelope.parse(await readProviderJson(response, providerBodyLimit));
+      }));
+      if (!response.ok) {
+        void response.body?.cancel().catch(() => {});
+        throw new Error("Fixture unavailable");
+      }
+      return envelope.parse(await readProviderJson(response, providerBodyLimit, signal));
+    });
     const parsed: unknown = JSON.parse(data.choices[0].message.content);
     const output = isSoap ? soap.parse(parsed) : protectedSource.restore(translation.parse(parsed).translation);
     const review = {

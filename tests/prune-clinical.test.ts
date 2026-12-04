@@ -211,3 +211,26 @@ it("records server-verified mock SOAP provenance only on clinician signing", asy
   });
   expect((await sign(draft.receipt.proof)).status).toBe(409);
 });
+
+it("rejects changed measurement tokens and caps repeated calls before provider dispatch", async () => {
+  const transport = {
+    fetch: vi.fn(async () =>
+      completion({ translation: "बुखार नहीं। कल 850 mg लिया।" }),
+    ),
+  };
+  const body = { targetLanguage: "hi-IN" };
+  for (let index = 0; index < 6; index++)
+    expect((await call("translate-symptoms", transport, { body })).status).toBe(
+      502,
+    );
+  expect((await call("translate-symptoms", transport, { body })).status).toBe(
+    429,
+  );
+  expect(transport.fetch).toHaveBeenCalledTimes(6);
+});
+
+it("returns a bounded failure even when the mock transport never resolves", async () => {
+  const transport = { fetch: vi.fn(() => new Promise<Response>(() => {})) };
+  expect((await call("draft-soap", transport)).status).toBe(502);
+  expect(transport.fetch).toHaveBeenCalledTimes(1);
+}, 7000);
