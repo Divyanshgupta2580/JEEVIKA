@@ -247,3 +247,11 @@ journal and stock counts, then reapply and verify migrations. Keep the live
 deployment enabled until the replacement passes. If a promoted build fails,
 use a previous compatible Worker version or deploy a verified forward fix.
 Do not restore shared data while writes are active. [Cloudflare D1 commands](https://developers.cloudflare.com/workers/wrangler/commands/d1/) · [Time Travel](https://developers.cloudflare.com/d1/reference/time-travel/)
+
+Clinical PRUNE routes currently use an in-process mock transport on loopback
+in test mode. They have no live-provider path. The doctor workspace supports
+side-by-side symptom and note review, evidence-only SOAP draft completion, and
+review-only explanations of eligible signed recovery directions and catalogue
+substitutions. Care consent and clinic scope are checked again before delivery.
+Source notes, prescriptions and patient-visible instructions are unchanged by
+draft generation or review. Provider enablement remains a separate release gate.

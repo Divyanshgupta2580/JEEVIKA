@@ -13,6 +13,7 @@ export type Env = {
   PLATFORM_SUPER_ADMINS?: string;
   ORGANIZATION_OWNERS?: string;
   PRUNE_API_KEY?: string;
+  PRUNE_CLINICAL_FIXTURE?: { fetch(request: Request): Promise<Response> };
   PRUNE_SANDBOX_ENABLED?: string;
   PRUNE_COPY_DAILY_LIMIT?: string;
   PRUNE_BASE_URL?: string;

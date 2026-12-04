@@ -78,6 +78,17 @@ test("confirms a device reading and hands off authorized follow-up, refill and w
       doctorPage.getByText(/Recovery plan approved through/),
     ).toBeVisible();
     await doctorPage
+      .locator("summary:visible")
+      .filter({ hasText: "Signed care explanations" })
+      .first()
+      .click();
+    await doctorPage
+      .getByRole("button", { name: "Explain signed recovery instructions" })
+      .click();
+    await expect(
+      doctorPage.getByText("परीक्षण के निर्देश", { exact: true }),
+    ).toBeVisible();
+    await doctorPage
       .getByLabel("Accept requests through (IST)")
       .fill("2099-09-30");
     await doctorPage.getByLabel("Refill course ends (IST)").fill("2099-10-01");

@@ -242,7 +242,25 @@ test("signs an OPD note and prescription, then completes the authorized POS hand
     .getByText("Synthetic OPD Handoff", { exact: true })
     .first()
     .click();
-  await page.getByRole("button", { name: "Prepare draft from intake" }).click();
+  await page.getByText("Clinical translation", { exact: true }).click();
+  await page.getByRole("button", { name: "Translate intake symptoms" }).click();
+  await expect(
+    page.getByText("परीक्षण के लिए नियमित मुलाक़ात", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    page
+      .locator("p[data-no-translate]")
+      .filter({ hasText: "Synthetic routine visit" }),
+  ).toHaveText("Synthetic routine visit");
+  await page
+    .getByRole("button", { name: "Mark reviewed for this view" })
+    .click();
+  await expect(
+    page.getByText("Reviewed in this view. The original record is unchanged."),
+  ).toBeVisible();
+  await page
+    .getByRole("button", { name: "Prepare mock AI SOAP draft" })
+    .click();
   await expect(page.getByLabel("SOAP note", { exact: true })).toHaveValue(
     "Subjective: Synthetic routine visit\nObjective: Not documented in the intake source.\nAssessment: Requires clinician assessment.\nPlan: Requires clinician documentation.",
   );
@@ -289,6 +307,10 @@ test("signs an OPD note and prescription, then completes the authorized POS hand
   await page.getByRole("button", { name: "Sign and save SOAP" }).click();
   await expect(
     page.getByText("Synthetic signed clinical note.", { exact: true }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Translate signed note" }).click();
+  await expect(
+    page.getByText("परीक्षण के लिए हस्ताक्षरित नैदानिक टिप्पणी।", { exact: true }),
   ).toBeVisible();
   await page.getByRole("button", { name: /Open Prescriptions/ }).click();
   await page

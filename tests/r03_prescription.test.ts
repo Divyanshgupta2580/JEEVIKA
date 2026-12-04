@@ -214,7 +214,44 @@ it("binds the exact reviewed draft and clinic to a signed handoff and dispenses 
   const at = new Date().toISOString();
   const signed = await sign(draft, { checkedAt, approval });
   expect((await sign(draft, { checkedAt, approval })).status).toBe(409);
+  const explain = () =>
+    fixture.request("/prune/clinical/explain-medicine", {
+      token: doctor,
+      method: "POST",
+      body: {
+        encounterId: id,
+        skuId: "synthetic-equivalent",
+        targetLanguage: "hi-IN",
+      },
+      bindings: {
+        PRUNE_CLINICAL_FIXTURE: {
+          async fetch() {
+            return Response.json({
+              model: "gpt-4o-mini",
+              choices: [
+                {
+                  message: {
+                    content: JSON.stringify({
+                      translation:
+                        "स्वीकृत विकल्प [[VALUE_1]]। मूल [[VALUE_2]]। मूल मूल्य [[VALUE_3]] पैसे। स्वीकृत मूल्य [[VALUE_4]] पैसे।",
+                    }),
+                  },
+                },
+              ],
+            });
+          },
+        },
+      },
+    });
+  const explanation = await explain();
+  expect(explanation.status).toBe(200);
+  expect(await explanation.json()).toMatchObject({
+    original: expect.stringContaining("1400 paise. Signed course: 1050 paise."),
+    translation: expect.stringContaining("1400 पैसे। स्वीकृत मूल्य 1050 पैसे।"),
+    reviewStatus: "pending",
+  });
   revoke.run(at);
+  expect((await explain()).status).toBe(404);
   expect((await sign(staleDraft, staleQuote)).status).toBe(422);
   expect(() => revoke.run(at)).toThrow("SUBSTITUTION_EVIDENCE_IMMUTABLE");
   expect(signed.status).toBe(201);

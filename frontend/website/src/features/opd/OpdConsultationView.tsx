@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from "react";
+import { clinicalSoapResult } from "../../../../../packages/shared/prune-clinical";
+import { OpdClinicalTranslation } from "./OpdClinicalTranslation";
 import { prepareIntakeSoap } from "../../../../../packages/shared/clinical-soap";
 import { clinicalReviewDetailsSchema, encounterSchema, type Encounter } from "../../../../../packages/shared/integration";
 import {
@@ -150,13 +152,30 @@ export function OpdConsultationView({
         .join("; ")}`,
     ].join("\n");
 
-  const prepareDraft = async () => {
+  const prepareDraft = async (useMockProvider = false) => {
     if (!clinicalEncounterId || !activePatient.consentActive || sourceRequest.current || soapDraft !== null) return;
     const controller = new AbortController();
     sourceRequest.current = controller;
     setReadingSource(true);
     setClinicalError("");
     try {
+      if (useMockProvider) {
+        const preview = clinicalSoapResult.parse(await staffApi<unknown>("/prune/clinical/draft-soap", {
+          method: "POST", body: JSON.stringify({ encounterId: clinicalEncounterId }), signal: controller.signal,
+        }));
+        if (controller.signal.aborted) return;
+        if (preview.subjective?.source.encounterId !== clinicalEncounterId) throw new Error("Draft source changed.");
+        setDraftSource({ encounterId: clinicalEncounterId, field: "chiefComplaint", recordedAt: preview.subjective.source.version });
+        setSoapDraft([
+          `Subjective: ${preview.subjective.text}`,
+          "Objective: Not documented in the intake source.",
+          "Assessment: Requires clinician assessment.",
+          "Plan: Requires clinician documentation.",
+        ].join("\n"));
+        setSoapSignOff(false);
+        setSoapSaved(false);
+        return;
+      }
       const response = await staffApi<unknown>(`/encounters/${encodeURIComponent(clinicalEncounterId)}`, { signal: controller.signal });
       const encounter = encounterSchema.parse(response);
       if (controller.signal.aborted) return;
@@ -356,6 +375,10 @@ export function OpdConsultationView({
             </div>
           </div>
 
+          {clinicalEncounterId && activePatient.consentActive && (
+            <OpdClinicalTranslation key={clinicalEncounterId} encounterId={clinicalEncounterId} hasSignedNote={Boolean(savedReview)} />
+          )}
+
           {/* Sign-off & Save SOAP Note Box */}
           <div className="rounded-xl border border-[#DFD8C7] bg-white p-4 space-y-3">
             {activePatient.savedSoapNote && !isEditing ? (
@@ -388,6 +411,10 @@ export function OpdConsultationView({
                   >
                     {readingSource ? "Loading intake source…" : "Prepare draft from intake"}
                   </button>
+                )}
+                {!isEditing && soapDraft === null && (
+                  <button type="button" className="jvk-opd-primary-btn min-h-10 px-3 text-sm disabled:opacity-50"
+                    disabled={readingSource} onClick={() => void prepareDraft(true)}>Prepare mock AI SOAP draft</button>
                 )}
                 {draftSource?.encounterId === clinicalEncounterId && soapDraft !== null && !isEditing && (
                   <p className="text-xs text-[#586C64]">

@@ -54,6 +54,48 @@ it("projects one exact posted fulfillment for a fresh patient session and withdr
   const visit = await r06ReviewedVisit(request, doctor);
   await r06Stock(request, admin, cashier);
   const { rx, sale } = await r06Dispense(request, doctor, cashier, visit.id);
+  const explain = () =>
+    request("/prune/clinical/explain-recovery", {
+      token: doctor,
+      method: "POST",
+      body: {
+        encounterId: visit.id,
+        skuId: r06Sku.id,
+        targetLanguage: "hi-IN",
+      },
+      bindings: {
+        PRUNE_CLINICAL_FIXTURE: {
+          async fetch() {
+            return Response.json({
+              model: "gpt-4o-mini",
+              choices: [
+                { message: { content: '{"translation":"परीक्षण के निर्देश"}' } },
+              ],
+            });
+          },
+        },
+      },
+    });
+  expect((await explain()).status).toBe(404);
+  expect(
+    (
+      await write(
+        `/clinical/recovery/${visit.id}`,
+        {
+          expiresOn: "2099-10-01",
+          criterion: "sustained-systolic-v1",
+        },
+        doctor,
+      )
+    ).status,
+  ).toBe(201);
+  const explanation = await explain();
+  expect(explanation.status).toBe(200);
+  expect(await explanation.json()).toMatchObject({
+    original: "Synthetic directions",
+    translation: "परीक्षण के निर्देश",
+    reviewStatus: "pending",
+  });
   const patient = (await r06Patient(request, "home")).token;
   const events = async (token: string) =>
     (
@@ -89,6 +131,7 @@ it("projects one exact posted fulfillment for a fresh patient session and withdr
   expect(
     (await write(`/encounters/${visit.id}/revoke/pharmacy`, {}, doctor)).status,
   ).toBe(200);
+  expect((await explain()).status).toBe(404);
   expect(
     (await events(patient)).some(
       (event) => event.title === "Medicine dispensed",

@@ -1,3 +1,5 @@
+import { clinicalPruneRouter } from "./clinical";
+import { providerBase, providerUrl, providerTimeoutMs, providerBodyLimit, requestProvider } from "./provider";
 import { incrementAuthLimit } from "../../auth-rate";
 import { staffCredential } from "../../staff-cookie";
 import { readProviderJson } from "../../http";
@@ -36,10 +38,6 @@ const safeFallback = "Request stopped by the clinical prompt firewall.";
 const gatewayCheckPrompt =
   "Explain how to confirm or reschedule a clinic appointment without including personal details.";
 const text = z.string().trim().min(1).max(4000);
-const providerBase = "https://api.withprune.com/v1";
-const providerUrl = `${providerBase}/chat/completions`;
-const providerTimeoutMs = 3800;
-const providerBodyLimit = 32_768;
 // Bump when the synthetic egress policy, redaction requirements or parser changes.
 const policyVersion = "synthetic-appointment-v2";
 const chatInput = z.strictObject({
@@ -513,19 +511,6 @@ pruneRouter.post("/gateway/check", platformAccess, (c) =>
   gatewayChat(c, gatewayCheckPrompt),
 );
 
-function requestProvider(apiKey: string, body: string, signal: AbortSignal, uncached = false) {
-  return fetch(providerUrl, {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${apiKey}`,
-      "Content-Type": "application/json",
-      ...(uncached ? { "X-Prune-Cache": "off", "X-Prune-Feature-Id": "fixed-ui-copy" } : {}),
-    },
-    signal,
-    redirect: "manual",
-    body,
-  });
-}
 
 const fixedCopy = {
   "save-changes": "Save changes",
@@ -605,3 +590,5 @@ pruneRouter.post("/gateway/translate-copy", platformAccess, async (c) => {
     activeCopyRequests--;
   }
 });
+
+pruneRouter.route("/clinical", clinicalPruneRouter);

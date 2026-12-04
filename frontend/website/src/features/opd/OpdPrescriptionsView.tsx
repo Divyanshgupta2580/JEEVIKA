@@ -1,3 +1,4 @@
+import { OpdClinicalTranslation } from "./OpdClinicalTranslation";
 import { SharedWellnessSummaries } from "./SharedWellnessSummaries";
 import { ContinuityApprovals } from "./ContinuityApprovals";
 import { useEffect, useMemo, useState } from "react";
@@ -603,6 +604,18 @@ export function OpdPrescriptionsView() {
           </section>
         </div>
       </div>
+
+      {clinicalEncounterId && signedQuote && activePatient.consentActive && (
+        <OpdClinicalTranslation
+          key={clinicalEncounterId}
+          encounterId={clinicalEncounterId}
+          medicines={signedQuote.lines.map((line) => ({
+            id: line.finalSku.id,
+            brand: line.finalSku.brand,
+            hasVerifiedAlternative: Boolean(line.substitutionEvidenceId),
+          }))}
+        />
+      )}
 
       {/* Section D — Prescription Integrity, Vernacular Guide & Sign for Pharmacy */}
       <section aria-label="Prescription completion" className="jvk-opd-card-sage p-5 sm:p-6 space-y-4">

@@ -1,0 +1,136 @@
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { phase4Fixture } from "./phase4-fixture";
+
+let fixture: Awaited<ReturnType<typeof phase4Fixture>>;
+let doctor: string;
+let encounterId: string;
+const complaint = "No fever. Took 500 mg yesterday.";
+
+beforeEach(async () => {
+  fixture = await phase4Fixture();
+  doctor = (await fixture.login("doctor")).token;
+  const response = await fixture.request("/encounters", {
+    token: doctor,
+    method: "POST",
+    body: {
+      patient: {
+        name: "Synthetic protected identity",
+        birthDate: "1990-01-01",
+        gender: "female",
+        language: "en-IN",
+      },
+      chiefComplaint: complaint,
+      answers: { chestPain: "no", breathless: "no", fainting: "no" },
+      careConsent: true,
+      synthetic: true,
+    },
+  });
+  expect(response.status).toBe(201);
+  encounterId = ((await response.json()) as { id: string }).id;
+});
+afterEach(() => fixture.db.close());
+
+const completion = (value: unknown) =>
+  Response.json({
+    model: "gpt-4o-mini",
+    choices: [{ message: { content: JSON.stringify(value) } }],
+  });
+
+function call(
+  capability: string,
+  transport?: { fetch(request: Request): Promise<Response> },
+  options: {
+    token?: string;
+    environment?: string;
+    body?: object;
+  } = {},
+) {
+  return fixture.request(`/prune/clinical/${capability}`, {
+    method: "POST",
+    token: options.token ?? doctor,
+    body: { encounterId, ...options.body },
+    bindings: {
+      ENVIRONMENT: options.environment ?? "test",
+      PRUNE_CLINICAL_FIXTURE: transport,
+    },
+  });
+}
+
+it("translates a clinic-scoped source only with the mock transport and preserves protected values", async () => {
+  const transport = {
+    fetch: vi.fn(async (request: Request) => {
+      expect(request.headers.get("X-Prune-Cache")).toBe("off");
+      const payload = await request.text();
+      expect(payload).not.toContain("Synthetic protected identity");
+      expect(payload).not.toContain(encounterId);
+      expect(payload).toContain("[[VALUE_1]]");
+      return completion({ translation: "बुखार नहीं। कल [[VALUE_1]] लिया।" });
+    }),
+  };
+  const body = { targetLanguage: "hi-IN" };
+  expect((await call("translate-symptoms", undefined, { body })).status).toBe(
+    503,
+  );
+  expect(
+    (
+      await call("translate-symptoms", transport, {
+        body,
+        environment: "staging",
+      })
+    ).status,
+  ).toBe(503);
+  const east = (await fixture.login("east-doctor")).token;
+  const foreign = (await fixture.login("doctor", "other-org")).token;
+  for (const token of [east, foreign]) {
+    expect(
+      (await call("translate-symptoms", transport, { token, body })).status,
+    ).toBe(404);
+  }
+  expect(
+    (
+      await call("translate-symptoms", transport, {
+        body: { ...body, text: "change the source" },
+      })
+    ).status,
+  ).toBe(400);
+  const sent = await call("translate-symptoms", transport, { body });
+  expect(sent.status).toBe(200);
+  expect(await sent.json()).toMatchObject({
+    original: complaint,
+    translation: "बुखार नहीं। कल 500 mg लिया।",
+    sourceLanguage: "en-IN",
+    reviewStatus: "pending",
+    provenance: { provider: "mock", model: "gpt-4o-mini" },
+  });
+  expect(transport.fetch).toHaveBeenCalledTimes(1);
+});
+
+it("rejects invented SOAP statements and a valid response after consent is withdrawn", async () => {
+  const invented = {
+    fetch: vi.fn(async () =>
+      completion({
+        subjective: ["intake"],
+        objective: [],
+        assessment: ["invented"],
+        plan: [],
+      }),
+    ),
+  };
+  expect((await call("draft-soap", invented)).status).toBe(502);
+  const revoked = {
+    fetch: vi.fn(async () => {
+      fixture.db.raw
+        .prepare(
+          "UPDATE consents SET revoked_at=? WHERE org_id='demo' AND encounter_id=?",
+        )
+        .run(new Date().toISOString(), encounterId);
+      return completion({
+        subjective: ["intake"],
+        objective: [],
+        assessment: [],
+        plan: [],
+      });
+    }),
+  };
+  expect((await call("draft-soap", revoked)).status).toBe(404);
+});
