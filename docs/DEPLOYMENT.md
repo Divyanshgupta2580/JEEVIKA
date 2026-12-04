@@ -183,3 +183,18 @@ verified against this entry.
 OSV-Scanner applies npm-registry ranges to this CDN package. This disposition
 covers only the two matches above for the exact artifact. Keep raw scanner
 output and the CI scanner enabled. [OSV-Scanner issue](https://github.com/google/osv-scanner/issues/3073)
+
+## PRUNE fixed interface translation review
+
+`POST /api/v1/prune/gateway/translate-copy` accepts a fixed copy key and one
+of the configured Hindi, Punjabi, Tamil, or Telugu targets. Platform admins
+receive draft text for review. The website continues to serve checked-in
+dictionaries. This route has no clinical inputs or patient data.
+
+The route defaults to unavailable. In a synthetic sandbox, it requires the
+existing `PRUNE_SANDBOX_ENABLED` binding, the approved vendor endpoint and
+`PRUNE_MODEL=gpt-4o-mini`, plus a `PRUNE_COPY_DAILY_LIMIT` between 1 and 20.
+An account owner must verify the allowed model, configure an approved upstream
+spending policy, and authorize activation before any live use. A local request
+quota does not cap the upstream provider's bill. The route requests no provider
+caching and rejects unexpected model IDs. The verified tests use mocked fetch.

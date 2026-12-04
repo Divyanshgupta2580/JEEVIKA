@@ -1,3 +1,5 @@
+import { incrementAuthLimit } from "../../auth-rate";
+import { staffCredential } from "../../staff-cookie";
 import { readProviderJson } from "../../http";
 import { Hono, type Context } from "hono";
 import { HTTPException } from "hono/http-exception";
@@ -51,6 +53,7 @@ const previewInput = z
   })
   .strict();
 const providerResponse = z.object({
+  model: z.string().max(120).optional(),
   choices: z.array(
     z.object({
       message: z.object({ content: z.string().trim().min(1).max(5000) }),
@@ -411,9 +414,10 @@ async function readGeneration(c: GatewayContext) {
 
 async function currentAuthorization(c: GatewayContext): Promise<200 | 401 | 403 | 503> {
   const principal = c.get("principal");
-  const bearer = c.req.header("Authorization") ?? "";
+  const token = staffCredential(c)?.token;
+  if (!token) return 401;
   try {
-    const session = await validateStaffSession(c.env, bearer.slice(7));
+    const session = await validateStaffSession(c.env, token);
     if (!session) return 401;
     const current = session.principal;
     return current.role === "SUPER_ADMIN" && current.orgId === principal.orgId &&
@@ -444,13 +448,7 @@ async function resolveMiss(
   let rateLimited = false;
   let result: Extract<GatewayResult, { kind: "upstream" }>;
   try {
-    const upstream = await fetch(providerUrl, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
-      signal: AbortSignal.any([timeout, deadline]),
-      redirect: "manual",
-      body,
-    });
+    const upstream = await requestProvider(apiKey, body, AbortSignal.any([timeout, deadline]));
     if (!upstream.ok) {
       rateLimited = upstream.status === 429;
       void upstream.body?.cancel().catch(() => {});
@@ -514,3 +512,96 @@ pruneRouter.post("/gateway/chat", platformAccess, async (c) => {
 pruneRouter.post("/gateway/check", platformAccess, (c) =>
   gatewayChat(c, gatewayCheckPrompt),
 );
+
+function requestProvider(apiKey: string, body: string, signal: AbortSignal, uncached = false) {
+  return fetch(providerUrl, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${apiKey}`,
+      "Content-Type": "application/json",
+      ...(uncached ? { "X-Prune-Cache": "off", "X-Prune-Feature-Id": "fixed-ui-copy" } : {}),
+    },
+    signal,
+    redirect: "manual",
+    body,
+  });
+}
+
+const fixedCopy = {
+  "save-changes": "Save changes",
+  "try-again": "Try again",
+  "language-preference": "Language preference",
+} as const;
+const locales = {
+  "hi-IN": { label: "Hindi", script: /\p{Script=Devanagari}/u },
+  "pa-IN": { label: "Punjabi", script: /\p{Script=Gurmukhi}/u },
+  "ta-IN": { label: "Tamil", script: /\p{Script=Tamil}/u },
+  "te-IN": { label: "Telugu", script: /\p{Script=Telugu}/u },
+} as const;
+const copyInput = z.strictObject({
+  key: z.enum(["save-changes", "try-again", "language-preference"]),
+  locale: z.enum(["hi-IN", "pa-IN", "ta-IN", "te-IN"]),
+});
+const copyOutput = z.strictObject({
+  translation: z.string().trim().min(1).max(160).regex(/^[\p{L}\p{M} .!?।]+$/u),
+});
+const copyVersion = "fixed-ui-copy-v1";
+let activeCopyRequests = 0;
+
+pruneRouter.post("/gateway/translate-copy", platformAccess, async (c) => {
+  const start = performance.now();
+  const input = await phase4Body(c.req.raw, copyInput);
+  const limitText = c.env.PRUNE_COPY_DAILY_LIMIT ?? "";
+  const limit = /^[1-9][0-9]?$/.test(limitText) ? Number(limitText) : 0;
+  const model = c.env.PRUNE_MODEL;
+  const apiKey = c.env.PRUNE_API_KEY?.trim();
+  if (!configured(c) || !apiKey || model !== "gpt-4o-mini" || limit < 1 || limit > 20) {
+    return gatewayUnavailable(c);
+  }
+  if (activeCopyRequests >= 2) return c.json({ error: "Translation capacity reached." }, 429);
+
+  const original = fixedCopy[input.key];
+  const target = locales[input.locale];
+  activeCopyRequests++;
+  try {
+    const db = scopedDb(c);
+    const actor = c.get("principal").userId;
+    if (!await incrementAuthLimit(db, "prune-copy-actor", actor, 2, 60_000) ||
+        !await incrementAuthLimit(db, "prune-copy-org", "fixed-interface", limit, 86_400_000)) {
+      await recordEvent(c, "copy:budget-exhausted", start);
+      return c.json({ error: "Translation budget reached." }, 429);
+    }
+    const signal = AbortSignal.any([c.req.raw.signal, AbortSignal.timeout(providerTimeoutMs)]);
+    const upstream = await requestProvider(apiKey, JSON.stringify({
+      model,
+      stream: false,
+      max_tokens: 120,
+      response_format: { type: "json_object" },
+      messages: [
+        { role: "system", content: "Translate fixed application interface copy. Return JSON with only the translation field." },
+        { role: "user", content: JSON.stringify({ original, targetLanguage: target.label }) },
+      ],
+    }), signal, true);
+    if (!upstream.ok) {
+      void upstream.body?.cancel().catch(() => {});
+      throw new Error("Provider unavailable");
+    }
+    const data = providerResponse.parse(await readProviderJson(upstream, providerBodyLimit));
+    const output = copyOutput.parse(JSON.parse(data.choices[0]?.message.content ?? ""));
+    if (data.choices.length !== 1 || data.model !== model || !target.script.test(output.translation) || signal.aborted)
+      throw new Error("Provider result outside the copy policy");
+    await recordEvent(c, "copy:validated", start);
+    const authorization = await currentAuthorization(c);
+    if (authorization !== 200) return c.json({ error: "Translation access changed." }, authorization);
+    if (signal.aborted) return gatewayUnavailable(c);
+    return c.json({
+      key: input.key, original, translation: output.translation, locale: input.locale, reviewStatus: "draft",
+      provenance: { model: data.model, promptVersion: copyVersion, generatedAt: new Date().toISOString() },
+    });
+  } catch {
+    await recordEvent(c, "copy:unavailable", start);
+    return gatewayUnavailable(c);
+  } finally {
+    activeCopyRequests--;
+  }
+});

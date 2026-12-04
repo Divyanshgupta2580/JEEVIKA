@@ -191,6 +191,7 @@ const staffRoutes = new Set([
   "POST /prune/firewall/simulate-injection",
   "POST /prune/gateway/chat",
   "POST /prune/gateway/check",
+  "POST /prune/gateway/translate-copy",
   "POST /prune/redaction/preview",
   "GET /prune/status",
   "GET /prune/telemetry",

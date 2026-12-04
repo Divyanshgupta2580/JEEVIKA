@@ -14,6 +14,7 @@ export type Env = {
   ORGANIZATION_OWNERS?: string;
   PRUNE_API_KEY?: string;
   PRUNE_SANDBOX_ENABLED?: string;
+  PRUNE_COPY_DAILY_LIMIT?: string;
   PRUNE_BASE_URL?: string;
   PRUNE_MODEL?: string;
   ASSETS?: { fetch(request: Request): Promise<Response> };

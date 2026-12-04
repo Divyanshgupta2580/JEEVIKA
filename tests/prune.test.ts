@@ -783,3 +783,119 @@ describe("POS inventory invariants", () => {
     expect(res.status).toBe(409);
   });
 });
+
+it("offers a bounded, uncached translation review for fixed interface keys", async () => {
+  const bindings = {
+    PRUNE_SANDBOX_ENABLED: "true",
+    PRUNE_COPY_DAILY_LIMIT: "1",
+    PRUNE_API_KEY: "fixture-transport-only",
+    PRUNE_MODEL: "gpt-4o-mini",
+  };
+  const transport = vi.fn(async () =>
+    Response.json({
+      model: "gpt-4o-mini",
+      choices: [{ message: { content: '{"translation":"परिवर्तन सहेजें"}' } }],
+    }),
+  );
+  vi.stubGlobal("fetch", transport);
+  try {
+    const path = "/prune/gateway/translate-copy";
+    const post = (token: string, body: unknown, options = bindings) =>
+      fixture.request(path, { token, method: "POST", body, bindings: options });
+    const input = { key: "save-changes", locale: "hi-IN" };
+    expect((await post(doctor, input)).status).toBe(403);
+    expect(
+      (await post(superAdmin, { ...input, text: "unapproved" })).status,
+    ).toBe(400);
+    expect(
+      (
+        await post(superAdmin, input, {
+          ...bindings,
+          PRUNE_COPY_DAILY_LIMIT: "0",
+        })
+      ).status,
+    ).toBe(503);
+    expect(transport).not.toHaveBeenCalled();
+    const response = await post(superAdmin, input);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      original: "Save changes",
+      translation: "परिवर्तन सहेजें",
+      locale: "hi-IN",
+      reviewStatus: "draft",
+      provenance: { model: "gpt-4o-mini", promptVersion: "fixed-ui-copy-v1" },
+    });
+    expect(transport).toHaveBeenCalledExactlyOnceWith(
+      "https://api.withprune.com/v1/chat/completions",
+      expect.objectContaining({
+        redirect: "manual",
+        headers: expect.objectContaining({ "X-Prune-Cache": "off" }),
+      }),
+    );
+    expect((await post(superAdmin, input)).status).toBe(429);
+    expect(transport).toHaveBeenCalledTimes(1);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+it("rejects malformed output, unexpected models, and provider failures on fixed copy", async () => {
+  const bindings = {
+    PRUNE_SANDBOX_ENABLED: "true",
+    PRUNE_COPY_DAILY_LIMIT: "8",
+    PRUNE_API_KEY: "fixture-transport-only",
+    PRUNE_MODEL: "gpt-4o-mini",
+  };
+  const ask = (token: string, grant?: string) =>
+    fixture.request("/prune/gateway/translate-copy", {
+      token,
+      method: "POST",
+      body: { key: "try-again", locale: "ta-IN" },
+      bindings: grant
+        ? { ...bindings, PLATFORM_SUPER_ADMINS: grant }
+        : bindings,
+    });
+  const transport = vi
+    .fn()
+    .mockResolvedValueOnce(
+      Response.json({
+        model: "gpt-4o-mini",
+        choices: [
+          { message: { content: '{"translation":"retry <b>now</b>"}' } },
+        ],
+      }),
+    )
+    .mockResolvedValueOnce(
+      Response.json({
+        model: "unapproved",
+        choices: [{ message: { content: '{"translation":"மீண்டும் முயலுங்கள்"}' } }],
+      }),
+    )
+    .mockResolvedValueOnce(new Response(null, { status: 503 }));
+  vi.stubGlobal("fetch", transport);
+  try {
+    // Use fresh actors from isolated D1 state so previous quota tests cannot affect this test.
+    const isolated = await phase4Fixture();
+    try {
+      const admin = (await isolated.login("admin")).token;
+      const post = (token: string) =>
+        isolated.request("/prune/gateway/translate-copy", {
+          token,
+          method: "POST",
+          body: { key: "try-again", locale: "ta-IN" },
+          bindings,
+        });
+      expect((await post(admin)).status).toBe(503);
+      expect((await post(admin)).status).toBe(503);
+      expect((await post(admin)).status).toBe(429);
+    } finally {
+      isolated.db.close();
+    }
+    const unavailable = await ask(foreignAdmin);
+    expect(unavailable.status).toBe(403);
+    expect((await ask(foreignAdmin, "other-org/admin")).status).toBe(503);
+    expect(transport).toHaveBeenCalledTimes(3);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
