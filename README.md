@@ -525,7 +525,7 @@ JEEVIKA/
 ├── apps/                        # Legacy/compatibility web & API entrypoints
 ├── backend/
 │   ├── local/                   # Local SQLite WAL server & migration runner
-│   ├── migrations/              # 24 SQL migrations (0001 through 0024)
+│   ├── migrations/              # 25 SQL migrations (0001 through 0025)
 │   ├── src/
 │   │   ├── api-access.ts        # Explicit route access & tenant boundary middleware
 │   │   ├── db/                  # tenantDb(org_id) wrapper
@@ -615,7 +615,9 @@ flutter run
 - **Public Frontend (Vercel):** [`https://jeevika-beta.vercel.app/`](https://jeevika-beta.vercel.app/)
 - **Backend API (Cloudflare Worker):** [`https://jeevika-api.jeevika-health.workers.dev/healthz`](https://jeevika-api.jeevika-health.workers.dev/healthz)
 - **Deployment Boundaries:** Git auto-deploy is disabled in Vercel rewrite configs; hosted previews are blocked until a dedicated staging Worker, D1 database, and provider sandbox are provisioned.
-- **Release Parity:** Local security hardening commits on `codex/controlled-release` (through `7b0e9d9` and migrations `0020`–`0024`) are **ahead of** the public hosted demo and require controlled promotion per [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md). Free-tier Cloudflare D1/Worker quotas and provider limits apply.
+- **Local candidate capabilities:** The consolidated Worker supports opt-in staff and patient HttpOnly cookie sessions on a verified HTTPS origin. The doctor workspace can prepare a source-linked local intake draft, and patient recovery shows the original signed instructions. New medicine substitutions require catalogue evidence and clinician sign-off.
+- **PRUNE:** Fixed interface translation drafts for Hindi, Punjabi, Tamil and Telugu passed mocked provider tests. Live provider processing remains disabled. Patient text, SOAP drafts and recovery instructions stay local.
+- **Release Parity:** Local security hardening commits on `codex/controlled-release` (including migrations `0020`–`0025`) are **ahead of** the public hosted demo and require controlled promotion per [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md). Free-tier Cloudflare D1/Worker quotas and provider limits apply.
 
 ---
 

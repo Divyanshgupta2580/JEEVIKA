@@ -198,3 +198,52 @@ An account owner must verify the allowed model, configure an approved upstream
 spending policy, and authorize activation before any live use. A local request
 quota does not cap the upstream provider's bill. The route requests no provider
 caching and rejects unexpected model IDs. The verified tests use mocked fetch.
+
+## Isolated synthetic Worker rehearsal
+
+Migration `0025_verified_medicine_substitutions.sql` adds catalogue evidence
+records tied to the exact original and substitute SKUs in one organization.
+Existing signed prescriptions and their stock allocations remain intact.
+Apply the migration before starting this Worker. The catalogue exposes an
+alternative for review only when its verified record is current. A clinician
+still reviews and signs the exact SKU. Revocation prevents new approvals,
+while existing signed records preserve their original provenance. There are
+no approved real-world substitution records bundled in this release.
+
+Before running any hosted command, record the account owner’s verification of
+free-plan eligibility, billing limits, branch routing and the staging
+configuration. Use a dedicated Worker named `jeevika-synthetic-*` with a
+matching HTTPS `workers.dev` hostname, its own D1 and optional CBC bucket,
+and no production data, routes, service bindings, queue consumers, or provider
+secrets. Keep the PRUNE sandbox flag absent for the core release. Run the
+guard on the staging JSON inside `.local/` and verify the actual account and
+secret bindings in the Cloudflare dashboard.
+
+Run the following only from the exact reviewed SHA after the hosted gates
+are open. Use a populated disposable copy of the synthetic 0018 fixture.
+The approved staging config supplies the destination, so keep it separate
+from the production configuration.
+
+```sh
+set -eu
+STAGING_CONFIG=.local/wrangler.synthetic.json
+export STAGING_CONFIG
+node --import tsx scripts/prepare-integration-migrations.ts
+node --import tsx -e 'require("./scripts/local-worker-config.ts").assertSyntheticWorkerConfig(process.env.STAGING_CONFIG)'
+npx --no-install wrangler d1 time-travel info DB --config "$STAGING_CONFIG"
+npx --no-install wrangler d1 migrations list DB --remote --config "$STAGING_CONFIG"
+npx --no-install wrangler d1 migrations apply DB --remote --config "$STAGING_CONFIG"
+npx --no-install wrangler d1 migrations list DB --remote --config "$STAGING_CONFIG"
+VITE_API_URL=/api/v1 VITE_STAFF_COOKIE_AUTH=true VITE_PATIENT_COOKIE_AUTH=true npm run integration:build
+STAGING_REVISION=$(git rev-parse HEAD)
+npx --no-install wrangler deploy --config "$STAGING_CONFIG" --dry-run --outdir dist/synthetic-worker
+npx --no-install wrangler deploy --config "$STAGING_CONFIG" --define "JEEVIKA_BUILD_REVISION:\"$STAGING_REVISION\""
+```
+
+Confirm the prior deployment ID, current D1 ledger, public source revision,
+and frontend/Worker/schema identity. For the recovery drill, restore the
+pre-migration bookmark only against disposable synthetic D1, confirm schema,
+journal and stock counts, then reapply and verify migrations. Keep the live
+deployment enabled until the replacement passes. If a promoted build fails,
+use a previous compatible Worker version or deploy a verified forward fix.
+Do not restore shared data while writes are active. [Cloudflare D1 commands](https://developers.cloudflare.com/workers/wrangler/commands/d1/) · [Time Travel](https://developers.cloudflare.com/d1/reference/time-travel/)
