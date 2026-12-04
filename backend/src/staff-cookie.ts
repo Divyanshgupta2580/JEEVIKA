@@ -11,13 +11,21 @@ export function staffCookieOriginAllowed(c: StaffContext): boolean {
   return cookieOriginAllowed(c.req.raw, c.env?.STAFF_COOKIE_AUTH, c.env?.PUBLIC_ORIGIN);
 }
 
+export function isCrossSiteFetch(request: Request): boolean {
+  const site = request.headers.get("Sec-Fetch-Site")?.trim().toLowerCase();
+  return site === "cross-site";
+}
+
 export function cookieOriginAllowed(request: Request, enabled?: string, publicOrigin?: string) {
   const url = new URL(request.url);
   if (enabled !== "true" || url.protocol !== "https:" || publicOrigin !== url.origin) return false;
+  if (isCrossSiteFetch(request)) return false;
   const origin = request.headers.get("Origin") ?? undefined;
+  const site = request.headers.get("Sec-Fetch-Site")?.trim().toLowerCase();
   if (request.method === "GET" || request.method === "HEAD") {
     return origin === undefined || origin === url.origin;
   }
+  if (site && site !== "same-origin") return false;
   return origin === url.origin;
 }
 

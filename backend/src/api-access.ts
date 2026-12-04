@@ -8,6 +8,8 @@ import { getStaffPrincipal } from "./staff-access";
 import { patientCookieRequested, patientCredential } from "./patient-cookie";
 import { validatePatientSession } from "./patient-session";
 import { sessionOrgId } from "./security";
+import { isCrossSiteFetch } from "./staff-cookie";
+import { clinicalOriginAllowed } from "./staff-session";
 
 type Access = "public" | "fixture" | "unavailable" | "demo" | "staff" | "patient" | "record";
 
@@ -19,6 +21,10 @@ const publicRoutes = new Set([
   "POST /auth/password-reset/request",
   "POST /auth/password-reset/confirm",
   "POST /auth/login",
+  "POST /auth/mfa/verify",
+  "GET /auth/webauthn/capabilities",
+  "POST /auth/webauthn/authenticate/options",
+  "POST /auth/webauthn/authenticate/verify",
   "POST /auth/patient/signup",
   "POST /auth/patient/login",
   "POST /auth/patient/logout",
@@ -60,9 +66,21 @@ const unavailable = new Set([
 ]);
 const staffRoutes = new Set([
   "POST /auth/logout",
+  "GET /auth/mfa/status",
+  "POST /auth/mfa/totp/enroll",
+  "POST /auth/mfa/totp/confirm",
+  "POST /auth/mfa/disable",
+  "POST /auth/step-up",
+  "GET /auth/webauthn/credentials",
+  "POST /auth/webauthn/register/options",
+  "POST /auth/webauthn/register/verify",
+  "POST /auth/webauthn/stepup/options",
+  "POST /auth/webauthn/stepup/verify",
+  "POST /auth/webauthn/credentials/:id/revoke",
   "GET /auth/sessions",
   "POST /auth/sessions/:id/revoke",
   "POST /auth/sessions/revoke-others",
+  "POST /auth/sessions/revoke-all",
   "POST /auth/sessions/rotate",
   "GET /auth/me",
   "GET /ayush/cases/:id",
@@ -215,6 +233,11 @@ const staffRoutes = new Set([
 ]);
 const patientRoutes = new Set([
   "GET /auth/patient/me",
+  "GET /auth/patient/sessions",
+  "POST /auth/patient/sessions/rotate",
+  "POST /auth/patient/sessions/revoke-others",
+  "POST /auth/patient/sessions/revoke-all",
+  "POST /auth/patient/sessions/:id/revoke",
   "POST /home/companion/check-in",
   "GET /home/companion/drift",
   "GET /home/companion/recovery-plan",
@@ -336,6 +359,9 @@ export const apiAccess: MiddlewareHandler<IntegrationContext> = async (c, next) 
     return c.json({ error: "CBC clinical workspace is not enabled" }, 503);
 
   c.header("Cache-Control", "private, no-store");
+  if (c.req.method !== "GET" && c.req.method !== "HEAD" && isCrossSiteFetch(c.req.raw)) {
+    throw new HTTPException(403, { message: "Cross-origin write rejected" });
+  }
   const auth = c.req.header("Authorization") ?? "";
   const token = auth.startsWith("Bearer ") ? auth.slice(7) : "";
   if (access === "patient" || (access === "record" && (sessionOrgId(token, "patient") || patientCookieRequested(c)))) {
@@ -347,6 +373,13 @@ export const apiAccess: MiddlewareHandler<IntegrationContext> = async (c, next) 
     const principal = await getStaffPrincipal(c);
     if (!principal) throw new HTTPException(401, { message: "Staff session required" });
     c.set("principal", principal);
+  }
+  if (
+    c.req.method !== "GET" &&
+    c.req.method !== "HEAD" &&
+    (isCrossSiteFetch(c.req.raw) || !clinicalOriginAllowed(c.req.raw, c.env))
+  ) {
+    throw new HTTPException(403, { message: "Cross-origin write rejected" });
   }
   return next();
 };

@@ -29,6 +29,12 @@ export const loginResponseSchema = z.object({
 export const staffCookieResponseSchema = loginResponseSchema
   .omit({ token: true })
   .strict();
+export const mfaChallengeResponseSchema = z.strictObject({
+  mfaRequired: z.literal(true),
+  challengeId: z.uuid(),
+  methods: z.array(z.enum(["totp", "recovery", "webauthn"])).min(1),
+  expiresAt: z.iso.datetime(),
+});
 export const staffCookieMarkerSchema = z.strictObject({
   key: z.uuid(),
   expiresAt: z.iso.datetime(),

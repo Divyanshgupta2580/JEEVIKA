@@ -4,6 +4,9 @@ import { getStaffPrincipal } from "./staff-access";
 import { staffCookieOriginAllowed, staffCredential, writeStaffCookie } from "./staff-cookie";
 import { apiCompatibility, sourceRevision } from "../../packages/shared/release-revision";
 import { sandboxCredentials, sandboxOrg } from "./modules/billing/razorpay";
+import { deriveDeviceMetadata, PRIVILEGED_STAFF_ROLES } from "./auth-crypto";
+import { staffMfaRouter } from "./modules/staff-mfa";
+import { webAuthnRouter } from "./modules/webauthn";
 import { billingRouter } from "./modules/billing";
 import { Hono, type Context } from "hono";
 import { cors } from "hono/cors";
@@ -113,6 +116,10 @@ export type Env = {
   PATIENT_SIGNUP_ORG?: string;
   PASSWORD_RECOVERY?: { fetch(request: Request): Promise<Response> };
   PUBLIC_ORIGIN?: string;
+  WEBAUTHN_RP_ID?: string;
+  WEBAUTHN_RP_NAME?: string;
+  ENFORCE_PRIVILEGED_MFA?: string;
+  ENFORCE_STEP_UP?: string;
   API_VERSION: string;
   CF_VERSION_METADATA?: { id: string };
   SARVAM_API_KEY?: string;
@@ -368,7 +375,10 @@ export function createIntegrationApp() {
     if (origin && (configuredBrowserOrigin(origin, c.env) || ALLOWED_ORIGINS.has(origin))) {
       c.header("Access-Control-Allow-Origin", origin);
       c.header("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS");
-      c.header("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Request-Id, X-Tenant-Id, X-Patient-Id, Idempotency-Key, X-Source-Retention-Consent");
+      c.header(
+        "Access-Control-Allow-Headers",
+        "Content-Type, Authorization, X-Request-Id, X-Tenant-Id, X-Patient-Id, Idempotency-Key, X-Source-Retention-Consent, X-Jeevika-Session, X-Jeevika-Device, X-Jeevika-Device-Id, X-Jeevika-Platform",
+      );
       c.header("Access-Control-Allow-Credentials", "true");
     }
     if (c.req.method === "OPTIONS") return c.body(null, 204);
@@ -478,16 +488,66 @@ export function createIntegrationApp() {
       throw new HTTPException(401, {
         message: "Invalid organization, email or password",
       });
+    const effectiveRole = effectiveStaffRole(c.env, input.orgId, user.id, user.role);
+    const [mfaFactor, passkeyCountRow] = await Promise.all([
+      db
+        .statement(
+          "SELECT verified FROM staff_mfa_factors WHERE org_id = :org AND user_id = ?",
+          user.id,
+        )
+        .first<{ verified: number }>(),
+      db
+        .statement(
+          `SELECT COUNT(*) AS count FROM webauthn_credentials
+           WHERE org_id = :org AND account_kind = 'staff' AND account_id = ? AND revoked_at IS NULL`,
+          user.id,
+        )
+        .first<{ count: number }>(),
+    ]);
+    if (mfaFactor?.verified === 1) {
+      const challengeId = crypto.randomUUID();
+      const challengeExpires = new Date(now.getTime() + 5 * 60_000).toISOString();
+      await db
+        .statement(
+          `INSERT INTO auth_challenges
+             (org_id, id, purpose, account_kind, account_id, challenge, expires_at, created_at)
+           VALUES (:org, ?, 'mfa_login', 'staff', ?, ?, ?, ?)`,
+          challengeId,
+          user.id,
+          challengeId,
+          challengeExpires,
+          now.toISOString(),
+        )
+        .run();
+      return c.json({
+        mfaRequired: true,
+        challengeId,
+        methods: [
+          "totp",
+          "recovery",
+          ...((passkeyCountRow?.count ?? 0) > 0 ? (["webauthn"] as const) : []),
+        ],
+        expiresAt: challengeExpires,
+      });
+    }
+    if (c.env.ENFORCE_PRIVILEGED_MFA === "true" && PRIVILEGED_STAFF_ROLES.has(effectiveRole)) {
+      throw new HTTPException(403, {
+        message: "MFA enrollment is required for privileged roles before sign-in",
+      });
+    }
     const token = `${input.orgId}.${newToken()}`;
     const expiresAt = new Date(now.getTime() + 3600000).toISOString();
+    const { deviceId, deviceLabel } = deriveDeviceMetadata(c.req.raw);
+    const nowIso = now.toISOString();
     const saved = await db.statement(
-      `INSERT INTO sessions (org_id,token_hash,user_id,expires_at)
-       SELECT u.org_id,?,u.id,? FROM users u
+      `INSERT INTO sessions (org_id,token_hash,user_id,expires_at,device_id,device_label,last_seen_at,amr_json)
+       SELECT u.org_id,?,u.id,?,?,?,?, '["pwd"]' FROM users u
        LEFT JOIN staff_clinic_roles r ON r.org_id=u.org_id AND r.clinic_id=u.clinic_id AND r.user_id=u.id
          AND ((r.role='CLINIC_ADMIN' AND u.role='CASHIER') OR (r.role='STAT_NURSE' AND u.role='NURSE'))
        WHERE u.org_id=:org AND u.id=? AND u.password_hash=? AND u.password_salt=?
          AND u.clinic_id=? AND COALESCE(r.role,u.role)=?`,
-      await tokenHash(token), expiresAt, user.id, hash, user.password_salt, user.clinic_id, user.role,
+      await tokenHash(token), expiresAt, deviceId, deviceLabel, nowIso,
+      user.id, hash, user.password_salt, user.clinic_id, user.role,
     ).run();
     if (saved.meta.changes !== 1)
       throw new HTTPException(401, { message: "Invalid organization, email or password" });
@@ -499,7 +559,7 @@ export function createIntegrationApp() {
         orgId: input.orgId,
         userId: user.id,
         clinicId: user.clinic_id,
-        role: effectiveStaffRole(c.env, input.orgId, user.id, user.role),
+        role: effectiveRole,
       },
     });
   });
@@ -540,12 +600,13 @@ export function createIntegrationApp() {
     const credential = staffCredential(c);
     const token = `${principal.orgId}.${newToken()}`;
     const [nextHash, currentHash] = await Promise.all([tokenHash(token), tokenHash(credential?.token ?? "")]);
+    const nowIso = new Date().toISOString();
     const session = await integrationTenantDb({ db: c.env.DB, orgId: principal.orgId })
       .statement(
-        `UPDATE sessions SET token_hash = ?
+        `UPDATE sessions SET token_hash = ?, last_seen_at = ?, step_up_until = NULL
          WHERE org_id = :org AND user_id = ? AND token_hash = ? AND expires_at > ?
          RETURNING expires_at`,
-        nextHash, principal.userId, currentHash, new Date().toISOString(),
+        nextHash, nowIso, principal.userId, currentHash, nowIso,
       )
       .first<{ expires_at: string }>();
     if (!session) throw new HTTPException(401, { message: "Session expired or revoked" });
@@ -2043,6 +2104,8 @@ v1.route("/home/companion", companionRouter);
 v1.route("/patient", patientProfileRouter);
 v1.route("/maritime", maritimeRouter);
 v1.route("/prune", pruneRouter);
+v1.route("/auth", staffMfaRouter);
+v1.route("/auth/webauthn", webAuthnRouter);
 v1.route("/auth/sessions", staffSessionRouter);
 v1.route("/ayush", ayushRouter);
 

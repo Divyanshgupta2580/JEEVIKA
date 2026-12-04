@@ -14,7 +14,10 @@ export async function getStaffPrincipal(c: Context<IntegrationContext>) {
   if (principal) return principal;
   const credential = staffCredential(c);
   if (!c.env?.DB || !credential) return null;
-  return (await validateStaffSession(c.env, credential.token))?.principal ?? null;
+  const validated = await validateStaffSession(c.env, credential.token);
+  if (!validated) return null;
+  c.set("staffSessionAuth", validated.sessionAuth);
+  return validated.principal;
 }
 
 export function staffAccess(

@@ -1,6 +1,17 @@
 import type { Principal } from "../../packages/shared/integration";
 import type { Database } from "./database";
 import type { PatientSession } from "./patient-session";
+
+export type StaffSessionAuth = {
+  tokenHash: string;
+  expiresAt: string;
+  amr: string[];
+  stepUpUntil: string | null;
+  mfaVerified: boolean;
+  deviceId: string | null;
+  deviceLabel: string | null;
+};
+
 export type Env = {
   DB: Database;
   ENVIRONMENT: string;
@@ -10,6 +21,10 @@ export type Env = {
   PUBLIC_ORIGIN?: string;
   STAFF_COOKIE_AUTH?: string;
   PATIENT_COOKIE_AUTH?: string;
+  WEBAUTHN_RP_ID?: string;
+  WEBAUTHN_RP_NAME?: string;
+  ENFORCE_PRIVILEGED_MFA?: string;
+  ENFORCE_STEP_UP?: string;
   PLATFORM_SUPER_ADMINS?: string;
   ORGANIZATION_OWNERS?: string;
   PRUNE_API_KEY?: string;
@@ -34,5 +49,11 @@ export type Env = {
 };
 export type IntegrationContext = {
   Bindings: Env;
-  Variables: { principal: Principal; patientSession?: PatientSession; requestId: string; cbcSourceAvailable?: boolean };
+  Variables: {
+    principal: Principal;
+    staffSessionAuth?: StaffSessionAuth;
+    patientSession?: PatientSession;
+    requestId: string;
+    cbcSourceAvailable?: boolean;
+  };
 };

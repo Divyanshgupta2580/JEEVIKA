@@ -20,8 +20,12 @@ import {
   intakeSchema,
   type Principal,
   loginResponseSchema,
+  staffCookieMarkerSchema,
+  staffCookieResponseSchema,
 } from "../../../packages/shared/integration";
+import { assertStaffCookieOrigin, CLOUDFLARE_API_BASE, staffCookieSession } from "./lib/api";
 import { closeDataSocket, socketRequest } from "./lib/dataSocket";
+import { publishSessionSync, subscribeSessionSync } from "./lib/sessionSync";
 import { formatWebsiteDateTime } from "./lib/localeFormat";
 import "./style.css";
 import "./design-system/workspace.css";
@@ -42,8 +46,29 @@ import { WebsiteLanguageSelect } from "./components/WebsiteLanguageSelect";
 import { startWebsiteLocalization } from "../../../packages/i18n/website";
 
 type Client = ReturnType<typeof integrationClient>;
-type ClinicalSession = z.infer<typeof loginResponseSchema>;
+type ClinicalSession = Omit<z.infer<typeof loginResponseSchema>, "token"> & {
+  token?: string;
+  key: string;
+};
 const clinicalSessionKey = "jeevika.clinician-session.v1";
+
+function writeClinicalSession(session: ClinicalSession) {
+  if (staffCookieSession) {
+    sessionStorage.setItem(
+      clinicalSessionKey,
+      JSON.stringify({ key: session.key, expiresAt: session.expiresAt }),
+    );
+  } else {
+    sessionStorage.setItem(
+      clinicalSessionKey,
+      JSON.stringify({
+        token: session.token,
+        expiresAt: session.expiresAt,
+        principal: session.principal,
+      }),
+    );
+  }
+}
 
 function privateRoute(route: string) {
   return route === "/clinician" || route === "/kiosk" || /^\/thread\/[\w-]+$/.test(route);
@@ -88,12 +113,36 @@ function Login({
     setBusy(true);
     const data = new FormData(event.currentTarget);
     try {
-      const session = await integrationClient().login({
-        orgId: String(data.get("organization")),
-        email: String(data.get("email")),
-        password: String(data.get("password")),
-      });
-      onLogin(session);
+      if (staffCookieSession) {
+        assertStaffCookieOrigin();
+        const res = await fetch(`${CLOUDFLARE_API_BASE}/auth/login`, {
+          method: "POST",
+          credentials: "same-origin",
+          headers: {
+            "Content-Type": "application/json",
+            "X-Jeevika-Session": "cookie",
+          },
+          body: JSON.stringify({
+            orgId: String(data.get("organization")),
+            email: String(data.get("email")),
+            password: String(data.get("password")),
+          }),
+        });
+        if (!res.ok) throw new Error("Staff sign-in failed.");
+        const parsed = staffCookieResponseSchema.parse(await res.json());
+        onLogin({
+          key: crypto.randomUUID(),
+          expiresAt: parsed.expiresAt,
+          principal: parsed.principal,
+        });
+      } else {
+        const session = await integrationClient().login({
+          orgId: String(data.get("organization")),
+          email: String(data.get("email")),
+          password: String(data.get("password")),
+        });
+        onLogin({ ...session, key: session.token });
+      }
     } catch (error) {
       setError(message(error));
     } finally {
@@ -764,20 +813,47 @@ function App() {
   const [navOpen, setNavOpen] = useState(false);
   const route = useRoute();
   const destination = useRef("/clinician");
-  const token = session?.token;
+  const token = session?.key;
   const lifetime = useMemo(() => new AbortController(), [token]);
   const expire = useCallback((currentToken: string) => {
     closeDataSocket(currentToken);
     sessionStorage.removeItem(clinicalSessionKey);
     setSession(null);
+    publishSessionSync("clinical", "logout");
   }, []);
-  const api = useMemo(() => integrationClient(token, fetch, token
-    ? async (path, method, body, key) => {
-      const response = await socketRequest(token, path, method, body, lifetime.signal, key);
-      if (response.status === 401) expire(token);
-      return response;
-    }
-    : undefined), [token, lifetime, expire]);
+  const api = useMemo(
+    () =>
+      integrationClient(
+        session?.token ?? "",
+        (input, init) =>
+          fetch(input, {
+            ...init,
+            ...(staffCookieSession ? { credentials: "same-origin" as const } : {}),
+            headers: {
+              ...(init?.headers ?? {}),
+              ...(staffCookieSession ? { "X-Jeevika-Session": "cookie" } : {}),
+            },
+          }),
+        token
+          ? async (path, method, body, key) => {
+              const response = await socketRequest(
+                token,
+                path,
+                method,
+                body,
+                lifetime.signal,
+                key,
+                undefined,
+                CLOUDFLARE_API_BASE,
+                staffCookieSession,
+              );
+              if (response.status === 401) expire(token);
+              return response;
+            }
+          : undefined,
+      ),
+    [session?.token, token, lifetime, expire],
+  );
 
   useEffect(() => startWebsiteLocalization(), []);
   useEffect(() => {
@@ -794,12 +870,29 @@ function App() {
     void (async () => {
       try {
         const raw = sessionStorage.getItem(clinicalSessionKey);
+        if (staffCookieSession) {
+          assertStaffCookieOrigin();
+          const marker = staffCookieMarkerSchema.parse(JSON.parse(raw ?? "null"));
+          if (Date.parse(marker.expiresAt) <= Date.now()) throw new Error("Clinical session expired");
+          const meResponse = await fetch(`${CLOUDFLARE_API_BASE}/auth/me`, {
+            credentials: "same-origin",
+            headers: { "X-Jeevika-Session": "cookie" },
+            cache: "no-store",
+            signal: AbortSignal.any([controller.signal, AbortSignal.timeout(10000)]),
+          });
+          if (!meResponse.ok) throw new Error("Clinical session invalid");
+          const principal = await meResponse.json() as Principal;
+          if (!controller.signal.aborted) {
+            setSession({ key: marker.key, expiresAt: marker.expiresAt, principal });
+          }
+          return;
+        }
         const saved = loginResponseSchema.parse(JSON.parse(raw ?? "null"));
         if (Date.parse(saved.expiresAt) <= Date.now()) throw new Error("Clinical session expired");
         const principal = await integrationClient(saved.token, (input, init) =>
           fetch(input, { ...init, signal: AbortSignal.any([controller.signal, AbortSignal.timeout(10000)]) })
         ).me();
-        if (!controller.signal.aborted) setSession({ ...saved, principal });
+        if (!controller.signal.aborted) setSession({ ...saved, key: saved.token, principal });
       } catch {
         if (!controller.signal.aborted) {
           sessionStorage.removeItem(clinicalSessionKey);
@@ -810,12 +903,20 @@ function App() {
     return () => controller.abort();
   }, []);
   useEffect(() => {
+    return subscribeSessionSync("clinical", (msg) => {
+      if (msg.action === "logout" || msg.action === "revoked") {
+        sessionStorage.removeItem(clinicalSessionKey);
+        setSession(null);
+      }
+    });
+  }, []);
+  useEffect(() => {
     if (!session) return;
-    const timer = window.setTimeout(() => expire(session.token), Math.max(0, Date.parse(session.expiresAt) - Date.now()));
+    const timer = window.setTimeout(() => expire(session.key), Math.max(0, Date.parse(session.expiresAt) - Date.now()));
     return () => {
       window.clearTimeout(timer);
       lifetime.abort();
-      closeDataSocket(session.token);
+      closeDataSocket(session.key);
     };
   }, [session, lifetime, expire]);
 
@@ -832,8 +933,9 @@ function App() {
     return (
       <Login
         onLogin={(authenticated) => {
-          sessionStorage.setItem(clinicalSessionKey, JSON.stringify(authenticated));
+          writeClinicalSession(authenticated);
           setSession(authenticated);
+          publishSessionSync("clinical", "login");
         }}
       />
     );

@@ -1,8 +1,12 @@
 import { Hono, type Context } from "hono";
 import { bodyLimit } from "hono/body-limit";
+import { z } from "zod";
+import { deriveDeviceMetadata } from "../../auth-crypto";
 import type { Env } from "../../context";
 import { tenantDb } from "../../database";
 import { equalHash, newToken, passwordHash, tokenHash } from "../../security";
+import { isCrossSiteFetch } from "../../staff-cookie";
+import { clinicalOriginAllowed } from "../../staff-session";
 import { issuePatientSession, type PatientSession, revokePatientSession, validatePatientSession } from "../../patient-session";
 import { clearPatientCookie, hasPatientCookie, patientCookieAllowed, patientCookieRequested, patientCredential, patientSessionResponse } from "../../patient-cookie";
 import { incrementAuthLimit } from "../../auth-rate";
@@ -31,9 +35,28 @@ function accountOrg(c: Context<AccountContext>) {
 function useAccountBoundary(app: Hono<AccountContext>) {
   app.use("*", async (c, next) => {
     c.header("Cache-Control", "no-store");
+    if (
+      c.req.method !== "GET" &&
+      c.req.method !== "HEAD" &&
+      (isCrossSiteFetch(c.req.raw) || !clinicalOriginAllowed(c.req.raw, c.env))
+    ) {
+      return c.json({ success: false, error: "Cross-origin requests are disallowed." }, 403);
+    }
     return bodyLimit({ maxSize: 16000 })(c, next);
   });
   app.onError((_error, c) => c.json(unavailable, 503));
+}
+
+function patientDeviceMetadata(request: Request) {
+  const { deviceLabel } = deriveDeviceMetadata(request);
+  const rawPlatform = request.headers.get("X-Jeevika-Platform")?.trim().toUpperCase();
+  const platform =
+    rawPlatform === "ANDROID" || rawPlatform === "IOS" || rawPlatform === "WEB"
+      ? rawPlatform
+      : request.headers.get("Origin")
+        ? "WEB"
+        : null;
+  return { deviceName: deviceLabel, platform };
 }
 
 const patientColumns = `p.org_id AS orgId,p.id,p.name,COALESCE(p.dob,p.birth_date) AS dob,
@@ -116,6 +139,7 @@ patientAuthRouter.post("/signup", async (c) => {
   const salt = crypto.randomUUID();
   const stamp = new Date().toISOString();
   const session = patientSessionToken(orgId);
+  const { deviceName, platform } = patientDeviceMetadata(c.req.raw);
   const [hash, tokenDigest] = await Promise.all([passwordHash(input.password, salt), tokenHash(session.token)]);
   try {
     await db.batch([
@@ -132,8 +156,8 @@ patientAuthRouter.post("/signup", async (c) => {
         VALUES (:org,?,?,?,?,?,?,?,0)`, crypto.randomUUID(), id, phone, phoneHash, email, salt, hash),
       db.statement("INSERT INTO patient_app_preferences (org_id,id,patient_id,language) VALUES (:org,?,?,?)",
         crypto.randomUUID(), id, input.preferredLang),
-      db.statement("INSERT INTO patient_sessions (org_id,token_hash,patient_id,expires_at) VALUES (:org,?,?,?)",
-        tokenDigest, id, session.expiresAt),
+      db.statement("INSERT INTO patient_sessions (org_id,token_hash,patient_id,device_name,platform,last_seen_at,expires_at) VALUES (:org,?,?,?,?,?,?)",
+        tokenDigest, id, deviceName, platform, stamp, session.expiresAt),
     ]);
   } catch {
     const exists = await db.statement(`SELECT 1 FROM patient_credentials
@@ -186,10 +210,12 @@ patientAuthRouter.post("/login", async (c) => {
   if (!patient) return c.json(unavailable, 503);
   const details = await accountDetails(db, patient.id, patient.preferredLang);
   const session = patientSessionToken(orgId);
-  const result = await db.statement(`INSERT INTO patient_sessions(org_id,token_hash,patient_id,expires_at)
-    SELECT org_id,?,patient_id,? FROM patient_credentials
+  const { deviceName, platform } = patientDeviceMetadata(c.req.raw);
+  const nowIso = new Date().toISOString();
+  const result = await db.statement(`INSERT INTO patient_sessions(org_id,token_hash,patient_id,device_name,platform,last_seen_at,expires_at)
+    SELECT org_id,?,patient_id,?,?,?,? FROM patient_credentials
     WHERE org_id=:org AND patient_id=? AND status='ACTIVE' AND password_hash=?`,
-    await tokenHash(session.token), session.expiresAt, patient.id, hash).run();
+    await tokenHash(session.token), deviceName, platform, nowIso, session.expiresAt, patient.id, hash).run();
   if (result.meta.changes !== 1) return c.json(invalidLogin, 401);
   return c.json({ success: true, ...patientSessionResponse(c, session), patient: profilePayload(patient), ...details });
 });
@@ -222,6 +248,150 @@ patientAuthRouter.get("/me", async (c) => {
     patient: patient ? profilePayload(patient) : demo,
     ...await accountDetails(db, session.patientId, patient?.preferredLang ?? "hi"),
   });
+});
+
+const patientReferencePattern = /^[0-9a-f]{64}$/;
+
+async function patientSessionRows(c: Context<AccountContext>) {
+  const session = await sessionFor(c);
+  const rawToken = patientCredential(c);
+  if (!session || !rawToken || !c.env?.DB) return null;
+  const currentHash = await tokenHash(rawToken);
+  const db = tenantDb({ db: c.env.DB, orgId: session.orgId });
+  const nowIso = new Date().toISOString();
+  const { results } = await db.statement(
+    `SELECT token_hash, device_name, platform, expires_at, created_at, last_seen_at
+     FROM patient_sessions
+     WHERE org_id = :org AND patient_id = ? AND expires_at > ?
+     ORDER BY (token_hash = ?) DESC, expires_at DESC, token_hash LIMIT 26`,
+    session.patientId,
+    nowIso,
+    currentHash,
+  ).all<{
+    token_hash: string;
+    device_name: string | null;
+    platform: string | null;
+    expires_at: string;
+    created_at: string;
+    last_seen_at: string | null;
+  }>();
+  if (results[0]?.token_hash !== currentHash) return null;
+  const items = await Promise.all(
+    results.slice(0, 25).map(async (row) => ({
+      id: await tokenHash(`patient-session-reference:${row.token_hash}`),
+      hash: row.token_hash,
+      current: row.token_hash === currentHash,
+      deviceName: row.device_name ?? "Patient Device",
+      platform: row.platform ?? "WEB",
+      expiresAt: row.expires_at,
+      createdAt: row.created_at,
+      lastSeenAt: row.last_seen_at,
+    })),
+  );
+  return { session, currentHash, db, items, limited: results.length > 25 };
+}
+
+patientAuthRouter.get("/sessions", async (c) => {
+  const state = await patientSessionRows(c);
+  if (!state) return c.json(invalidSession, 401);
+  return c.json({
+    success: true,
+    sessions: state.items.map(({ id, current, deviceName, platform, expiresAt, createdAt, lastSeenAt }) => ({
+      id, current, deviceName, platform, expiresAt, createdAt, lastSeenAt,
+    })),
+    limited: state.limited,
+  });
+});
+
+patientAuthRouter.post("/sessions/rotate", async (c) => {
+  const useCookie = c.req.header("Authorization") === undefined && (hasPatientCookie(c) || patientCookieRequested(c));
+  if (useCookie && !patientCookieAllowed(c)) return c.json(invalidSession, 403);
+  const state = await patientSessionRows(c);
+  if (!state) return c.json(invalidSession, 401);
+  const replacement = `${state.session.orgId}.pat.${newToken()}`;
+  const replacementHash = await tokenHash(replacement);
+  const nowIso = new Date().toISOString();
+  const rotated = await state.db.statement(
+    `UPDATE patient_sessions SET token_hash = ?, last_seen_at = ?
+     WHERE org_id = :org AND patient_id = ? AND token_hash = ? AND expires_at > ?
+     RETURNING expires_at`,
+    replacementHash,
+    nowIso,
+    state.session.patientId,
+    state.currentHash,
+    nowIso,
+  ).first<{ expires_at: string }>();
+  if (!rotated) return c.json(invalidSession, 401);
+  return c.json({
+    success: true,
+    ...patientSessionResponse(c, { token: replacement, expiresAt: rotated.expires_at }),
+  });
+});
+
+patientAuthRouter.post("/sessions/revoke-others", async (c) => {
+  const useCookie = c.req.header("Authorization") === undefined && (hasPatientCookie(c) || patientCookieRequested(c));
+  if (useCookie && !patientCookieAllowed(c)) return c.json(invalidSession, 403);
+  const state = await patientSessionRows(c);
+  if (!state) return c.json(invalidSession, 401);
+  const nowIso = new Date().toISOString();
+  const res = await state.db.statement(
+    `DELETE FROM patient_sessions
+     WHERE org_id = :org AND patient_id = ? AND token_hash <> ?
+       AND EXISTS (SELECT 1 FROM patient_sessions active WHERE active.org_id = patient_sessions.org_id
+         AND active.patient_id = patient_sessions.patient_id AND active.token_hash = ? AND active.expires_at > ?)`,
+    state.session.patientId,
+    state.currentHash,
+    state.currentHash,
+    nowIso,
+  ).run();
+  return c.json({ success: true, revoked: res.meta.changes });
+});
+
+patientAuthRouter.post("/sessions/revoke-all", async (c) => {
+  const useCookie = c.req.header("Authorization") === undefined && (hasPatientCookie(c) || patientCookieRequested(c));
+  if (useCookie && !patientCookieAllowed(c)) return c.json(invalidSession, 403);
+  const state = await patientSessionRows(c);
+  if (!state) return c.json(invalidSession, 401);
+  const res = await state.db.statement(
+    "DELETE FROM patient_sessions WHERE org_id = :org AND patient_id = ?",
+    state.session.patientId,
+  ).run();
+  if (useCookie) clearPatientCookie(c);
+  return c.json({ success: true, revoked: res.meta.changes, loggedOut: true });
+});
+
+patientAuthRouter.post("/sessions/:id/revoke", async (c) => {
+  const id = z.string().regex(patientReferencePattern).safeParse(c.req.param("id"));
+  if (!id.success) return c.json({ success: false, error: "Patient session unavailable" }, 404);
+  const body = z.strictObject({ password: z.string().min(1).max(200) }).safeParse(await c.req.json().catch(() => null));
+  if (!body.success) return c.json({ success: false, error: "Password confirmation required" }, 400);
+  const state = await patientSessionRows(c);
+  if (!state) return c.json(invalidSession, 401);
+  const target = state.items.find((item) => item.id === id.data && !item.current);
+  if (!target) return c.json({ success: false, error: "Patient session unavailable" }, 404);
+  if (!await incrementAuthLimit(state.db, "patient-session-step-up", state.session.patientId, 5, 60_000))
+    return c.json({ success: false, error: "Too many attempts. Try again later." }, 429);
+  const account = await state.db.statement(
+    "SELECT password_salt, password_hash FROM patient_credentials WHERE org_id = :org AND patient_id = ? AND status = 'ACTIVE'",
+    state.session.patientId,
+  ).first<{ password_salt: string; password_hash: string }>();
+  const confirmed = await passwordHash(body.data.password, account?.password_salt ?? "missing-patient-account");
+  if (!account || !equalHash(confirmed, account.password_hash)) {
+    return c.json({ success: false, error: "Password confirmation failed" }, 403);
+  }
+  const nowIso = new Date().toISOString();
+  const res = await state.db.statement(
+    `DELETE FROM patient_sessions WHERE org_id = :org AND patient_id = ? AND token_hash = ? AND expires_at > ?
+     AND EXISTS (SELECT 1 FROM patient_sessions active WHERE active.org_id = patient_sessions.org_id
+       AND active.patient_id = patient_sessions.patient_id AND active.token_hash = ? AND active.expires_at > ?)`,
+    state.session.patientId,
+    target.hash,
+    nowIso,
+    state.currentHash,
+    nowIso,
+  ).run();
+  if (res.meta.changes !== 1) return c.json({ success: false, error: "Session already expired or revoked" }, 409);
+  return c.json({ success: true, revoked: true });
 });
 
 export const patientProfileRouter = new Hono<AccountContext>();

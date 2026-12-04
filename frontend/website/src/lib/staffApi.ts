@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { CLOUDFLARE_API_BASE } from "./api";
+import { CLOUDFLARE_API_BASE, staffCookieSession } from "./api";
 import { authService } from "./authService";
 
 export async function staffApi<T>(
@@ -12,9 +12,11 @@ export async function staffApi<T>(
   const headers = new Headers(options.headers);
   headers.delete("Authorization");
   if (session.access_token) headers.set("Authorization", `Bearer ${session.access_token}`);
+  if (staffCookieSession) headers.set("X-Jeevika-Session", "cookie");
   if (options.body) headers.set("Content-Type", "application/json");
   const response = await fetch(`${CLOUDFLARE_API_BASE}${path}`, {
     ...options,
+    ...(staffCookieSession ? { credentials: "same-origin" as const } : {}),
     headers,
     cache: "no-store",
   });

@@ -4,6 +4,7 @@ import {
   AlertCircle,
   ArrowRight,
   Building2,
+  KeyRound,
   Lock,
   Mail,
   ShieldCheck,
@@ -13,7 +14,7 @@ import {
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Label } from "@/components/ui/basic";
 import { useToast } from "@/components/ui/use-toast";
-import { authService as auth } from "@/lib/authService";
+import { authService as auth, type MfaPendingSignIn } from "@/lib/authService";
 import { staffReturnPath } from "@/lib/rbac";
 import {
   AuthBenefitsStrip,
@@ -55,6 +56,8 @@ const DEMO_STAFF_ACCOUNTS: readonly DemoStaffAccount[] = [
 export function LoginPage() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [mfaPending, setMfaPending] = useState<MfaPendingSignIn | null>(null);
+  const [mfaCode, setMfaCode] = useState("");
   const [filledDemoAccount, setFilledDemoAccount] =
     useState<DemoStaffAccount | null>(null);
   const [manualLoading, setManualLoading] = useState(false);
@@ -62,9 +65,13 @@ export function LoginPage() {
   const { toast } = useToast();
   const location = useLocation();
   const navigate = useNavigate();
+  const passkeySupported =
+    typeof window !== "undefined" && typeof PublicKeyCredential !== "undefined";
 
   const fillDemoCredentials = (account: DemoStaffAccount) => {
     setError(null);
+    setMfaPending(null);
+    setMfaCode("");
     setEmail(account.email);
     setPassword(DEMO_EVALUATOR_CREDENTIAL);
     setFilledDemoAccount(account);
@@ -76,7 +83,19 @@ export function LoginPage() {
     setError(null);
 
     try {
-      const user = await auth.signIn(email.trim(), password);
+      const user = mfaPending
+        ? await auth.verifyMfaSignIn(
+            mfaPending.orgId,
+            mfaPending.challengeId,
+            mfaCode.trim(),
+            mfaPending.email,
+          )
+        : await auth.signIn(email.trim(), password);
+      if ("mfaRequired" in user) {
+        setMfaPending(user);
+        setMfaCode("");
+        return;
+      }
       toast({
         title: "Authentication Successful",
         description: `Signed in as ${email}. Entering workspace...`,
@@ -93,6 +112,30 @@ export function LoginPage() {
         description: message,
         variant: "destructive",
       });
+    } finally {
+      setManualLoading(false);
+    }
+  };
+
+  const handlePasskeySignIn = async () => {
+    if (!email.trim()) {
+      setError("Enter your staff email before using passkey sign-in.");
+      return;
+    }
+    setManualLoading(true);
+    setError(null);
+    try {
+      const user = await auth.signInWithPasskey(email.trim());
+      toast({
+        title: "Passkey Sign-In Successful",
+        description: `Signed in as ${email}. Entering workspace...`,
+        className: "bg-emerald-50 border-emerald-200 text-emerald-900",
+      });
+      navigate(staffReturnPath(location.state?.from, user.role), { replace: true });
+    } catch (err: unknown) {
+      const message =
+        err instanceof Error ? err.message : "Passkey sign-in failed.";
+      setError(message);
     } finally {
       setManualLoading(false);
     }
@@ -178,57 +221,113 @@ export function LoginPage() {
                 </div>
 
                 <form onSubmit={handleAuth} className="space-y-4">
-                  <div className="space-y-1.5">
-                    <Label
-                      htmlFor="staff-email"
-                      className="text-xs font-semibold text-[#182E29]"
-                    >
-                      Staff Email
-                    </Label>
-                    <AuthInput
-                      id="staff-email"
-                      type="email"
-                      icon={Mail}
-                      autoComplete="username"
-                      placeholder="doctor@jeevika.in"
-                      value={email}
-                      onChange={(e) => {
-                        setEmail(e.target.value);
-                        setFilledDemoAccount(null);
-                      }}
-                      required
-                    />
-                  </div>
+                  {mfaPending ? (
+                    <div className="space-y-3 rounded-xl border border-[#CBE2D4] bg-white p-3.5">
+                      <p className="text-xs font-semibold text-[#0E2420]">
+                        Two-Factor Authentication required
+                      </p>
+                      <p className="text-[11px] text-[#556761]">
+                        Enter the 6-digit authenticator code or a one-time recovery code for{" "}
+                        <span className="font-mono">{mfaPending.email}</span>.
+                      </p>
+                      <AuthInput
+                        id="staff-mfa-code"
+                        type="text"
+                        icon={ShieldCheck}
+                        autoComplete="one-time-code"
+                        placeholder="123456 or recovery code"
+                        value={mfaCode}
+                        onChange={(e) => setMfaCode(e.target.value)}
+                        required
+                      />
+                      <div className="flex flex-wrap gap-2">
+                        <AuthSubmitButton
+                          loading={manualLoading}
+                          loadingText="Verifying MFA..."
+                        >
+                          <span>Verify &amp; Sign In</span>
+                          <ArrowRight aria-hidden="true" className="size-4" />
+                        </AuthSubmitButton>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setMfaPending(null);
+                            setMfaCode("");
+                            setError(null);
+                          }}
+                          className="w-full rounded-xl border border-[#D4DDD8] py-2 text-xs font-semibold text-[#324942] hover:bg-[#F5F8F6]"
+                        >
+                          Back to password sign-in
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <>
+                      <div className="space-y-1.5">
+                        <Label
+                          htmlFor="staff-email"
+                          className="text-xs font-semibold text-[#182E29]"
+                        >
+                          Staff Email
+                        </Label>
+                        <AuthInput
+                          id="staff-email"
+                          type="email"
+                          icon={Mail}
+                          autoComplete="username"
+                          placeholder="doctor@jeevika.in"
+                          value={email}
+                          onChange={(e) => {
+                            setEmail(e.target.value);
+                            setFilledDemoAccount(null);
+                          }}
+                          required
+                        />
+                      </div>
 
-                  <div className="space-y-1.5">
-                    <Label
-                      htmlFor="staff-password"
-                      className="text-xs font-semibold text-[#182E29]"
-                    >
-                      Password
-                    </Label>
-                    <AuthPasswordInput
-                      id="staff-password"
-                      icon={Lock}
-                      autoComplete="current-password"
-                      placeholder="Enter security password"
-                      value={password}
-                      onChange={(e) => {
-                        setPassword(e.target.value);
-                        setFilledDemoAccount(null);
-                      }}
-                      required
-                      minLength={6}
-                    />
-                  </div>
+                      <div className="space-y-1.5">
+                        <Label
+                          htmlFor="staff-password"
+                          className="text-xs font-semibold text-[#182E29]"
+                        >
+                          Password
+                        </Label>
+                        <AuthPasswordInput
+                          id="staff-password"
+                          icon={Lock}
+                          autoComplete="current-password"
+                          placeholder="Enter security password"
+                          value={password}
+                          onChange={(e) => {
+                            setPassword(e.target.value);
+                            setFilledDemoAccount(null);
+                          }}
+                          required
+                          minLength={6}
+                        />
+                      </div>
 
-                  <AuthSubmitButton
-                    loading={manualLoading}
-                    loadingText="Authenticating..."
-                  >
-                    <span>Sign In with Credentials</span>
-                    <ArrowRight aria-hidden="true" className="size-4" />
-                  </AuthSubmitButton>
+                      <AuthSubmitButton
+                        loading={manualLoading}
+                        loadingText="Authenticating..."
+                      >
+                        <span>Sign In with Credentials</span>
+                        <ArrowRight aria-hidden="true" className="size-4" />
+                      </AuthSubmitButton>
+
+                      {passkeySupported && (
+                        <button
+                          type="button"
+                          disabled={manualLoading}
+                          onClick={() => void handlePasskeySignIn()}
+                          className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-xl border border-[#CBE2D4] bg-white px-4 text-xs font-semibold text-[#182E29] transition-colors hover:bg-[#F2F7F4] disabled:opacity-50 cursor-pointer"
+                        >
+                          <KeyRound aria-hidden="true" className="size-3.5 shrink-0 text-[#047C61]" />
+                          <span>Sign in with Passkey</span>
+                        </button>
+                      )}
+                    </>
+                  )}
 
                   <Link to="/reset-password" className="block text-center text-xs font-semibold text-[#047C61] hover:underline">
                     Forgot password?

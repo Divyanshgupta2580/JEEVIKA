@@ -5,6 +5,7 @@ import { incrementAuthLimit } from "../auth-rate";
 import type { Env } from "../context";
 import { tenantDb } from "../database";
 import { newToken, passwordHash, tokenHash } from "../security";
+import { isCrossSiteFetch } from "../staff-cookie";
 
 const account = z.enum(["staff", "patient"]);
 const orgId = z.string().regex(/^[a-z0-9_-]{1,80}$/);
@@ -22,6 +23,7 @@ export const recoveryRouter = new Hono<{ Bindings: Env }>();
 recoveryRouter.use("*", async (c, next) => {
   c.header("Cache-Control", "no-store");
   if (c.req.method !== "GET") {
+    if (isCrossSiteFetch(c.req.raw)) return c.json({ error: "Cross-origin requests are disallowed." }, 403);
     const origin = c.req.header("Origin");
     const allowed = (c.env?.PUBLIC_ORIGIN ?? new URL(c.req.url).origin).split(",").map((value) => value.trim());
     const local = ["development", "test"].includes(c.env?.ENVIRONMENT) &&
@@ -127,7 +129,20 @@ recoveryRouter.post("/confirm", async (c) => {
       WHERE c.org_id=t.org_id AND c.token_hash=? AND c.claim=?)`, claim, body.account, accountId, digest, claim),
     db.statement(`DELETE FROM account_recovery_tokens WHERE org_id=:org AND account_kind=? AND account_id=? AND claim=?`,
       body.account, accountId, claim),
+    db.statement(`DELETE FROM auth_challenges WHERE org_id=:org AND account_kind=? AND account_id=? AND
+      EXISTS(SELECT 1 FROM ${accountsTable} a WHERE a.org_id=auth_challenges.org_id AND a.${accountKey}=? AND a.password_hash=?)`,
+      body.account, accountId, accountId, hash),
   ]);
-  return writes[0]?.meta.changes === 1 && writes[1]?.meta.changes === 1 ?
-    c.json({ message: "Password updated. Sign in again with your new password." }) : c.json(invalid, 400);
+  if (writes[0]?.meta.changes !== 1 || writes[1]?.meta.changes !== 1) return c.json(invalid, 400);
+  const mfa = patient
+    ? null
+    : await db
+        .statement("SELECT verified FROM staff_mfa_factors WHERE org_id=:org AND user_id=?", accountId)
+        .first<{ verified: number }>();
+  return c.json({
+    message: mfa?.verified === 1
+      ? "Password updated. Sign in again with your new password and your existing MFA factor."
+      : "Password updated. Sign in again with your new password.",
+    mfaStillRequired: mfa?.verified === 1,
+  });
 });

@@ -1,6 +1,7 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { CLOUDFLARE_API_BASE } from "./api";
 import { closeDataSocket } from "./dataSocketSessions";
+import { publishSessionSync, subscribeSessionSync } from "./sessionSync";
 
 const key = "jeevika_patient_session_v1";
 const cookieMode = import.meta.env.VITE_PATIENT_COOKIE_AUTH === "true";
@@ -36,6 +37,7 @@ export function setPatientToken(token: string | null) {
   if (token) storage.setItem(storageKey, token);
   else storage.removeItem(storageKey);
   window.dispatchEvent(new Event(sessionChanged));
+  publishSessionSync("patient", token ? "login" : "logout");
 }
 
 function subscribeToPatientSession(listener: () => void) {
@@ -43,8 +45,16 @@ function subscribeToPatientSession(listener: () => void) {
   const changed = (event: StorageEvent) => {
     if (cookieMode && event.storageArea === localStorage && (event.key === markerKey || event.key === null)) listener();
   };
+  const unsubscribeBroadcast = subscribeSessionSync("patient", (msg) => {
+    if (msg.action === "logout" || msg.action === "revoked") {
+      if (cookieMode) localStorage.removeItem(markerKey);
+      else sessionStorage.removeItem(key);
+    }
+    listener();
+  });
   window.addEventListener("storage", changed);
   return () => {
+    unsubscribeBroadcast();
     window.removeEventListener(sessionChanged, listener);
     window.removeEventListener("storage", changed);
   };
@@ -74,6 +84,8 @@ export async function patientRequest<T>(
   } = {},
 ): Promise<T> {
   const mint = path === "/auth/patient/login" || path === "/auth/patient/signup" ||
+    path === "/auth/patient/sessions/rotate" ||
+    path === "/auth/patient/sessions/revoke-all" ||
     (path === "/auth/patient/otp/verify" && typeof options.body === "object" && options.body !== null &&
      "purpose" in options.body && options.body.purpose === "home");
   const withCookie = cookieMode && (mint || Boolean(options.token));

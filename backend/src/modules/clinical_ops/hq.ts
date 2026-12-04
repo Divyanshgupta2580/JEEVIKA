@@ -8,6 +8,7 @@ import type { IntegrationContext } from "../../context";
 import { tenantDb } from "../../database";
 import { passwordHash, tokenHash } from "../../security";
 import { staffAccess, staffBody } from "../../staff-access";
+import { assertStepUpIfRequired } from "../../staff-session";
 import { clinicalDay } from "../dispensing/prescription-review";
 import { hqFinance } from "./hq-finance";
 
@@ -100,6 +101,7 @@ hqRouter.get("/branches/:id/duty", branchAccess, async (c) => {
 });
 
 hqRouter.post("/organization", managesHq, async (c) => {
+  assertStepUpIfRequired(c);
   const p = c.get("principal");
   const input = await staffBody(c.req.raw, organizationInput);
   const db = tenantDb({ db: c.env.DB, orgId: p.orgId });

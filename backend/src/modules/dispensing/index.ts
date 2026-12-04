@@ -23,7 +23,7 @@ import { tenantDb } from "../../database";
 import { equalHash, tokenHash } from "../../security";
 import { staffCredential } from "../../staff-cookie";
 import { staffAccess, staffBody } from "../../staff-access";
-import { validateStaffSession } from "../../staff-session";
+import { assertStepUpIfRequired, validateStaffSession } from "../../staff-session";
 import { clinicalDay, profileAllergies, recordedAllergies, reviewPrescription } from "./prescription-review";
 import { stockWriteoffs } from "./stock-writeoffs";
 import { completedClinicalReceipt } from "./receipt";
@@ -1081,6 +1081,7 @@ postedLedgerRouter.get(
 );
 
 postedLedgerRouter.post("/lock", staffAccess("SUPER_ADMIN"), async (c) => {
+  assertStepUpIfRequired(c);
   const p = c.get("principal");
   const { lockDate } = await staffBody(
     c.req.raw,
