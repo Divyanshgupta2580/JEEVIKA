@@ -320,10 +320,10 @@ export function OpdConsultationView({
             {activePatient.savedSoapNote && !isEditing ? (
               <div>
                 <h5 className="text-sm font-bold text-[#0E2420]">Signed SOAP note{savedReview ? ` · Revision ${savedReview.revision}` : ""}</h5>
-                <p className="mt-1 whitespace-pre-wrap break-words text-sm text-[#243B34]">
+                <p data-no-translate className="mt-1 whitespace-pre-wrap break-words text-sm text-[#243B34]">
                   {activePatient.savedSoapNote}
                 </p>
-                {savedReview?.history && <p className="mt-2 whitespace-pre-wrap text-sm">Reviewed history · {savedReview.history}</p>}
+                {savedReview?.history && <p className="mt-2 whitespace-pre-wrap text-sm">Reviewed history · <span data-no-translate>{savedReview.history}</span></p>}
                 {savedReview && activePatient.consentActive && clinicalEncounterId && (
                   <button type="button" className="jvk-opd-primary-btn mt-3 min-h-10 px-3 text-sm"
                     onClick={() => {

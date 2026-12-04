@@ -9,6 +9,24 @@ export const websitePublicCopy: Record<
   string,
   Record<WebsiteLocale, string>
 > = {
+  "Verification code": {
+    "en-IN": "Verification code",
+    "hi-IN": "सत्यापन कोड",
+    "pa-IN": "ਪੁਸ਼ਟੀ ਕੋਡ",
+    "ta-IN": "சரிபார்ப்புக் குறியீடு",
+  },
+  "Sign-out could not be confirmed. Try again.": {
+    "en-IN": "Sign-out could not be confirmed. Try again.",
+    "hi-IN": "साइन आउट की पुष्टि नहीं हो सकी। फिर से कोशिश करें।",
+    "pa-IN": "ਸਾਈਨ ਆਉਟ ਦੀ ਪੁਸ਼ਟੀ ਨਹੀਂ ਹੋ ਸਕੀ। ਮੁੜ ਕੋਸ਼ਿਸ਼ ਕਰੋ।",
+    "ta-IN": "வெளியேறியதை உறுதிப்படுத்த முடியவில்லை. மீண்டும் முயலுங்கள்.",
+  },
+  "Daily Check-In": {
+    "en-IN": "Daily Check-In",
+    "hi-IN": "दैनिक स्वास्थ्य अपडेट",
+    "pa-IN": "ਰੋਜ਼ਾਨਾ ਸਿਹਤ ਅੱਪਡੇਟ",
+    "ta-IN": "தினசரி உடல்நிலைப் பதிவு",
+  },
   "Our Mission": {
     "en-IN": "Our Mission",
     "hi-IN": "हमारा मिशन",

@@ -294,6 +294,34 @@ try {
       console.log(
         "PASS: Chromium patient OTP cookie login, protected reload, and cross-tab revocation over local HTTPS",
       );
+      await page.evaluate(() => {
+        document.dispatchEvent(
+          new CustomEvent("jeevika:locale-change", { detail: "hi-IN" }),
+        );
+        const source = document.createElement("section");
+        source.dataset.noTranslate = "";
+        source.id = "source-copy-probe";
+        source.lang = "en-IN";
+        document.body.appendChild(source);
+        const fixed = document.createElement("p");
+        fixed.id = "fixed-copy-probe";
+        document.body.appendChild(fixed);
+        fixed.appendChild(document.createTextNode("Skip to content"));
+        source.appendChild(document.createTextNode("Skip to content"));
+        source.setAttribute("aria-label", "Skip to content");
+      });
+      await expect(page.locator("#fixed-copy-probe")).toHaveText(
+        "मुख्य सामग्री पर जाएँ",
+      );
+      const source = page.locator("#source-copy-probe");
+      await source.evaluate((node) => {
+        if (!node.firstChild) throw new Error("Missing source text");
+        node.firstChild.nodeValue = "Try again";
+        node.setAttribute("aria-label", "Try again");
+      });
+      await expect(source).toHaveText("Try again");
+      await expect(source).toHaveAttribute("aria-label", "Try again");
+      await expect(source).toHaveAttribute("lang", "en-IN");
     } finally {
       await browser.close();
     }

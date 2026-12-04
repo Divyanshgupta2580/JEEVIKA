@@ -2445,7 +2445,10 @@ export function translateWebsiteCopy(
   return `${leading}${translated}${trailing}`;
 }
 
+const excludedText = "script,style,textarea,input,[data-no-translate]";
+
 function translateTrackedText(node: Text, locale: WebsiteLocale) {
+  if (!node.parentElement || node.parentElement.closest(excludedText)) return;
   const value = node.nodeValue;
   if (value === null) return;
   const previous = textOrigins.get(node);
@@ -2477,6 +2480,7 @@ function translateTrackedAttribute(
 }
 
 function translateElement(element: Element, locale: WebsiteLocale) {
+  if (element.closest("[data-no-translate]")) return;
   const attrs = ["aria-label", "placeholder", "title", "alt"];
   for (const attr of attrs) {
     translateTrackedAttribute(element, attr, locale);
@@ -2508,18 +2512,11 @@ function translateElement(element: Element, locale: WebsiteLocale) {
 }
 
 export function applyWebsiteLocale(root: Node, locale: WebsiteLocale) {
-  if (root instanceof HTMLElement) root.lang = locale;
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
   let node = walker.nextNode();
   while (node) {
     const current = node;
     node = walker.nextNode();
-    const parent = current.parentElement;
-    if (
-      !parent ||
-      parent.closest("script,style,textarea,input,[data-no-translate]")
-    )
-      continue;
     if (!current.nodeValue) continue;
     translateTrackedText(current as Text, locale);
   }

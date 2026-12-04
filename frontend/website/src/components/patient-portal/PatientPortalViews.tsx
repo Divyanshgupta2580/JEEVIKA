@@ -940,7 +940,7 @@ export function MedicinesView({ view }: { view: "refill" | "prescriptions" }) {
                             <span className="inline-flex size-9 items-center justify-center rounded-xl bg-[#E5F3EA] text-[#047C61]">
                               <Pill aria-hidden="true" className="size-4" />
                             </span>
-                            <h3 className="text-base font-bold text-[#0E2420]">
+                            <h3 data-no-translate className="text-base font-bold text-[#0E2420]">
                               {rx.medicine}
                             </h3>
                           </div>
@@ -959,7 +959,7 @@ export function MedicinesView({ view }: { view: "refill" | "prescriptions" }) {
                           {formatDate(rx.course_end)}
                         </p>
                         {rx.directions && (
-                          <p className="rounded-xl bg-[#F7F4EC] px-3 py-2 text-xs sm:text-sm text-[#435650]">
+                          <p data-no-translate className="rounded-xl bg-[#F7F4EC] px-3 py-2 text-xs sm:text-sm text-[#435650]">
                             {rx.directions}
                           </p>
                         )}
