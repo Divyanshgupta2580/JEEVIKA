@@ -1,12 +1,13 @@
 import { Hono, type Context } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
-import { clinicalExplanationInput, clinicalSoapInput, clinicalTranslationInput } from "../../../../packages/shared/prune-clinical";
+import { clinicalExplanationInput, clinicalSoapInput, clinicalTranslationInput, clinicalTranslationReview } from "../../../../packages/shared/prune-clinical";
 import { prescriptionQuoteSchema } from "../../../../packages/shared/operations";
 import { incrementAuthLimit } from "../../auth-rate";
 import type { IntegrationContext } from "../../context";
 import { tenantDb } from "../../database";
 import { readProviderJson } from "../../http";
+import { equalHash } from "../../security";
 import { staffAccess, staffBody } from "../../staff-access";
 import { staffCredential } from "../../staff-cookie";
 import { validateStaffSession } from "../../staff-session";
@@ -126,10 +127,33 @@ async function signedSource(c: ClinicalContext, encounterId: string, skuId: stri
   return { original, names: [line.prescribedSku.brand, line.finalSku.brand], version: row.signedAt };
 }
 
+type ReviewInput = z.infer<typeof clinicalTranslationReview>;
+
+async function signReceipt(c: ClinicalContext, input: Omit<ReviewInput, "receipt"> & {
+  receipt: Omit<ReviewInput["receipt"], "proof">;
+}, original: string) {
+  const principal = c.get("principal");
+  const row = await dbFor(c).statement(
+    "SELECT secret FROM clinical_quote_keys WHERE org_id=:org AND clinic_id=?", principal.clinicId,
+  ).first<{ secret: string }>();
+  if (!row) throw new HTTPException(503, { message: "Clinical review unavailable" });
+  const utf8 = new TextEncoder();
+  const key = await crypto.subtle.importKey("raw", utf8.encode(row.secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const sealed = await crypto.subtle.sign("HMAC", key, utf8.encode(JSON.stringify([
+    "clinical-translation-review-v1", principal.orgId, principal.clinicId, principal.userId,
+    input.encounterId, input.capability, input.targetLanguage, input.receipt.id, input.receipt.version,
+    input.receipt.expiresAt, original, input.translation,
+  ])));
+  return Array.from(new Uint8Array(sealed), (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+function usesClinicalFixture(c: ClinicalContext) {
+  return c.env.ENVIRONMENT === "test" && ["127.0.0.1", "localhost"].includes(new URL(c.req.url).hostname);
+}
+
 async function generate(c: ClinicalContext, capability: Capability) {
   const transport = c.env.PRUNE_CLINICAL_FIXTURE;
-  const url = new URL(c.req.url);
-  if (!transport || c.env.ENVIRONMENT !== "test" || !["127.0.0.1", "localhost"].includes(url.hostname))
+  if (!transport || !usesClinicalFixture(c))
     throw new HTTPException(503, { message: "Clinical AI is unavailable" });
   const isSoap = capability === "draft-soap";
   const isRecovery = capability === "explain-recovery";
@@ -176,6 +200,23 @@ async function generate(c: ClinicalContext, capability: Capability) {
     const data = envelope.parse(await readProviderJson(response, providerBodyLimit));
     const parsed: unknown = JSON.parse(data.choices[0].message.content);
     const output = isSoap ? soap.parse(parsed) : protectedSource.restore(translation.parse(parsed).translation);
+    const review = {
+      provenance: { provider: "mock", model, promptVersion: `${capability}-v1`, generatedAt: new Date().toISOString() },
+      reviewStatus: "pending",
+    };
+    const reference = {
+      encounterId: input.encounterId,
+      field: isRecovery ? "signedDirections" : explanation ? "medicineQuote" :
+        capability === "translate-note" ? "reviewNote" : "chiefComplaint",
+      version: selected?.version ?? (capability === "translate-note" ? String(source.revision) : source.createdAt),
+    };
+    let receipt: ReviewInput["receipt"] | undefined;
+    if (typeof output === "string" && targetLanguage && (capability === "translate-symptoms" || capability === "translate-note")) {
+        const claims = { id: crypto.randomUUID(), version: reference.version, expiresAt: new Date(Date.now() + 600_000).toISOString() };
+        const proof = await signReceipt(c, { encounterId: input.encounterId, capability, targetLanguage,
+          translation: output, receipt: claims }, original);
+        receipt = { ...claims, proof };
+    }
     await record(c, "clinical:validated", start);
 
     const token = staffCredential(c)?.token;
@@ -193,21 +234,13 @@ async function generate(c: ClinicalContext, capability: Capability) {
     }
     if (signal.aborted) throw new Error("Draft timed out");
 
-    const review = {
-      provenance: { provider: "mock", model, promptVersion: `${capability}-v1`, generatedAt: new Date().toISOString() },
-      reviewStatus: "pending",
-    };
-    const reference = {
-      encounterId: input.encounterId,
-      field: isRecovery ? "signedDirections" : explanation ? "medicineQuote" :
-        capability === "translate-note" ? "reviewNote" : "chiefComplaint",
-      version: selected?.version ?? (capability === "translate-note" ? String(source.revision) : source.createdAt),
-    };
-    if (typeof output === "string") return c.json({
-      ...review, original, translation: output, reference, targetLanguage,
-      sourceLanguage: explanation || capability === "translate-note" ? "und" : source.language,
-      warnings: translationWarnings,
-    });
+    if (typeof output === "string") {
+      return c.json({
+        ...review, original, translation: output, reference, targetLanguage, receipt,
+        sourceLanguage: explanation || capability === "translate-note" ? "und" : source.language,
+        warnings: translationWarnings,
+      });
+    }
     return c.json({
       ...review, subjective: { text: original, source: reference },
       objective: null, assessment: null, plan: null,
@@ -224,3 +257,46 @@ async function generate(c: ClinicalContext, capability: Capability) {
 export const clinicalPruneRouter = new Hono<IntegrationContext>();
 for (const capability of capabilities)
   clinicalPruneRouter.post(`/${capability}`, staffAccess("DOCTOR"), (c) => generate(c, capability));
+
+
+clinicalPruneRouter.post("/review-translation", staffAccess("DOCTOR"), async (c) => {
+  if (!usesClinicalFixture(c)) throw new HTTPException(503, { message: "Clinical AI review is unavailable" });
+  const input = await staffBody(c.req.raw, clinicalTranslationReview);
+  const now = new Date().toISOString();
+  if (input.receipt.expiresAt <= now) throw new HTTPException(409, { message: "Prepare a new translation draft" });
+  const source = await readSource(c, input.encounterId);
+  const fromNote = input.capability === "translate-note";
+  const original = fromNote ? source?.note : source?.complaint;
+  const version = fromNote ? String(source?.revision) : source?.createdAt;
+  if (!source || !original || version !== input.receipt.version)
+    throw new HTTPException(404, { message: "Source is no longer available" });
+  if (!equalHash(input.receipt.proof, await signReceipt(c, input, original)))
+    throw new HTTPException(403, { message: "Invalid translation review receipt" });
+
+  const principal = c.get("principal");
+  const credential = staffCredential(c);
+  if (!credential) throw new HTTPException(401, { message: "Staff session required" });
+  const refreshed = (await validateStaffSession(c.env, credential.token))?.principal;
+  if (!refreshed || refreshed.orgId !== principal.orgId || refreshed.userId !== principal.userId ||
+      refreshed.clinicId !== principal.clinicId || refreshed.role !== "DOCTOR")
+    throw new HTTPException(403, { message: "Clinical access changed" });
+
+  const result = await dbFor(c).statement(
+    `INSERT INTO activity (org_id,id,encounter_id,actor_id,action,created_at)
+     SELECT e.org_id,?,e.id,?,'clinical-ai.translation-reviewed',?
+     FROM encounters e JOIN consents co ON co.org_id=e.org_id AND co.encounter_id=e.id
+        AND co.patient_id=e.patient_id AND co.purpose='care' AND co.revoked_at IS NULL
+     WHERE e.org_id=:org AND e.clinic_id=? AND e.id=? AND (e.reviewed_by IS NULL OR e.reviewed_by=?)
+       AND ((?=0 AND e.created_at=? AND e.chief_complaint=?) OR (?=1 AND EXISTS (
+           SELECT 1 FROM clinical_reviews r WHERE r.org_id=e.org_id AND r.encounter_id=e.id
+             AND r.revision=(SELECT MAX(revision) FROM clinical_reviews current
+                 WHERE current.org_id=e.org_id AND current.encounter_id=e.id)
+             AND CAST(r.revision AS TEXT)=? AND r.note=?
+       )))
+     ON CONFLICT(org_id,id) DO NOTHING`,
+    input.receipt.id, principal.userId, now, principal.clinicId, input.encounterId, principal.userId,
+    Number(fromNote), version, original, Number(fromNote), version, original,
+  ).run();
+  if (result.meta.changes !== 1) throw new HTTPException(409, { message: "Translation already reviewed or source changed" });
+  return c.json({ reviewStatus: "accepted", reviewedAt: now });
+});

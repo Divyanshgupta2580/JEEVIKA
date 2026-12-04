@@ -252,12 +252,8 @@ test("signs an OPD note and prescription, then completes the authorized POS hand
       .locator("p[data-no-translate]")
       .filter({ hasText: "Synthetic routine visit" }),
   ).toHaveText("Synthetic routine visit");
-  await page
-    .getByRole("button", { name: "Mark reviewed for this view" })
-    .click();
-  await expect(
-    page.getByText("Reviewed in this view. The original record is unchanged."),
-  ).toBeVisible();
+  await page.getByRole("button", { name: "Record clinician review" }).click();
+  await expect(page.getByText("Clinician review recorded.")).toBeVisible();
   await page
     .getByRole("button", { name: "Prepare mock AI SOAP draft" })
     .click();

@@ -194,6 +194,7 @@ const staffRoutes = new Set([
   "POST /prune/gateway/translate-copy",
   "POST /prune/clinical/translate-symptoms",
   "POST /prune/clinical/translate-note",
+  "POST /prune/clinical/review-translation",
   "POST /prune/clinical/draft-soap",
   "POST /prune/clinical/explain-recovery",
   "POST /prune/clinical/explain-medicine",

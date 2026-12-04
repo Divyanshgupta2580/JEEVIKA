@@ -134,3 +134,36 @@ it("rejects invented SOAP statements and a valid response after consent is withd
   };
   expect((await call("draft-soap", revoked)).status).toBe(404);
 });
+
+it("audits clinician review only for an unchanged issued translation", async () => {
+  const transport = {
+    fetch: vi.fn(async () =>
+      completion({ translation: "बुखार नहीं। कल [[VALUE_1]] लिया।" }),
+    ),
+  };
+  const response = await call("translate-symptoms", transport, {
+    body: { targetLanguage: "hi-IN" },
+  });
+  expect(response.status).toBe(200);
+  const draft =
+    (await response.json()) as import("../packages/shared/prune-clinical").ClinicalTranslation;
+  const receipt = draft.receipt;
+  if (!receipt) throw new Error("Expected the translation review receipt");
+  const review = (translation: string) =>
+    call("review-translation", transport, {
+      body: {
+        capability: "translate-symptoms",
+        targetLanguage: "hi-IN",
+        translation,
+        receipt,
+      },
+    });
+  expect((await review(draft.translation + " altered")).status).toBe(403);
+  expect((await review(draft.translation)).status).toBe(200);
+  expect((await review(draft.translation)).status).toBe(409);
+  expect(
+    fixture.db.raw
+      .prepare("SELECT action FROM activity WHERE org_id='demo' AND id=?")
+      .get(receipt.id),
+  ).toEqual({ action: "clinical-ai.translation-reviewed" });
+});

@@ -1,4 +1,3 @@
-import { websiteTeluguCopy } from "./website-telugu";
 import { websiteBillingCopy } from "./website-billing";
 import { websiteClinicalCopy } from "./website-clinical";
 import { websiteClinicianCopy } from "./website-clinician";
@@ -16,6 +15,7 @@ import { websitePublicCopy } from "./website-public";
 import { websiteRoutedCopy } from "./website-routed";
 import { websiteRoutesExtraCopy } from "./website-routes-extra";
 import { websiteSettingsCopy } from "./website-settings";
+import { websiteTeluguCopy } from "./website-telugu";
 
 /**
  * Shared, reviewed UI copy for the website surfaces.

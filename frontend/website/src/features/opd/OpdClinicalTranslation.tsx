@@ -48,6 +48,34 @@ export function OpdClinicalTranslation({ encounterId, hasSignedNote, medicines }
     }
   }
 
+  async function reviewDraft() {
+    if (!draft || pending || request.current) return;
+    if (!draft.receipt) {
+      setAccepted(true);
+      return;
+    }
+    const controller = new AbortController();
+    request.current = controller;
+    setError("");
+    setPending(true);
+    try {
+      await staffApi("/prune/clinical/review-translation", {
+        method: "POST",
+        body: JSON.stringify({
+          encounterId, targetLanguage: draft.targetLanguage, translation: draft.translation, receipt: draft.receipt,
+          capability: draft.reference.field === "reviewNote" ? "translate-note" : "translate-symptoms",
+        }),
+        signal: controller.signal,
+      });
+      if (!controller.signal.aborted) setAccepted(true);
+    } catch {
+      if (!controller.signal.aborted) setError("Review could not be recorded. Prepare a fresh draft.");
+    } finally {
+      request.current = null;
+      if (!controller.signal.aborted) setPending(false);
+    }
+  }
+
   return (
     <details className="rounded-xl border border-[#CEDAD3] p-3 text-sm">
       <summary className="cursor-pointer font-bold">{medicines ? "Signed care explanations" : "Clinical translation"}</summary>
@@ -108,9 +136,9 @@ export function OpdClinicalTranslation({ encounterId, hasSignedNote, medicines }
             </section>
           </div>
           <p>{draft.warnings.join(" ")}</p>
-          <button type="button" className="jvk-opd-primary-btn min-h-10 px-3 text-sm" disabled={accepted}
-            onClick={() => setAccepted(true)}>Mark reviewed for this view</button>
-          {accepted && <p role="status">Reviewed in this view. The original record is unchanged.</p>}
+          <button type="button" className="jvk-opd-primary-btn min-h-10 px-3 text-sm" disabled={accepted || pending}
+            onClick={() => void reviewDraft()}>{draft.receipt ? "Record clinician review" : "Mark reviewed for this view"}</button>
+          {accepted && <p role="status">{draft.receipt ? "Clinician review recorded." : "Reviewed in this view."}</p>}
         </div>
       )}
     </details>
