@@ -1,6 +1,7 @@
 import "package:flutter/material.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
 import "core/constants/app_strings.dart";
+import "core/localization/app_localizations.dart";
 import "core/services/medicine_reminder_service.dart";
 import "core/theme/app_theme.dart";
 import "core/router/app_router.dart";
@@ -25,6 +26,7 @@ class JeevikaApp extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    ref.watch(appLocaleProvider);
     final userProfile = ref.watch(userProfileProvider).profile;
     final themeMode = userProfile.themeMode == "dark"
         ? ThemeMode.dark

@@ -2,6 +2,7 @@ import "package:flutter/material.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
 import "package:go_router/go_router.dart";
 import "../../../../core/constants/app_strings.dart";
+import "../../../../core/localization/app_localizations.dart";
 import "../../../../core/widgets/app_scaffold_shell.dart";
 import "../../../yoga/presentation/screens/yoga_prescription_screen.dart";
 import "../../data/services/vitalis_wearable_adapter.dart";
@@ -56,6 +57,7 @@ class _VitalisDashboardScreenState extends ConsumerState<VitalisDashboardScreen>
   Widget build(BuildContext context) {
     final state = ref.watch(vitalisProvider);
     final notifier = ref.read(vitalisProvider.notifier);
+    final l10n = ref.watch(appLocalizationsProvider);
 
     return AppScaffoldShell(
       title: AppStrings.vitalisHeader,
@@ -77,17 +79,17 @@ class _VitalisDashboardScreenState extends ConsumerState<VitalisDashboardScreen>
               const SizedBox(height: 16),
               _buildHpiScoreCard(context, state),
               const SizedBox(height: 16),
-              const HomeYogaBanner(
-                focusTitle: "Open safety-screened movement recommendations.",
+              HomeYogaBanner(
+                focusTitle: l10n.t("Open safety-screened movement recommendations."),
               ),
               const SizedBox(height: 16),
               _buildWearablesIntegrationCard(context, state),
               const SizedBox(height: 16),
               _buildQuickActionsRow(context),
               const SizedBox(height: 20),
-              const Text(
-                "Health Telemetry & Modifiable Factors",
-                style: TextStyle(
+              Text(
+                l10n.t("Health Telemetry & Modifiable Factors"),
+                style: const TextStyle(
                   fontSize: 16,
                   fontWeight: FontWeight.w700,
                   color: Color(0xFF0F172A),

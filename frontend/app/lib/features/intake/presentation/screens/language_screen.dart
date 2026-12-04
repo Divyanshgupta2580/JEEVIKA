@@ -4,7 +4,7 @@ import "package:go_router/go_router.dart";
 import "package:kiosk_app/core/constants/app_colors.dart";
 import "package:kiosk_app/core/constants/app_strings.dart";
 import "package:kiosk_app/core/constants/app_languages.dart";
-import "package:kiosk_app/features/onboarding/presentation/providers/user_profile_provider.dart";
+import "package:kiosk_app/core/localization/app_localizations.dart";
 import "package:kiosk_app/core/widgets/app_scaffold_shell.dart";
 import "package:kiosk_app/features/intake/presentation/providers/intake_provider.dart";
 
@@ -13,8 +13,9 @@ class LanguageScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final languages = appLanguages.values.toList(growable: false);
-    final preferredLanguage = ref.watch(userProfileProvider).profile.language;
+    final languages = appLanguages.entries.toList(growable: false);
+    final preferredLanguage = ref.watch(appLocaleProvider);
+    final l10n = ref.watch(appLocalizationsProvider);
     final title = intakeLanguageTitle[preferredLanguage] ?? intakeLanguageTitle["en"]!;
 
     return Scaffold(
@@ -30,7 +31,7 @@ class LanguageScreen extends ConsumerWidget {
         ),
         leading: IconButton(
           icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 18),
-          tooltip: "Back to Portals",
+          tooltip: l10n.t("All Portals"),
           onPressed: () => context.canPop() ? context.pop() : context.go("/"),
         ),
         title: Text(title),
@@ -139,10 +140,14 @@ class LanguageScreen extends ConsumerWidget {
                     ),
                     itemCount: languages.length,
                     itemBuilder: (context, idx) {
-                      final l = languages[idx];
+                      final entry = languages[idx];
+                      final l = entry.value;
                       return InkWell(
                         onTap: () {
                           ref.read(intakeProvider.notifier).setLanguage(l.$1);
+                          if (supportedAppLocales.any((item) => item.code == entry.key)) {
+                            ref.read(appLocaleProvider.notifier).setLocale(entry.key);
+                          }
                           context.push("/identify");
                         },
                         borderRadius: BorderRadius.circular(16),

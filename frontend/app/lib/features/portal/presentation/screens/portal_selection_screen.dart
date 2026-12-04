@@ -2,6 +2,7 @@ import "package:flutter/material.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
 import "package:go_router/go_router.dart";
 import "../../../../core/constants/app_strings.dart";
+import "../../../../core/localization/app_localizations.dart";
 import "../../../prescription/presentation/providers/prescription_provider.dart";
 import "../../../auth/presentation/providers/auth_provider.dart";
 import "../../../onboarding/presentation/providers/user_profile_provider.dart";
@@ -20,7 +21,7 @@ class PortalSelectionScreen extends ConsumerStatefulWidget {
 class _PortalSelectionScreenState extends ConsumerState<PortalSelectionScreen> {
   int _selectedNavIndex = 0;
 
-  void _openNotificationCenter(BuildContext context, PrescriptionState prescription) {
+  void _openNotificationCenter(BuildContext context, PrescriptionState prescription, AppLocalizations l10n) {
     final dueMedicines = prescription.medicines.where((medicine) => !medicine.isTaken).toList();
     showModalBottomSheet<void>(
       context: context,
@@ -33,17 +34,17 @@ class _PortalSelectionScreenState extends ConsumerState<PortalSelectionScreen> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text("Notifications", style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: Color(0xFF0F172A))),
+              Text(l10n.t("Notifications"), style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: Color(0xFF0F172A))),
               const SizedBox(height: 14),
               if (dueMedicines.isEmpty)
-                const ListTile(
+                ListTile(
                   contentPadding: EdgeInsets.zero,
-                  leading: Icon(Icons.check_circle_outline_rounded, color: Color(0xFF087D71)),
-                  title: Text("You're all caught up"),
-                  subtitle: Text("New care updates will appear here."),
+                  leading: const Icon(Icons.check_circle_outline_rounded, color: Color(0xFF087D71)),
+                  title: Text(l10n.t("You're all caught up")),
+                  subtitle: Text(l10n.t("New care updates will appear here.")),
                 )
               else ...[
-                const Text("Medicine reminders", style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: Color(0xFF64748B))),
+                Text(l10n.t("Medicine reminders"), style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: Color(0xFF64748B))),
                 const SizedBox(height: 6),
                 ...dueMedicines.take(5).map((medicine) => ListTile(
                       contentPadding: EdgeInsets.zero,
@@ -66,6 +67,7 @@ class _PortalSelectionScreenState extends ConsumerState<PortalSelectionScreen> {
     final prescription = ref.watch(prescriptionProvider);
     final userProfileState = ref.watch(userProfileProvider);
     final profile = userProfileState.profile;
+    final l10n = ref.watch(appLocalizationsProvider);
 
     return Scaffold(
       backgroundColor: const Color(0xFFF8FAFC),
@@ -90,17 +92,17 @@ class _PortalSelectionScreenState extends ConsumerState<PortalSelectionScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  _buildTopHeader(context, profile),
+                  _buildTopHeader(context, profile, l10n),
                   const SizedBox(height: 20),
-                  _buildGreeting(profile),
+                  _buildGreeting(profile, l10n),
                   const SizedBox(height: 18),
                   _buildDynamicHeroCard(context, profile),
                   const SizedBox(height: 14),
-                  _buildGetMyReportsCard(context, prescription),
+                  _buildGetMyReportsCard(context, prescription, l10n),
                   const SizedBox(height: 14),
                   _buildMedicinesPrescribedCard(context, prescription),
                   const SizedBox(height: 24),
-                  _buildHealthModules(context),
+                  _buildHealthModules(context, l10n),
                   const SizedBox(height: 16),
                   const Center(
                     child: Text(
@@ -127,7 +129,7 @@ class _PortalSelectionScreenState extends ConsumerState<PortalSelectionScreen> {
   // ---------------------------------------------------------------------------
   // TOP HEADER: Jeevika Logo + Status
   // ---------------------------------------------------------------------------
-  Widget _buildTopHeader(BuildContext context, UserProfile profile) {
+  Widget _buildTopHeader(BuildContext context, UserProfile profile, AppLocalizations l10n) {
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       crossAxisAlignment: CrossAxisAlignment.center,
@@ -154,9 +156,10 @@ class _PortalSelectionScreenState extends ConsumerState<PortalSelectionScreen> {
         Row(
           mainAxisSize: MainAxisSize.min,
           children: [
+            const AppLanguageButton(),
             IconButton(
-              tooltip: "In-app notifications",
-              onPressed: () => _openNotificationCenter(context, ref.read(prescriptionProvider)),
+              tooltip: l10n.t("In-app notifications"),
+              onPressed: () => _openNotificationCenter(context, ref.read(prescriptionProvider), l10n),
               icon: const Icon(Icons.notifications_none_rounded, color: Color(0xFF475569)),
             ),
             InkWell(
@@ -198,7 +201,7 @@ class _PortalSelectionScreenState extends ConsumerState<PortalSelectionScreen> {
     }
   }
 
-  Widget _buildGreeting(UserProfile profile) {
+  Widget _buildGreeting(UserProfile profile, AppLocalizations l10n) {
     final greeting = _getTimeGreeting();
     final firstName = profile.name.trim().split(" ").first;
 
@@ -215,7 +218,7 @@ class _PortalSelectionScreenState extends ConsumerState<PortalSelectionScreen> {
             const SizedBox(width: 6),
             Flexible(
               child: Text(
-                "${greeting.key} $firstName",
+                "${l10n.t(greeting.key)} $firstName",
                 style: const TextStyle(
                   fontSize: 14,
                   fontWeight: FontWeight.w700,
@@ -500,13 +503,13 @@ class _PortalSelectionScreenState extends ConsumerState<PortalSelectionScreen> {
   // ---------------------------------------------------------------------------
   // SEARCH PILL BAR
   // ---------------------------------------------------------------------------
-  Widget _buildHealthModules(BuildContext context) {
+  Widget _buildHealthModules(BuildContext context, AppLocalizations l10n) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Text(
-          "Health Modules",
-          style: TextStyle(
+        Text(
+          l10n.t("Health Modules"),
+          style: const TextStyle(
             fontSize: 18,
             fontWeight: FontWeight.w800,
             color: Color(0xFF0F172A),
@@ -732,7 +735,7 @@ class _PortalSelectionScreenState extends ConsumerState<PortalSelectionScreen> {
     );
   }
 
-  Widget _buildGetMyReportsCard(BuildContext context, PrescriptionState prescription) {
+  Widget _buildGetMyReportsCard(BuildContext context, PrescriptionState prescription, AppLocalizations l10n) {
     return Container(
       decoration: BoxDecoration(
         color: Colors.white,

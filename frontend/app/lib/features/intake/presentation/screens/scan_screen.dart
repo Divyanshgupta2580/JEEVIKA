@@ -1,24 +1,29 @@
 import "package:flutter/material.dart";
+import "package:flutter_riverpod/flutter_riverpod.dart";
 import "package:go_router/go_router.dart";
 import "package:kiosk_app/core/constants/app_colors.dart";
+import "package:kiosk_app/core/localization/app_localizations.dart";
 import "package:kiosk_app/core/widgets/app_scaffold_shell.dart";
 
-class ScanScreen extends StatelessWidget {
+class ScanScreen extends ConsumerWidget {
   const ScanScreen({super.key});
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = ref.watch(appLocalizationsProvider);
     return Scaffold(
       appBar: AppBar(
-        title: const Text(
-          "Step 3: Document Digitization",
+        title: Text(
+          l10n.t("Step 3: Document Digitization"),
           overflow: TextOverflow.ellipsis,
         ),
         leading: IconButton(
           icon: const Icon(Icons.arrow_back),
+          tooltip: l10n.t("Back"),
           onPressed: () => context.canPop() ? context.pop() : context.go("/converse"),
         ),
         actions: const [
+          AppLanguageButton(),
           Padding(
             padding: EdgeInsets.symmetric(vertical: 10, horizontal: 8),
             child: JeevikaLogoBadge(height: 20),
@@ -42,23 +47,23 @@ class ScanScreen extends StatelessWidget {
                       borderRadius: BorderRadius.circular(16),
                       border: Border.all(color: AppColors.primary, width: 2),
                     ),
-                    child: const Center(
+                    child: Center(
                       child: Column(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
-                          Icon(Icons.document_scanner, size: 56, color: AppColors.primaryLight),
-                          SizedBox(height: 12),
+                          const Icon(Icons.document_scanner, size: 56, color: AppColors.primaryLight),
+                          const SizedBox(height: 12),
                           Text(
-                            "Document scanning unavailable",
-                            style: TextStyle(color: AppColors.textPrimary, fontSize: 14, fontWeight: FontWeight.bold),
+                            l10n.t("Document scanning unavailable"),
+                            style: const TextStyle(color: AppColors.textPrimary, fontSize: 14, fontWeight: FontWeight.bold),
                             textAlign: TextAlign.center,
                           ),
-                          SizedBox(height: 4),
+                          const SizedBox(height: 4),
                           Padding(
-                            padding: EdgeInsets.symmetric(horizontal: 16),
+                            padding: const EdgeInsets.symmetric(horizontal: 16),
                             child: Text(
-                              "Please show your document to clinic staff for review.",
-                              style: TextStyle(fontSize: 11, color: AppColors.textSecondary),
+                              l10n.t("Please show your document to clinic staff for review."),
+                              style: const TextStyle(fontSize: 11, color: AppColors.textSecondary),
                               textAlign: TextAlign.center,
                             ),
                           ),
@@ -73,7 +78,7 @@ class ScanScreen extends StatelessWidget {
                     ),
                     onPressed: null,
                     icon: const Icon(Icons.camera_alt),
-                    label: const Text("Capture & Digitize Prescription"),
+                    label: Text(l10n.t("Capture & Digitize Prescription")),
                   ),
                 ],
               ),
@@ -85,7 +90,7 @@ class ScanScreen extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               Text(
-                "Document review",
+                l10n.t("Document review"),
                 style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
               ),
               const SizedBox(height: 12),

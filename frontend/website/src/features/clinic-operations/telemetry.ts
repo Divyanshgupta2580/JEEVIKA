@@ -1,12 +1,13 @@
 import type { HqFinance, HqStock } from "../../../../../packages/shared/hq-command";
 import { CLINIC_LOW_STOCK_THRESHOLD } from "../../../../../packages/shared/clinical-receipt";
+import {
+  formatWebsiteCurrencyPaise,
+  formatWebsiteDate,
+} from "../../lib/localeFormat";
 
 const dayMs = 86_400_000;
 const dateMs = (day: string) => Date.parse(`${day}T00:00:00Z`);
-export const clinicMoney = (paise: number) => {
-  const absolute = Math.abs(paise);
-  return `${paise < 0 ? "-" : ""}₹${Math.trunc(absolute / 100).toLocaleString("en-IN")}.${String(absolute % 100).padStart(2, "0")}`;
-};
+export const clinicMoney = (paise: number) => formatWebsiteCurrencyPaise(paise);
 
 export const clinicPostedStock = (stock?: HqStock) => {
   if (!stock) return { skuCount: 0, lowStock: [], criticalStock: [], nearExpiryBatches: [] };
@@ -44,8 +45,8 @@ export function clinicRevenueDays(period: HqFinance | undefined, days: number) {
     const businessDay = value.toISOString().slice(0, 10);
     const grossPaise = recorded.get(businessDay)?.grossPaise ?? 0;
     return {
-      name: value.toLocaleDateString("en-IN", { day: "numeric", month: "short", timeZone: "UTC" }),
-      fullDate: value.toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" }),
+      name: formatWebsiteDate(value, { day: "numeric", month: "short", timeZone: "UTC" }),
+      fullDate: formatWebsiteDate(value, { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" }),
       visits: recorded.get(businessDay)?.saleCount ?? 0,
       grossPaise,
       revenue: grossPaise / 100, // A display coordinate. Aggregates use grossPaise.

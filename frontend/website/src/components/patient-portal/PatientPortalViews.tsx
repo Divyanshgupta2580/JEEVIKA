@@ -32,16 +32,13 @@ import { Button, Input } from "@/components/ui/basic";
 import { EmptyState, InlineBanner } from "@/components/ui/design-primitives";
 import { DocumentReview, VoiceControls } from "@/features/patient/capture";
 import { patientRequest, patientToken, usePatientData, usePatientSessionToken } from "@/lib/patientApi";
+import { formatWebsiteDate, formatWebsiteDateTime } from "@/lib/localeFormat";
 import { useWebsiteLocale } from "@/components/WebsiteLanguageSelect";
 import { PatientGoldUnderline } from "./PatientPortalShell";
 
 const ENDPOINT = "/home/companion";
 
-const dateFmt = new Intl.DateTimeFormat("en-IN", {
-  dateStyle: "medium",
-  timeZone: "Asia/Kolkata",
-});
-const formatDate = (value: string) => dateFmt.format(new Date(value));
+const formatDate = (value: string) => formatWebsiteDate(value);
 const todayIso = () =>
   new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(
     new Date(),
@@ -996,7 +993,7 @@ export function MedicinesView({ view }: { view: "refill" | "prescriptions" }) {
                             {rx.refillStatus && (
                               <p className="text-xs font-semibold text-[#0E2420]">
                                 {rx.refillStatus === "held" && rx.refillHeldUntil
-                                  ? `Stock held until ${new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Kolkata" }).format(new Date(rx.refillHeldUntil))} IST`
+                                  ? `Stock held until ${formatWebsiteDateTime(rx.refillHeldUntil, undefined, locale)} IST`
                                   : rx.refillStatus === "requested" ? "Awaiting pharmacy review" : "Request closed"}
                               </p>
                             )}

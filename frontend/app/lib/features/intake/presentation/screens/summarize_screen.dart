@@ -2,25 +2,28 @@ import "package:flutter/material.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
 import "package:go_router/go_router.dart";
 import "package:kiosk_app/core/constants/app_colors.dart";
+import "package:kiosk_app/core/localization/app_localizations.dart";
 import "package:kiosk_app/core/widgets/app_scaffold_shell.dart";
-
 
 class SummarizeScreen extends ConsumerWidget {
   const SummarizeScreen({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = ref.watch(appLocalizationsProvider);
     return Scaffold(
       appBar: AppBar(
-        title: const Text(
-          "Step 4: Structured SOAP Note",
+        title: Text(
+          l10n.t("Step 4: Structured SOAP Note"),
           overflow: TextOverflow.ellipsis,
         ),
         leading: IconButton(
           icon: const Icon(Icons.arrow_back),
+          tooltip: l10n.t("Back"),
           onPressed: () => context.canPop() ? context.pop() : context.go("/scan"),
         ),
         actions: const [
+          AppLanguageButton(),
           Padding(
             padding: EdgeInsets.symmetric(vertical: 10, horizontal: 8),
             child: JeevikaLogoBadge(height: 20),
@@ -39,7 +42,7 @@ class SummarizeScreen extends ConsumerWidget {
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
                 Text(
-                  "Synthesized Clinical Intake Summary",
+                  l10n.t("Synthesized Clinical Intake Summary"),
                   style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
                 ),
                 Container(

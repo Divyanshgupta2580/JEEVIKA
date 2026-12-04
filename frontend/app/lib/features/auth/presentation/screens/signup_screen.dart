@@ -3,6 +3,7 @@ import "package:flutter_riverpod/flutter_riverpod.dart";
 import "package:go_router/go_router.dart";
 import "package:intl/intl.dart";
 import "../../../../core/constants/app_colors.dart";
+import "../../../../core/localization/app_localizations.dart";
 import "../providers/auth_provider.dart";
 import "../../../onboarding/presentation/providers/user_profile_provider.dart";
 
@@ -96,6 +97,7 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
   @override
   Widget build(BuildContext context) {
     final authState = ref.watch(authProvider);
+    final l10n = ref.watch(appLocalizationsProvider);
 
     return Scaffold(
       backgroundColor: const Color(0xFFF8FAFC),
@@ -104,12 +106,16 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
         elevation: 0,
         leading: IconButton(
           icon: const Icon(Icons.arrow_back_rounded, color: Color(0xFF0F172A)),
+          tooltip: l10n.t("Back"),
           onPressed: () => context.pop(),
         ),
-        title: const Text(
-          "Create Patient Profile",
-          style: TextStyle(color: Color(0xFF0F172A), fontWeight: FontWeight.w800, fontSize: 18),
+        title: Text(
+          l10n.t("Create Patient Profile"),
+          style: const TextStyle(color: Color(0xFF0F172A), fontWeight: FontWeight.w800, fontSize: 18),
         ),
+        actions: const [
+          AppLanguageButton(),
+        ],
       ),
       body: SafeArea(
         child: SingleChildScrollView(
@@ -119,14 +125,14 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                const Text(
-                  "Join Jeevika Healthcare",
-                  style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: Color(0xFF0F172A)),
+                Text(
+                  l10n.t("Join Jeevika Healthcare"),
+                  style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: Color(0xFF0F172A)),
                 ),
                 const SizedBox(height: 6),
-                const Text(
-                  "Your data is safeguarded under the Digital Personal Data Protection (DPDP) Act 2023.",
-                  style: TextStyle(fontSize: 13, color: Color(0xFF64748B), height: 1.4),
+                Text(
+                  l10n.t("Your data is safeguarded under the Digital Personal Data Protection (DPDP) Act 2023."),
+                  style: const TextStyle(fontSize: 13, color: Color(0xFF64748B), height: 1.4),
                 ),
                 const SizedBox(height: 24),
 
@@ -150,14 +156,14 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
                 TextFormField(
                   controller: _nameController,
                   decoration: InputDecoration(
-                    labelText: "Full Name *",
+                    labelText: l10n.t("Full Name *"),
                     prefixIcon: const Icon(Icons.person_outline_rounded, color: AppColors.primary),
                     filled: true,
                     fillColor: Colors.white,
                     border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: Color(0xFFE2E8F0))),
                     enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: Color(0xFFE2E8F0))),
                   ),
-                  validator: (v) => (v == null || v.trim().length < 2) ? "Enter your full name" : null,
+                  validator: (v) => (v == null || v.trim().length < 2) ? l10n.t("Enter your full name") : null,
                 ),
                 const SizedBox(height: 14),
 
@@ -166,14 +172,14 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
                   controller: _phoneController,
                   keyboardType: TextInputType.phone,
                   decoration: InputDecoration(
-                    labelText: "Mobile Number (10 digits) *",
+                    labelText: l10n.t("Mobile Number (10 digits) *"),
                     prefixIcon: const Icon(Icons.phone_android_rounded, color: AppColors.primary),
                     filled: true,
                     fillColor: Colors.white,
                     border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: Color(0xFFE2E8F0))),
                     enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: Color(0xFFE2E8F0))),
                   ),
-                  validator: (v) => (v == null || v.trim().length < 10) ? "Enter a valid 10-digit mobile number" : null,
+                  validator: (v) => (v == null || v.trim().length < 10) ? l10n.t("Enter a valid 10-digit mobile number") : null,
                 ),
                 const SizedBox(height: 14),
 
@@ -198,7 +204,7 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
                               const SizedBox(width: 8),
                               Expanded(
                                 child: Text(
-                                  DateFormat("dd MMM yyyy").format(_selectedDob),
+                                  l10n.formatDate(_selectedDob),
                                   style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
                                 ),
                               ),
@@ -221,10 +227,10 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
                           border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: Color(0xFFE2E8F0))),
                           enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: Color(0xFFE2E8F0))),
                         ),
-                        items: const [
-                          DropdownMenuItem(value: "FEMALE", child: Text("Female", overflow: TextOverflow.ellipsis)),
-                          DropdownMenuItem(value: "MALE", child: Text("Male", overflow: TextOverflow.ellipsis)),
-                          DropdownMenuItem(value: "OTHER", child: Text("Other", overflow: TextOverflow.ellipsis)),
+                        items: [
+                          DropdownMenuItem(value: "FEMALE", child: Text(l10n.t("Female"), overflow: TextOverflow.ellipsis)),
+                          DropdownMenuItem(value: "MALE", child: Text(l10n.t("Male"), overflow: TextOverflow.ellipsis)),
+                          DropdownMenuItem(value: "OTHER", child: Text(l10n.t("Other"), overflow: TextOverflow.ellipsis)),
                         ],
                         onChanged: (v) {
                           if (v != null) setState(() => _sex = v);
@@ -239,7 +245,7 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
                 TextFormField(
                   controller: _abhaController,
                   decoration: InputDecoration(
-                    labelText: "ABHA ID (Optional)",
+                    labelText: l10n.t("ABHA ID (Optional)"),
                     hintText: "e.g. 91-2024-5839-2041@abdm",
                     prefixIcon: const Icon(Icons.verified_user_outlined, color: AppColors.primary),
                     filled: true,
@@ -255,7 +261,7 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
                   controller: _passwordController,
                   obscureText: _obscurePassword,
                   decoration: InputDecoration(
-                    labelText: "Password (12–128 characters) *",
+                    labelText: l10n.t("Password (12–128 characters) *"),
                     prefixIcon: const Icon(Icons.lock_outline_rounded, color: AppColors.primary),
                     suffixIcon: IconButton(
                       icon: Icon(_obscurePassword ? Icons.visibility_outlined : Icons.visibility_off_outlined),
@@ -267,7 +273,7 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
                     enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: Color(0xFFE2E8F0))),
                   ),
                   validator: (v) => (v == null || v.length < 12 || v.length > 128)
-                      ? "Password must be 12–128 characters"
+                      ? l10n.t("Password must be 12–128 characters")
                       : null,
                 ),
                 const SizedBox(height: 14),
@@ -277,14 +283,14 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
                   controller: _confirmPasswordController,
                   obscureText: _obscurePassword,
                   decoration: InputDecoration(
-                    labelText: "Confirm Password *",
+                    labelText: l10n.t("Confirm Password *"),
                     prefixIcon: const Icon(Icons.lock_reset_rounded, color: AppColors.primary),
                     filled: true,
                     fillColor: Colors.white,
                     border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: Color(0xFFE2E8F0))),
                     enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: Color(0xFFE2E8F0))),
                   ),
-                  validator: (v) => (v != _passwordController.text) ? "Passwords do not match" : null,
+                  validator: (v) => (v != _passwordController.text) ? l10n.t("Passwords do not match") : null,
                 ),
                 const SizedBox(height: 18),
 
@@ -297,12 +303,12 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
                       activeColor: AppColors.primary,
                       onChanged: (v) => setState(() => _consentAgreed = v ?? false),
                     ),
-                    const Expanded(
+                    Expanded(
                       child: Padding(
-                        padding: EdgeInsets.only(top: 8),
+                        padding: const EdgeInsets.only(top: 8),
                         child: Text(
-                          "I consent to Jeevika storing my health and biometric data securely under ABDM standards and DPDP Act 2023.",
-                          style: TextStyle(fontSize: 12, color: Color(0xFF475569), height: 1.4),
+                          l10n.t("I consent to Jeevika storing my health and biometric data securely under ABDM standards and DPDP Act 2023."),
+                          style: const TextStyle(fontSize: 12, color: Color(0xFF475569), height: 1.4),
                         ),
                       ),
                     ),
@@ -323,7 +329,7 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
                     ),
                     child: authState.isLoading
                         ? const SizedBox(width: 24, height: 24, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
-                        : const Text("Continue to Onboarding", style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+                        : Text(l10n.t("Continue to Onboarding"), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
                   ),
                 ),
                 const SizedBox(height: 20),

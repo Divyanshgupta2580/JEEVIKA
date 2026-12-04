@@ -2,6 +2,7 @@ import "package:flutter/material.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
 import "package:go_router/go_router.dart";
 import "package:kiosk_app/core/constants/app_colors.dart";
+import "package:kiosk_app/core/localization/app_localizations.dart";
 import "package:kiosk_app/core/widgets/app_scaffold_shell.dart";
 import "package:kiosk_app/features/intake/presentation/providers/intake_provider.dart";
 
@@ -26,25 +27,28 @@ class _ConverseScreenState extends ConsumerState<ConverseScreen> {
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(intakeProvider);
+    final l10n = ref.watch(appLocalizationsProvider);
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text(
-          "Step 2: Intake Interview",
+        title: Text(
+          l10n.t("Step 2: Intake Interview"),
           overflow: TextOverflow.ellipsis,
         ),
         leading: IconButton(
           icon: const Icon(Icons.arrow_back),
+          tooltip: l10n.t("Back"),
           onPressed: () => context.canPop() ? context.pop() : context.go("/identify"),
         ),
         actions: [
+          const AppLanguageButton(),
           const Padding(
             padding: EdgeInsets.symmetric(vertical: 10, horizontal: 4),
             child: JeevikaLogoBadge(height: 20),
           ),
           IconButton(
             icon: const Icon(Icons.document_scanner),
-            tooltip: "Proceed to Document Scan",
+            tooltip: l10n.t("Proceed to Document Scan"),
             onPressed: () => context.push("/scan"),
           )
         ],
@@ -74,22 +78,22 @@ class _ConverseScreenState extends ConsumerState<ConverseScreen> {
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             child: Row(
               children: [
-                const Text("Clinical Ontology: ", style: TextStyle(color: AppColors.textSecondary, fontSize: 13)),
+                Text(l10n.t("Clinical Ontology: "), style: const TextStyle(color: AppColors.textSecondary, fontSize: 13)),
                 const SizedBox(width: 8),
                 ChoiceChip(
-                  label: const Text("Allopathy (Western Medicine)"),
+                  label: Text(l10n.t("Allopathy (Western Medicine)")),
                   selected: state.systemType == "ALLOPATHY",
                   onSelected: (val) => ref.read(intakeProvider.notifier).setSystemType("ALLOPATHY"),
                 ),
                 const SizedBox(width: 8),
                 ChoiceChip(
-                  label: const Text("Combined"),
+                  label: Text(l10n.t("Combined")),
                   selected: state.systemType == "COMBINED" || state.systemType == "HYBRID",
                   onSelected: (val) => ref.read(intakeProvider.notifier).setSystemType("COMBINED"),
                 ),
                 const SizedBox(width: 8),
                 ChoiceChip(
-                  label: const Text("Ayurvedic"),
+                  label: Text(l10n.t("Ayurvedic")),
                   selected: state.systemType == "AYURVEDA" || state.systemType == "AYURVEDIC",
                   onSelected: (val) => ref.read(intakeProvider.notifier).setSystemType("AYURVEDA"),
                 ),

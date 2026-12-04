@@ -1,6 +1,7 @@
 import { websiteBillingCopy } from "./website-billing";
 import { websiteClinicalCopy } from "./website-clinical";
 import { websiteClinicianCopy } from "./website-clinician";
+import { websiteCompleteCopy } from "./website-complete";
 import { websiteDashboardCopy } from "./website-dashboard";
 import { websiteFinanceCopy } from "./website-finance";
 import { websiteMarketingCopy } from "./website-marketing";
@@ -2366,6 +2367,7 @@ const allCatalogsWithAdditional = [
   websiteClinicianCopy,
   websiteMarketingCopy,
   websiteRoutesExtraCopy,
+  websiteCompleteCopy,
 ];
 for (const catalog of allCatalogsWithAdditional) {
   for (const english of Object.keys(catalog)) englishCopy.add(english);
@@ -2410,6 +2412,10 @@ for (const [english, translations] of Object.entries(websiteRoutesExtraCopy)) {
   for (const translated of Object.values(translations))
     reverseCopy.set(translated, english);
 }
+for (const [english, translations] of Object.entries(websiteCompleteCopy)) {
+  for (const translated of Object.values(translations))
+    reverseCopy.set(translated, english);
+}
 for (const [english, translations] of Object.entries(copy)) {
   for (const translated of Object.values(translations))
     reverseCopy.set(translated, english);
@@ -2424,9 +2430,7 @@ const supportedLocales = Object.keys(websiteLocales) as WebsiteLocale[];
 
 export function websiteCopyCoverage() {
   const missing = [...englishCopy]
-    .filter(
-      (key) => !Object.prototype.hasOwnProperty.call(websiteTeluguCopy, key),
-    )
+    .filter((key) => !Object.getOwnPropertyDescriptor(websiteTeluguCopy, key))
     .sort();
   return {
     "en-IN": { translated: englishCopy.size, missing: [] },
@@ -2451,7 +2455,7 @@ export function translateWebsiteCopy(
     : (reverseCopy.get(normalized) ?? normalized);
   const translated =
     locale === "te-IN"
-      ? Object.prototype.hasOwnProperty.call(websiteTeluguCopy, english)
+      ? Object.getOwnPropertyDescriptor(websiteTeluguCopy, english)
         ? websiteTeluguCopy[english]
         : undefined
       : coreWebsiteCopy(english, locale);
@@ -2480,6 +2484,7 @@ function coreWebsiteCopy(english: string, locale: WebsiteCoreLocale) {
     websiteClinicianCopy[english]?.[locale] ??
     websiteMarketingCopy[english]?.[locale] ??
     websiteRoutesExtraCopy[english]?.[locale] ??
+    websiteCompleteCopy[english]?.[locale] ??
     websitePublicCopy[english]?.[locale]
   );
 }

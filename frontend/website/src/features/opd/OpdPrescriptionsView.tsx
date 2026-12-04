@@ -24,7 +24,8 @@ import {
 } from "../../../../../packages/shared/operations";
 import type { AyushNote } from "../../../../../packages/shared/ayush";
 import { staffApi } from "@/lib/staffApi";
-import { paiseToRupeesString } from "@/lib/utils";
+import { formatWebsiteCurrencyPaise } from "@/lib/localeFormat";
+import { useWebsiteLocale } from "@/components/WebsiteLanguageSelect";
 import { SignPrescription } from "@/components/ClinicalPharmacy";
 import { PatientVernacularGuide } from "@/components/PatientVernacularGuide";
 import { checkHerbDrugInteractions } from "@/lib/herbDrugInteractions";
@@ -157,8 +158,9 @@ export function OpdPrescriptionsView() {
     ? priceLines.reduce((sum, line) => sum + (line.originalTotalPaise ?? 0), 0) : null;
   const finalTotal = hasComparablePrices
     ? priceLines.reduce((sum, line) => sum + (line.quotedTotalPaise ?? 0), 0) : null;
+  const locale = useWebsiteLocale();
   const savings = originalTotal !== null && finalTotal !== null ? Math.max(0, originalTotal - finalTotal) : null;
-  const price = (paise: number | null) => paise === null ? "Unavailable" : `₹${paiseToRupeesString(paise)}`;
+  const price = (paise: number | null) => paise === null ? "Unavailable" : formatWebsiteCurrencyPaise(paise, locale);
 
   if (!activePatient) {
     return (

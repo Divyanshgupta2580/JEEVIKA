@@ -2,6 +2,7 @@ import "dart:math" as math;
 import "package:flutter/material.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
 import "package:go_router/go_router.dart";
+import "../../../../core/localization/app_localizations.dart";
 import "../../../../core/widgets/app_scaffold_shell.dart";
 import "../../data/models/her_models.dart";
 import "../providers/her_provider.dart";
@@ -18,6 +19,7 @@ class HerHubScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final state = ref.watch(herProvider);
+    final l10n = ref.watch(appLocalizationsProvider);
     final analysis = state.cycleAnalysis;
     final todayPhase = state.todayPhase;
 
@@ -26,7 +28,7 @@ class HerHubScreen extends ConsumerWidget {
       subtitle: "Your cycle and wellbeing, in one calm space",
       actions: [
         IconButton(
-          tooltip: "Switch demo profile",
+          tooltip: l10n.t("Switch demo profile"),
           icon: const Icon(Icons.tune_rounded, color: _plum),
           onPressed: () => showModalBottomSheet<void>(
             context: context,
@@ -51,15 +53,15 @@ class HerHubScreen extends ConsumerWidget {
                     const SizedBox(height: 16),
 
                     // Quick Feature Actions
-                    const Text(
-                      "A little care, when you need it",
-                      style: TextStyle(color: _ink, fontSize: 18, fontWeight: FontWeight.w800),
+                    Text(
+                      l10n.t("A little care, when you need it"),
+                      style: const TextStyle(color: _ink, fontSize: 18, fontWeight: FontWeight.w800),
                     ),
                     const SizedBox(height: 12),
                     _featureTile(
                       context,
                       icon: Icons.edit_note_rounded,
-                      title: "Log how you feel",
+                      title: l10n.t("Log how you feel"),
                       detail: state.symptoms.isEmpty ? "Add a symptom or mood check-in" : "${state.symptoms.length} recent check-ins",
                       route: "/her/symptom-journal",
                       tint: const Color(0xFFFFE9E7),
@@ -68,7 +70,7 @@ class HerHubScreen extends ConsumerWidget {
                     _featureTile(
                       context,
                       icon: Icons.spa_outlined,
-                      title: "Wellness ideas",
+                      title: l10n.t("Wellness ideas"),
                       detail: "Gentle movement and everyday support",
                       route: "/her/wellness-studio",
                       tint: const Color(0xFFECE8F1),
@@ -77,7 +79,7 @@ class HerHubScreen extends ConsumerWidget {
                     _featureTile(
                       context,
                       icon: Icons.calendar_month_outlined,
-                      title: "Cycle history & intervals",
+                      title: l10n.t("Cycle history & intervals"),
                       detail: "${analysis.totalIntervals} intervals recorded · full breakdown",
                       route: "/her/cycle-calendar",
                       tint: const Color(0xFFEAF0E7),

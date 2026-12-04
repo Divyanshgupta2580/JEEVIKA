@@ -6,8 +6,11 @@ import type { Notification as ContextNotification } from '@/hooks/useOperational
 import { useOptionalOpdWorkspace } from '@/features/opd/opdContext'
 import { X, AlertTriangle, ArrowRight, Clock, MapPin, Tablet } from 'lucide-react'
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
+import { formatWebsiteDate } from '@/lib/localeFormat'
+import { useWebsiteLocale } from '@/components/WebsiteLanguageSelect'
 
 export function NotificationsPanel({ open, onClose, onNavigate }: { open: boolean; onClose: () => void; onNavigate?: (view: string) => void }) {
+    const locale = useWebsiteLocale()
     const { profile, notifications, notificationStatus, setPendingRestockId, setNotificationsOpen } = useHospital()
     const opd = useOptionalOpdWorkspace()
     const [selectedNotification, setSelectedNotification] = useState<ContextNotification | null>(null)
@@ -97,7 +100,7 @@ export function NotificationsPanel({ open, onClose, onNavigate }: { open: boolea
         if (mins < 60) return `${mins}h ago` // Small correction from original if needed, but keeping logic
         const hrs = Math.floor(mins / 60)
         if (hrs < 24) return `${hrs}h ago`
-        return new Date(timestamp).toLocaleDateString()
+        return formatWebsiteDate(timestamp, undefined, locale)
     }
 
     const panelContent = (

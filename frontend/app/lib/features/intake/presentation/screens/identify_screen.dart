@@ -2,6 +2,7 @@ import "package:flutter/material.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
 import "package:go_router/go_router.dart";
 import "package:kiosk_app/core/constants/app_colors.dart";
+import "package:kiosk_app/core/localization/app_localizations.dart";
 import "package:kiosk_app/core/widgets/app_scaffold_shell.dart";
 import "package:kiosk_app/features/intake/presentation/providers/intake_provider.dart";
 
@@ -18,18 +19,21 @@ class _IdentifyScreenState extends ConsumerState<IdentifyScreen> {
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(intakeProvider);
+    final l10n = ref.watch(appLocalizationsProvider);
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text(
-          "Step 1: Patient Identification",
+        title: Text(
+          l10n.t("Step 1: Patient Identification"),
           overflow: TextOverflow.ellipsis,
         ),
         leading: IconButton(
           icon: const Icon(Icons.arrow_back),
+          tooltip: l10n.t("Back"),
           onPressed: () => context.canPop() ? context.pop() : context.go("/"),
         ),
         actions: const [
+          AppLanguageButton(),
           Padding(
             padding: EdgeInsets.symmetric(vertical: 10, horizontal: 8),
             child: JeevikaLogoBadge(height: 20),

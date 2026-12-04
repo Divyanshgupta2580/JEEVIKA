@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { useRouteEntrance } from "@/lib/transitions";
 import { useScrollReveal } from "@/lib/useScrollReveal";
 import { Link, useLocation } from "react-router-dom";
+import { WebsiteLanguageSelect } from "@/components/WebsiteLanguageSelect";
 import {
   Activity,
   CalendarCheck,
@@ -107,15 +108,18 @@ export function PatientPortalHeader({
           })}
         </nav>
 
-        <button
-          type="button"
-          disabled={signout}
-          onClick={onLogout}
-          className="inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-xl border border-[#CBE0D5] bg-[#EEF8F3] px-3.5 py-2 text-sm lg:text-base font-semibold text-[#11312B] shadow-[0_1px_2px_rgba(14,36,32,0.04)] transition-colors hover:bg-[#E1F3EA] disabled:opacity-60 cursor-pointer"
-        >
-          <LogOut aria-hidden="true" className="size-3.5 text-[#047C61]" />
-          <span>{signout ? "Signing out…" : "Sign out"}</span>
-        </button>
+        <div className="flex shrink-0 items-center gap-2">
+          <WebsiteLanguageSelect inline />
+          <button
+            type="button"
+            disabled={signout}
+            onClick={onLogout}
+            className="inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-xl border border-[#CBE0D5] bg-[#EEF8F3] px-3.5 py-2 text-sm lg:text-base font-semibold text-[#11312B] shadow-[0_1px_2px_rgba(14,36,32,0.04)] transition-colors hover:bg-[#E1F3EA] disabled:opacity-60 cursor-pointer"
+          >
+            <LogOut aria-hidden="true" className="size-3.5 text-[#047C61]" />
+            <span>{signout ? "Signing out…" : "Sign out"}</span>
+          </button>
+        </div>
       </div>
     </header>
   );

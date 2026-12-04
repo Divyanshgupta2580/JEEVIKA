@@ -22,6 +22,7 @@ import {
   loginResponseSchema,
 } from "../../../packages/shared/integration";
 import { closeDataSocket, socketRequest } from "./lib/dataSocket";
+import { formatWebsiteDateTime } from "./lib/localeFormat";
 import "./style.css";
 import "./design-system/workspace.css";
 import {
@@ -537,7 +538,7 @@ function Clinician({
                 <a href="#/clinician" className="back-link">
                   ← Back to clinic queue
                 </a>
-                <h2>{active.patientName}</h2>
+                <h2 data-no-translate>{active.patientName}</h2>
                 <p className="muted">
                   Encounter {active.id} · {active.language}
                 </p>
@@ -550,7 +551,7 @@ function Clinician({
               <span className="eyebrow">
                 PATIENT'S REPORTED CONCERN · INTAKE SOURCE
               </span>
-              <p>{active.chiefComplaint}</p>
+              <p data-no-translate>{active.chiefComplaint}</p>
             </div>
             <h3>Recorded safety answers</h3>
             <dl className="answer-grid">
@@ -572,13 +573,13 @@ function Clinician({
             )}
             {active.status === "reviewed" ? (
               <div className="source-block">
-                <span className="eyebrow">
+                <span data-no-translate className="eyebrow">
                   CLINICIAN REVIEW · {active.reviewedBy}
                 </span>
-                <p>{active.reviewNote}</p>
+                <p data-no-translate>{active.reviewNote}</p>
                 <small>
                   {active.reviewedAt &&
-                    new Date(active.reviewedAt).toLocaleString()}
+                    formatWebsiteDateTime(active.reviewedAt)}
                 </small>
               </div>
             ) : active.status === "waiting" && principal.role === "DOCTOR" ? (

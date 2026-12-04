@@ -2,14 +2,13 @@ import { useRef } from "react";
 import { Printer } from "lucide-react";
 import type { ClinicalReceipt } from "../../../../../packages/shared/clinical-receipt";
 import { clinicMoney } from "@/features/clinic-operations/telemetry";
+import { formatWebsiteDateTime } from "@/lib/localeFormat";
+import { useWebsiteLocale } from "@/components/WebsiteLanguageSelect";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import "./clinical-receipt.css";
 
-const recordedTime = new Intl.DateTimeFormat("en-IN", {
-  dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Kolkata",
-});
-
 export function ClinicalReceiptDetails({ receipt }: { receipt: ClinicalReceipt }) {
+  const locale = useWebsiteLocale();
   const content = useRef<HTMLElement>(null);
   const print = () => {
     const article = content.current;
@@ -40,7 +39,7 @@ export function ClinicalReceiptDetails({ receipt }: { receipt: ClinicalReceipt }
           <p className="break-all font-mono">Receipt {receipt.id}</p>
           <p className="break-all font-mono">Journal {receipt.journalId}</p>
           <p>Posted {receipt.businessDay} (IST)</p>
-          <time dateTime={receipt.createdAt}>Recorded {recordedTime.format(new Date(receipt.createdAt))} IST</time>
+          <time dateTime={receipt.createdAt}>Recorded {formatWebsiteDateTime(receipt.createdAt, { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Kolkata" }, locale)} IST</time>
         </header>
         <div className="overflow-x-auto">
           <table className="w-full min-w-[360px] text-left">
@@ -51,8 +50,8 @@ export function ClinicalReceiptDetails({ receipt }: { receipt: ClinicalReceipt }
               {receipt.lines.map((line, index) => (
                 <tr key={`${line.batchId}:${index}`}>
                   <td className="py-2 pr-2">
-                    <span className="font-semibold">{line.brand} · {line.strengthMg} mg</span>
-                    <p className="text-[#556D65]">{line.batchNo} · Exp {line.expiry}</p>
+                    <span data-no-translate className="font-semibold">{line.brand} · {line.strengthMg} mg</span>
+                    <p data-no-translate className="text-[#556D65]">{line.batchNo} · Exp {line.expiry}</p>
                   </td>
                   <td className="text-right tabular-nums">{line.units}</td>
                   <td className="text-right tabular-nums">{clinicMoney(line.unitPricePaise)}</td>

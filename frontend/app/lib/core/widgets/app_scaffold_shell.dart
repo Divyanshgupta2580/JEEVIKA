@@ -1,6 +1,8 @@
 import "package:flutter/material.dart";
+import "package:flutter_riverpod/flutter_riverpod.dart";
 import "package:go_router/go_router.dart";
 import "../constants/app_colors.dart";
+import "../localization/app_localizations.dart";
 
 class JeevikaLogoBadge extends StatelessWidget {
   final double height;
@@ -59,7 +61,7 @@ class JeevikaLogoBadge extends StatelessWidget {
   }
 }
 
-class AppScaffoldShell extends StatelessWidget {
+class AppScaffoldShell extends ConsumerWidget {
   final Widget child;
   final String title;
   final String? subtitle;
@@ -76,7 +78,8 @@ class AppScaffoldShell extends StatelessWidget {
   });
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = ref.watch(appLocalizationsProvider);
     String currentRoute = "/";
     try {
       currentRoute = GoRouterState.of(context).uri.toString();
@@ -119,7 +122,7 @@ class AppScaffoldShell extends StatelessWidget {
                   color: isLight ? const Color(0xFFF1F5F9) : AppColors.surfaceElevated,
                   borderRadius: BorderRadius.circular(10),
                   child: Tooltip(
-                    message: "Back",
+                    message: l10n.t("Back"),
                     child: InkWell(
                       borderRadius: BorderRadius.circular(10),
                       onTap: () {
@@ -155,7 +158,7 @@ class AppScaffoldShell extends StatelessWidget {
                   color: isLight ? const Color(0xFFF1F5F9) : AppColors.surfaceElevated,
                   borderRadius: BorderRadius.circular(10),
                   child: Tooltip(
-                    message: "All Portals",
+                    message: l10n.t("All Portals"),
                     child: InkWell(
                       borderRadius: BorderRadius.circular(10),
                       onTap: () {
@@ -179,7 +182,7 @@ class AppScaffoldShell extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.center,
           children: [
             Text(
-              title,
+              l10n.t(title),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
@@ -191,7 +194,7 @@ class AppScaffoldShell extends StatelessWidget {
             ),
             if (subtitle != null)
               Text(
-                subtitle!,
+                l10n.t(subtitle!),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
@@ -203,6 +206,7 @@ class AppScaffoldShell extends StatelessWidget {
           ],
         ),
         actions: [
+          AppLanguageButton(darkSurface: !isLight),
           const Padding(
             padding: EdgeInsets.symmetric(vertical: 10, horizontal: 4),
             child: JeevikaLogoBadge(height: 20),
@@ -212,17 +216,17 @@ class AppScaffoldShell extends StatelessWidget {
           else
             IconButton(
               icon: Icon(Icons.apps_rounded, color: actionIconColor),
-              tooltip: "Portals",
+              tooltip: l10n.t("Portals"),
               onPressed: () => context.go("/"),
             ),
         ],
       ),
       body: SafeArea(child: child),
-      bottomNavigationBar: _buildBottomNav(context, currentRoute),
+      bottomNavigationBar: _buildBottomNav(context, currentRoute, l10n),
     );
   }
 
-  Widget? _buildBottomNav(BuildContext context, String currentRoute) {
+  Widget? _buildBottomNav(BuildContext context, String currentRoute, AppLocalizations l10n) {
     final isClinical = currentRoute.startsWith("/nurse") ||
         currentRoute.startsWith("/hq") ||
         currentRoute.startsWith("/clinical");
@@ -254,17 +258,17 @@ class AppScaffoldShell extends StatelessWidget {
           NavigationDestination(
             icon: Icon(Icons.local_hospital_outlined, color: isLight ? AppColors.clinicalTextMuted : null),
             selectedIcon: Icon(Icons.local_hospital, color: isLight ? AppColors.medicalTeal : null),
-            label: "Nurse",
+            label: l10n.t("Nurse"),
           ),
           NavigationDestination(
             icon: Icon(Icons.analytics_outlined, color: isLight ? AppColors.clinicalTextMuted : null),
             selectedIcon: Icon(Icons.analytics, color: isLight ? AppColors.medicalTeal : null),
-            label: "HQ",
+            label: l10n.t("HQ"),
           ),
           NavigationDestination(
             icon: Icon(Icons.inventory_2_outlined, color: isLight ? AppColors.clinicalTextMuted : null),
             selectedIcon: Icon(Icons.inventory_2, color: isLight ? AppColors.medicalTeal : null),
-            label: "Operations",
+            label: l10n.t("Operations"),
           ),
         ],
       );
@@ -319,22 +323,22 @@ class AppScaffoldShell extends StatelessWidget {
         NavigationDestination(
           icon: Icon(Icons.home_outlined, color: isLight ? AppColors.clinicalTextMuted : null),
           selectedIcon: Icon(Icons.home_rounded, color: isLight ? AppColors.medicalTeal : null),
-          label: "Home",
+          label: l10n.t("Home"),
         ),
         NavigationDestination(
           icon: Icon(Icons.description_outlined, color: isLight ? AppColors.clinicalTextMuted : null),
           selectedIcon: Icon(Icons.description_rounded, color: isLight ? AppColors.medicalTeal : null),
-          label: "Records",
+          label: l10n.t("Records"),
         ),
         NavigationDestination(
           icon: Icon(Icons.favorite_outline, color: isLight ? AppColors.clinicalTextMuted : null),
           selectedIcon: Icon(Icons.favorite_rounded, color: isLight ? AppColors.medicalTeal : null),
-          label: "Health",
+          label: l10n.t("Health"),
         ),
         NavigationDestination(
           icon: Icon(Icons.self_improvement_outlined, color: isLight ? AppColors.clinicalTextMuted : null),
           selectedIcon: Icon(Icons.self_improvement_rounded, color: isLight ? AppColors.medicalTeal : null),
-          label: "Yoga",
+          label: l10n.t("Yoga"),
         ),
       ],
     );

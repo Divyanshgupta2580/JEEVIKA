@@ -1,10 +1,12 @@
 import "package:flutter/material.dart";
+import "package:flutter_riverpod/flutter_riverpod.dart";
 import "package:go_router/go_router.dart";
 import "../../../../core/constants/app_colors.dart";
 import "../../../../core/constants/app_strings.dart";
+import "../../../../core/localization/app_localizations.dart";
 import "../../../../core/widgets/app_scaffold_shell.dart";
 
-class HeadquartersScreen extends StatelessWidget {
+class HeadquartersScreen extends ConsumerWidget {
   const HeadquartersScreen({super.key});
 
   final List<Map<String, dynamic>> _clinics = const [
@@ -47,7 +49,8 @@ class HeadquartersScreen extends StatelessWidget {
   ];
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = ref.watch(appLocalizationsProvider);
     return AppScaffoldShell(
       isLight: true,
       title: AppStrings.hqCommand,
@@ -57,13 +60,13 @@ class HeadquartersScreen extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            _buildKpiGrid(),
+            _buildKpiGrid(l10n),
             const SizedBox(height: 18),
             _buildEmergencyLoadSummaryCard(),
             const SizedBox(height: 18),
-            const Text(
-              "Multi-Clinic Network Overview",
-              style: TextStyle(
+            Text(
+              l10n.t("Multi-Clinic Network Overview"),
+              style: const TextStyle(
                 fontSize: 15,
                 fontWeight: FontWeight.w700,
                 color: AppColors.clinicalTextDark,
@@ -82,7 +85,7 @@ class HeadquartersScreen extends StatelessWidget {
     );
   }
 
-  Widget _buildKpiGrid() {
+  Widget _buildKpiGrid(AppLocalizations l10n) {
     return GridView.count(
       physics: const NeverScrollableScrollPhysics(),
       shrinkWrap: true,
@@ -91,10 +94,10 @@ class HeadquartersScreen extends StatelessWidget {
       mainAxisSpacing: 10,
       childAspectRatio: 1.15,
       children: [
-        _buildMetricTile("Total Bed Occupancy", "84.6%", Icons.hotel_rounded, AppColors.medicalTeal, "+3.2% vs baseline"),
-        _buildMetricTile("Daily Outpatients", "646", Icons.people_alt_rounded, const Color(0xFF16A34A), "+12.4% vs last week"),
-        _buildMetricTile("Consolidated Revenue", "₹8,82,200", Icons.currency_rupee_rounded, AppColors.saffron, "100% D1 reconciled"),
-        _buildMetricTile("Active Clinicians", "24 / 28", Icons.badge_rounded, const Color(0xFF8B5CF6), "Biometrics verified"),
+        _buildMetricTile(l10n.t("Total Bed Occupancy"), "84.6%", Icons.hotel_rounded, AppColors.medicalTeal, "+3.2% vs baseline"),
+        _buildMetricTile(l10n.t("Daily Outpatients"), l10n.formatNumber(646), Icons.people_alt_rounded, const Color(0xFF16A34A), "+12.4% vs last week"),
+        _buildMetricTile(l10n.t("Consolidated Revenue"), l10n.formatCurrencyPaise(88220000), Icons.currency_rupee_rounded, AppColors.saffron, "100% D1 reconciled"),
+        _buildMetricTile(l10n.t("Active Clinicians"), "24 / 28", Icons.badge_rounded, const Color(0xFF8B5CF6), "Biometrics verified"),
       ],
     );
   }

@@ -1,6 +1,8 @@
 import { useState } from "react";
 import { Button } from "@/components/ui/basic";
 import { useStaffData } from "@/lib/staffApi";
+import { formatWebsiteDate } from "@/lib/localeFormat";
+import { useWebsiteLocale } from "@/components/WebsiteLanguageSelect";
 
 type Summary = {
   expiresAt: string;
@@ -9,9 +11,8 @@ type Summary = {
   { kind: "vitalis"; records: { metric: string; value: number; unit: string; source: string; quality: string; at: string }[] }
 );
 
-const iso = new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeZone: "Asia/Kolkata" });
-
 export function SharedWellnessSummaries({ encounterId }: { encounterId: string }) {
+  const locale = useWebsiteLocale();
   const [revision, setRevision] = useState(0);
   const { data, error } = useStaffData<{ summaries: Summary[] }>(`/clinical/wellness/${encodeURIComponent(encounterId)}`, revision);
   return (
@@ -25,7 +26,7 @@ export function SharedWellnessSummaries({ encounterId }: { encounterId: string }
         {data?.summaries.map(summary => (
           <section key={summary.kind} className="space-y-2">
             <h3 className="font-bold text-[#103B32]">{summary.kind === "her" ? "HER" : "Vitalis"} tracking summary</h3>
-            <p>Access expires {iso.format(new Date(summary.expiresAt))}.</p>
+            <p>Access expires {formatWebsiteDate(summary.expiresAt, undefined, locale)}.</p>
             {summary.kind === "her" ? (
               <ul className="list-disc pl-5">
                 {summary.cycles.map((cycle, index) => <li key={`${cycle.day}:${index}`}>Period recorded {cycle.day}{cycle.periodLength === null ? "" : ` · ${cycle.periodLength} days`}</li>)}
@@ -33,7 +34,7 @@ export function SharedWellnessSummaries({ encounterId }: { encounterId: string }
               </ul>
             ) : (
               <ul className="list-disc pl-5">
-                {summary.records.map((record, index) => <li key={`${record.at}:${index}`}>{record.metric} · {record.value} {record.unit} · {record.source.replace(/_/g, " ")} · {iso.format(new Date(record.at))}</li>)}
+                {summary.records.map((record, index) => <li key={`${record.at}:${index}`}>{record.metric} · {record.value} {record.unit} · {record.source.replace(/_/g, " ")} · {formatWebsiteDate(record.at, undefined, locale)}</li>)}
               </ul>
             )}
             {summary.records.length === 0 && <p>No recent tracking observations in this summary.</p>}

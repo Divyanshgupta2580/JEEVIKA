@@ -485,13 +485,16 @@ function AppRouter() {
 
 function WorkspaceChrome() {
     const { pathname } = useLocation();
-    const patientOrPublic = pathname === '/' || pathname === '/login' || pathname === '/register' ||
-        pathname === '/reset-password' || pathname === '/kiosk' ||
-        /^\/(?:home|app\/home)(?:\/|$)/.test(pathname);
-    if (patientOrPublic) return null;
+    if (pathname === '/kiosk' || /^\/app\/home(?:\/|$)/.test(pathname)) return null;
+    const isPortalOrAuthOrPublic =
+        pathname === '/' ||
+        pathname === '/login' ||
+        pathname === '/register' ||
+        pathname === '/reset-password' ||
+        /^\/home(?:\/|$)/.test(pathname);
     return <>
-        <WebsiteLanguageSelect />
-        <Suspense fallback={null}><ProductTour /></Suspense>
+        {!pathname.startsWith('/home') && <WebsiteLanguageSelect />}
+        {!isPortalOrAuthOrPublic && <Suspense fallback={null}><ProductTour /></Suspense>}
     </>;
 }
 

@@ -2,6 +2,7 @@ import "package:flutter/material.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
 import "package:go_router/go_router.dart";
 import "../../../../core/constants/app_strings.dart";
+import "../../../../core/localization/app_localizations.dart";
 import "../../../../core/widgets/app_scaffold_shell.dart";
 import "../../../her/data/models/her_models.dart";
 import "../../../her/data/services/her_api_service.dart";
@@ -183,10 +184,11 @@ class _YogaPrescriptionScreenState extends ConsumerState<YogaPrescriptionScreen>
                   child: Row(
                     children: _categories.map((cat) {
                       final isSelected = _selectedCategory == cat;
+                      final l10n = ref.watch(appLocalizationsProvider);
                       return Padding(
                         padding: const EdgeInsets.only(right: 8),
                         child: ChoiceChip(
-                          label: Text(cat),
+                          label: Text(l10n.t(cat)),
                           selected: isSelected,
                           onSelected: (selected) {
                             if (selected) setState(() => _selectedCategory = cat);

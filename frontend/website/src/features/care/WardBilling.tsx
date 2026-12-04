@@ -2,7 +2,9 @@ import { useState, type FormEvent } from "react";
 import { Button, Input } from "@/components/ui/basic";
 import { InlineBanner } from "@/components/ui/design-primitives";
 import { staffApi, useStaffData } from "@/lib/staffApi";
-import { paiseToRupeesString, rupeesToPaise } from "@/lib/utils";
+import { rupeesToPaise } from "@/lib/utils";
+import { formatWebsiteCurrencyPaise, formatWebsiteDateTime } from "@/lib/localeFormat";
+import { useWebsiteLocale } from "@/components/WebsiteLanguageSelect";
 
 type Handoff = {
   admissionId: string;
@@ -14,6 +16,7 @@ type Handoff = {
 };
 
 export function WardBilling() {
+  const locale = useWebsiteLocale();
   const [revision, setRevision] = useState(0);
   const [pending, setPending] = useState(false);
   const [message, setMessage] = useState("");
@@ -51,10 +54,10 @@ export function WardBilling() {
         <div key={item.admissionId} className="flex flex-wrap items-end justify-between gap-3 border-t border-[#D4DFD7] pt-3">
           <div>
             <p className="text-sm font-semibold text-[#0E2420]">{item.room} · {item.label}</p>
-            <p className="text-xs text-[#556761]">Admission {item.admissionId.slice(0, 8)} · {new Date(item.dischargedAt).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })}</p>
+            <p className="text-xs text-[#556761]">Admission {item.admissionId.slice(0, 8)} · {formatWebsiteDateTime(item.dischargedAt, { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Kolkata" }, locale)}</p>
           </div>
           {item.journalId && item.amountPaise !== null ? (
-            <p className="text-sm text-[#047C61]">₹{paiseToRupeesString(item.amountPaise)} posted · Journal {item.journalId.slice(0, 8)}</p>
+            <p className="text-sm text-[#047C61]">{formatWebsiteCurrencyPaise(item.amountPaise, locale)} posted · Journal {item.journalId.slice(0, 8)}</p>
           ) : (
             <form onSubmit={(event) => void post(event, item.admissionId)} className="flex flex-wrap items-end gap-2">
               <label className="text-xs font-semibold text-[#2C4039]">

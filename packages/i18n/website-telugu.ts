@@ -1,3 +1,17 @@
+import { websiteCompleteCopy } from "./website-complete";
+import { websiteTeluguPart1 } from "./website-telugu-part1";
+import { websiteTeluguPart2 } from "./website-telugu-part2";
+import { websiteTeluguPart3 } from "./website-telugu-part3";
+import { websiteTeluguPart4 } from "./website-telugu-part4";
+
+const websiteCompleteTelugu: Record<string, string> = Object.fromEntries(
+  Object.entries(websiteCompleteCopy).map(([english, entry]) => [
+    english,
+    entry["te-IN"],
+  ]),
+);
+
+// Unreviewed static UI dictionary entries — native-speaker and clinician review recommended before clinical use.
 export const websiteTeluguCopy: Readonly<Record<string, string>> = {
   "Skip to content": "విషయానికి వెళ్లండి",
   "Choose language": "భాషను ఎంచుకోండి",
@@ -28,4 +42,9 @@ export const websiteTeluguCopy: Readonly<Record<string, string>> = {
   "Signed medicine": "సంతకం చేసిన చీటీలోని మందు",
   "Prepare draft from intake": "నమోదైన సమాచారం నుంచి ముసాయిదా సిద్ధం చేయండి",
   "Review catalogue options": "మందుల జాబితాలోని ఎంపికలను పరిశీలించండి",
+  ...websiteTeluguPart1,
+  ...websiteTeluguPart2,
+  ...websiteTeluguPart3,
+  ...websiteTeluguPart4,
+  ...websiteCompleteTelugu,
 };

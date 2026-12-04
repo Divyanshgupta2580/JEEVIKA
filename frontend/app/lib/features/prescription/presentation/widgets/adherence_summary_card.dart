@@ -1,7 +1,9 @@
 import "package:flutter/material.dart";
+import "package:flutter_riverpod/flutter_riverpod.dart";
 import "../../../../core/constants/app_strings.dart";
+import "../../../../core/localization/app_localizations.dart";
 
-class AdherenceSummaryCard extends StatelessWidget {
+class AdherenceSummaryCard extends ConsumerWidget {
   final int takenCount;
   final int totalCount;
   final int streakDays;
@@ -18,7 +20,8 @@ class AdherenceSummaryCard extends StatelessWidget {
   });
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = ref.watch(appLocalizationsProvider);
     final pct = (progress * 100).toInt();
 
     return Container(
@@ -45,9 +48,9 @@ class AdherenceSummaryCard extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text(
-                      AppStrings.adherenceHeader,
-                      style: TextStyle(
+                    Text(
+                      l10n.t(AppStrings.adherenceHeader),
+                      style: const TextStyle(
                         fontSize: 15,
                         fontWeight: FontWeight.w800,
                         color: Color(0xFF0F172A),
@@ -162,14 +165,14 @@ class AdherenceSummaryCard extends StatelessWidget {
                     borderRadius: BorderRadius.circular(10),
                     border: Border.all(color: const Color(0xFFE2E8F0)),
                   ),
-                  child: const Row(
+                  child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Icon(Icons.tune_rounded, size: 14, color: Color(0xFF475569)),
-                      SizedBox(width: 4),
+                      const Icon(Icons.tune_rounded, size: 14, color: Color(0xFF475569)),
+                      const SizedBox(width: 4),
                       Text(
-                        AppStrings.configureRemindersButton,
-                        style: TextStyle(
+                        l10n.t(AppStrings.configureRemindersButton),
+                        style: const TextStyle(
                           fontSize: 11,
                           fontWeight: FontWeight.w700,
                           color: Color(0xFF475569),

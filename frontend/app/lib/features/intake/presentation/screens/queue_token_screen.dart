@@ -2,6 +2,7 @@ import "package:flutter/material.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
 import "package:go_router/go_router.dart";
 import "package:kiosk_app/core/constants/app_colors.dart";
+import "package:kiosk_app/core/localization/app_localizations.dart";
 import "package:kiosk_app/core/widgets/app_scaffold_shell.dart";
 import "package:kiosk_app/features/intake/presentation/providers/intake_provider.dart";
 
@@ -24,6 +25,7 @@ class _QueueTokenScreenState extends ConsumerState<QueueTokenScreen> {
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(intakeProvider);
+    final l10n = ref.watch(appLocalizationsProvider);
     final hasToken = state.tokenNumber.isNotEmpty;
 
     return Scaffold(
@@ -54,7 +56,7 @@ class _QueueTokenScreenState extends ConsumerState<QueueTokenScreen> {
                       ),
                       const SizedBox(height: 16),
                       Text(
-                        hasToken ? "Intake Complete & Token Issued" : "Queue Token Unavailable",
+                        hasToken ? l10n.t("Intake Complete & Token Issued") : l10n.t("Queue Token Unavailable"),
                         style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
                         textAlign: TextAlign.center,
                       ),
@@ -65,9 +67,9 @@ class _QueueTokenScreenState extends ConsumerState<QueueTokenScreen> {
                         textAlign: TextAlign.center,
                       ),
                       const Divider(height: 32),
-                      const Text(
-                        "YOUR OPD TOKEN NUMBER",
-                        style: TextStyle(color: AppColors.textMuted, fontSize: 12, letterSpacing: 1.5),
+                      Text(
+                        l10n.t("YOUR OPD TOKEN NUMBER"),
+                        style: const TextStyle(color: AppColors.textMuted, fontSize: 12, letterSpacing: 1.5),
                       ),
                       const SizedBox(height: 8),
                       Text(
@@ -97,7 +99,7 @@ class _QueueTokenScreenState extends ConsumerState<QueueTokenScreen> {
                         style: ElevatedButton.styleFrom(minimumSize: const Size.fromHeight(48)),
                         onPressed: () => context.go("/"),
                         icon: const Icon(Icons.refresh),
-                        label: const Text("Start Next Patient Intake"),
+                        label: Text(l10n.t("Start Next Patient Intake")),
                       ),
                     ],
                   ),
