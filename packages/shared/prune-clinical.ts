@@ -34,7 +34,7 @@ const reference = z.strictObject({
 });
 const quote = z.strictObject({ text: z.string(), source: reference });
 
-const reviewReceipt = z.strictObject({
+export const clinicalDraftReceipt = z.strictObject({
   id: z.uuid(),
   version: z.string().min(1).max(80),
   expiresAt: z.iso.datetime(),
@@ -44,7 +44,7 @@ const reviewReceipt = z.strictObject({
 export const clinicalTranslationReview = clinicalTranslationInput.extend({
   capability: z.enum(["translate-note", "translate-symptoms"]),
   translation: z.string().min(1).max(4000),
-  receipt: reviewReceipt,
+  receipt: clinicalDraftReceipt,
 });
 
 export const clinicalTranslationResult = z.strictObject({
@@ -56,7 +56,7 @@ export const clinicalTranslationResult = z.strictObject({
   provenance,
   reviewStatus: z.literal("pending"),
   warnings: z.array(z.string()),
-  receipt: reviewReceipt.optional(),
+  receipt: clinicalDraftReceipt.optional(),
 });
 
 export const clinicalSoapResult = z.strictObject({
@@ -64,6 +64,7 @@ export const clinicalSoapResult = z.strictObject({
   objective: quote.nullable(),
   assessment: quote.nullable(),
   plan: quote.nullable(),
+  receipt: clinicalDraftReceipt,
   provenance,
   reviewStatus: z.literal("pending"),
 });

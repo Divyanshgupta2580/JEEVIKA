@@ -1,3 +1,4 @@
+import { clinicalDraftReceipt } from "./prune-clinical";
 import { z } from "zod";
 import { patientSchema, sentinelInputSchema } from "./contracts";
 import { principalRoles } from "./roles";
@@ -84,6 +85,17 @@ export const clinicalReviewDetailsSchema = z.strictObject({
     .max(30)
     .optional(),
 });
+export const signedReviewDetailsSchema = clinicalReviewDetailsSchema.extend({
+  intakeDraft: z
+    .strictObject({
+      id: z.uuid(),
+      provider: z.literal("mock"),
+      model: z.literal("gpt-4o-mini"),
+      promptVersion: z.literal("draft-soap-v1"),
+      sourceVersion: z.iso.datetime(),
+    })
+    .optional(),
+});
 export const encounterSchema = z.object({
   id: z.string(),
   patientId: z.string(),
@@ -99,7 +111,7 @@ export const encounterSchema = z.object({
   reviewedBy: z.string().nullable(),
   reviewedAt: z.iso.datetime().nullable(),
   reviewNote: z.string().nullable(),
-  clinicalReview: clinicalReviewDetailsSchema
+  clinicalReview: signedReviewDetailsSchema
     .extend({ revision: z.number().int().positive() })
     .optional(),
   consentActive: z.boolean(),
@@ -117,6 +129,7 @@ export const reviewSchema = z
     note: z.string().trim().min(3).max(4000),
     expectedRevision: z.number().int().positive().optional(),
     details: clinicalReviewDetailsSchema.optional(),
+    mockSoapReceipt: clinicalDraftReceipt.optional(),
   })
   .strict();
 export const capabilitySchema = z.object({

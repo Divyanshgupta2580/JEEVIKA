@@ -1,7 +1,7 @@
 import { Hono, type Context } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
-import { clinicalExplanationInput, clinicalSoapInput, clinicalTranslationInput, clinicalTranslationReview } from "../../../../packages/shared/prune-clinical";
+import { clinicalExplanationInput, clinicalDraftReceipt, clinicalSoapInput, clinicalTranslationInput, clinicalTranslationReview } from "../../../../packages/shared/prune-clinical";
 import { prescriptionQuoteSchema } from "../../../../packages/shared/operations";
 import { incrementAuthLimit } from "../../auth-rate";
 import type { IntegrationContext } from "../../context";
@@ -129,8 +129,12 @@ async function signedSource(c: ClinicalContext, encounterId: string, skuId: stri
 
 type ReviewInput = z.infer<typeof clinicalTranslationReview>;
 
-async function signReceipt(c: ClinicalContext, input: Omit<ReviewInput, "receipt"> & {
-  receipt: Omit<ReviewInput["receipt"], "proof">;
+async function signReceipt(c: ClinicalContext, input: {
+  encounterId: string;
+  capability: ReviewInput["capability"] | "draft-soap";
+  targetLanguage?: string;
+  translation?: string;
+  receipt: Omit<z.infer<typeof clinicalDraftReceipt>, "proof">;
 }, original: string) {
   const principal = c.get("principal");
   const row = await dbFor(c).statement(
@@ -140,7 +144,7 @@ async function signReceipt(c: ClinicalContext, input: Omit<ReviewInput, "receipt
   const utf8 = new TextEncoder();
   const key = await crypto.subtle.importKey("raw", utf8.encode(row.secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
   const sealed = await crypto.subtle.sign("HMAC", key, utf8.encode(JSON.stringify([
-    "clinical-translation-review-v1", principal.orgId, principal.clinicId, principal.userId,
+    "clinical-prune-review-v1", principal.orgId, principal.clinicId, principal.userId,
     input.encounterId, input.capability, input.targetLanguage, input.receipt.id, input.receipt.version,
     input.receipt.expiresAt, original, input.translation,
   ])));
@@ -217,6 +221,10 @@ async function generate(c: ClinicalContext, capability: Capability) {
           translation: output, receipt: claims }, original);
         receipt = { ...claims, proof };
     }
+    if (capability === "draft-soap") {
+      const claims = { id: crypto.randomUUID(), version: reference.version, expiresAt: new Date(Date.now() + 600_000).toISOString() };
+      receipt = { ...claims, proof: await signReceipt(c, { encounterId: input.encounterId, capability, receipt: claims }, original) };
+    }
     await record(c, "clinical:validated", start);
 
     const token = staffCredential(c)?.token;
@@ -242,7 +250,7 @@ async function generate(c: ClinicalContext, capability: Capability) {
       });
     }
     return c.json({
-      ...review, subjective: { text: original, source: reference },
+      ...review, receipt, subjective: { text: original, source: reference },
       objective: null, assessment: null, plan: null,
     });
   } catch (error) {
@@ -300,3 +308,18 @@ clinicalPruneRouter.post("/review-translation", staffAccess("DOCTOR"), async (c)
   if (result.meta.changes !== 1) throw new HTTPException(409, { message: "Translation already reviewed or source changed" });
   return c.json({ reviewStatus: "accepted", reviewedAt: now });
 });
+
+
+export async function verifyMockSoapReceipt(c: ClinicalContext, encounterId: string, receipt: z.infer<typeof clinicalDraftReceipt>) {
+  if (!usesClinicalFixture(c) || receipt.expiresAt <= new Date().toISOString())
+    throw new HTTPException(409, { message: "Prepare a new SOAP draft" });
+  const source = await readSource(c, encounterId);
+  if (!source || source.status !== "waiting" || source.createdAt !== receipt.version)
+    throw new HTTPException(409, { message: "The SOAP source changed" });
+  if (!equalHash(receipt.proof, await signReceipt(c, { encounterId, capability: "draft-soap", receipt }, source.complaint)))
+    throw new HTTPException(403, { message: "Invalid SOAP draft receipt" });
+  return {
+    details: { id: receipt.id, provider: "mock", model, promptVersion: "draft-soap-v1", sourceVersion: source.createdAt },
+    complaint: source.complaint,
+  } as const;
+}

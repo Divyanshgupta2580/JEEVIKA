@@ -7,7 +7,7 @@ import {
 } from "../../../../packages/engine/dispensing";
 import { checkHerbDrugInteractions } from "../../../../packages/engine/herbDrugInteractions";
 import { ayushNoteSchema } from "../../../../packages/shared/ayush";
-import { clinicalReviewDetailsSchema, type Principal } from "../../../../packages/shared/integration";
+import { signedReviewDetailsSchema, type Principal } from "../../../../packages/shared/integration";
 import {
   skuSchema,
   type Inventory,
@@ -110,7 +110,7 @@ export async function reviewPrescription(
   const catalog = new Map(results.map((row) => [row.id, {
     ...row, nti: Boolean(row.nti), scheduleH: Boolean(row.scheduleH),
   }]));
-  const details = clinicalReviewDetailsSchema.parse(JSON.parse(context.detailsJson));
+  const details = signedReviewDetailsSchema.parse(JSON.parse(context.detailsJson));
   const allergies = recordedAllergies(
     profileAllergies(context.profileAllergiesJson), details.allergies ?? [], draft.allergies,
   );

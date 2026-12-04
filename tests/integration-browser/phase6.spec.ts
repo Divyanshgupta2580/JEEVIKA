@@ -300,7 +300,17 @@ test("signs an OPD note and prescription, then completes the authorized POS hand
     .fill("Synthetic reference, revision 1");
   await page.getByLabel("Measured pulse (bpm)").fill("78");
   await page.getByLabel("Clinician sign-off for SOAP note").check();
+  const signedReview = page.waitForResponse(
+    (response) =>
+      response.request().method() === "POST" &&
+      new URL(response.url()).pathname.endsWith("/review"),
+  );
   await page.getByRole("button", { name: "Sign and save SOAP" }).click();
+  expect(await (await signedReview).json()).toMatchObject({
+    clinicalReview: {
+      intakeDraft: { provider: "mock", promptVersion: "draft-soap-v1" },
+    },
+  });
   await expect(
     page.getByText("Synthetic signed clinical note.", { exact: true }),
   ).toBeVisible();

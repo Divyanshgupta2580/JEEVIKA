@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { clinicalSoapResult } from "../../../../../packages/shared/prune-clinical";
+import { clinicalSoapResult, type ClinicalSoap } from "../../../../../packages/shared/prune-clinical";
 import { OpdClinicalTranslation } from "./OpdClinicalTranslation";
 import { prepareIntakeSoap } from "../../../../../packages/shared/clinical-soap";
 import { clinicalReviewDetailsSchema, encounterSchema, type Encounter } from "../../../../../packages/shared/integration";
@@ -76,6 +76,7 @@ export function OpdConsultationView({
   const [editing, setEditing] = useState<{ encounterId: string; revision: number }>();
   const [draftFields, setDraftFields] = useState<{ encounterId: string; fields: ReviewFields }>();
   const sourceRequest = useRef<AbortController | null>(null);
+  const mockReceipt = useRef<{ encounterId: string; receipt: ClinicalSoap["receipt"] } | null>(null);
   const [readingSource, setReadingSource] = useState(false);
   const [draftSource, setDraftSource] = useState<NonNullable<ReturnType<typeof prepareIntakeSoap>["subjective"]>["source"]>();
   useEffect(() => {
@@ -165,6 +166,7 @@ export function OpdConsultationView({
         }));
         if (controller.signal.aborted) return;
         if (preview.subjective?.source.encounterId !== clinicalEncounterId) throw new Error("Draft source changed.");
+        mockReceipt.current = { encounterId: clinicalEncounterId, receipt: preview.receipt };
         setDraftSource({ encounterId: clinicalEncounterId, field: "chiefComplaint", recordedAt: preview.subjective.source.version });
         setSoapDraft([
           `Subjective: ${preview.subjective.text}`,
@@ -178,6 +180,7 @@ export function OpdConsultationView({
       }
       const response = await staffApi<unknown>(`/encounters/${encodeURIComponent(clinicalEncounterId)}`, { signal: controller.signal });
       const encounter = encounterSchema.parse(response);
+      mockReceipt.current = null;
       if (controller.signal.aborted) return;
       if (encounter.id !== clinicalEncounterId || !encounter.consentActive || encounter.status !== "waiting")
         throw new Error("The intake source is no longer available for drafting.");
@@ -234,7 +237,11 @@ export function OpdConsultationView({
       }
       const result = await staffApi<{ clinicalReview: Encounter["clinicalReview"] }>(`/encounters/${clinicalEncounterId}/review`, {
         method: "POST",
-        body: JSON.stringify({ note: noteToSign, expectedRevision: isEditing ? editing?.revision : undefined, details: details.data }),
+        body: JSON.stringify({
+          note: noteToSign, expectedRevision: isEditing ? editing?.revision : undefined, details: details.data,
+          mockSoapReceipt: !isEditing && mockReceipt.current?.encounterId === clinicalEncounterId
+            ? mockReceipt.current.receipt : undefined,
+        }),
       });
       setSoapSaved(true);
       markEncounterSoapSaved(clinicalEncounterId, noteToSign, result.clinicalReview);

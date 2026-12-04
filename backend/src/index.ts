@@ -27,6 +27,7 @@ import { patientAuthRouter, patientProfileRouter } from "./modules/patient_auth/
 import { cbcRouter, clinicalAccessEnabled } from "./modules/cbc/routes";
 import { pruneCbcSources } from "./modules/cbc/maintenance";
 import { maritimeRouter } from "./modules/maritime";
+import { verifyMockSoapReceipt } from "./modules/prune/clinical";
 import { pruneRouter } from "./modules/prune";
 import { procurementHandoffs } from "./modules/dispensing/procurement";
 import { clinicalPharmacyRouter, postedLedgerRouter } from "./modules/dispensing";
@@ -745,6 +746,9 @@ export function createIntegrationApp() {
     if (p.role !== "DOCTOR")
       throw new HTTPException(403, { message: "Doctor role required" });
     const input = reviewSchema.parse(await jsonBody(c.req.raw));
+    const id = z.uuid().parse(c.req.param("id"));
+    const mockDraft = input.mockSoapReceipt ? await verifyMockSoapReceipt(c, id, input.mockSoapReceipt) : null;
+    const details = mockDraft ? { ...input.details, intakeDraft: mockDraft.details } : input.details;
     const db = integrationTenantDb({ db: c.env.DB, orgId: p.orgId });
     const result = await db
       .statement(
@@ -757,15 +761,19 @@ export function createIntegrationApp() {
       WHERE e.org_id=:org AND e.clinic_id=? AND e.id=?
         AND ((e.status='waiting' AND last.revision IS NULL) OR e.status='reviewed')
         AND last.revision IS ?
+        AND (? IS NULL OR (e.created_at=? AND e.chief_complaint=? AND last.revision IS NULL))
       RETURNING revision,details_json`,
         (input.expectedRevision ?? 0) + 1,
         p.userId,
         new Date().toISOString(),
         input.note,
-        input.details ? JSON.stringify(input.details) : null,
+        details ? JSON.stringify(details) : null,
         p.clinicId,
-        z.string().uuid().parse(c.req.param("id")),
+        id,
         input.expectedRevision ?? null,
+        mockDraft?.details.sourceVersion ?? null,
+        mockDraft?.details.sourceVersion ?? null,
+        mockDraft?.complaint ?? null,
       )
       .first<{ revision: number; details_json: string }>();
     if (!result)

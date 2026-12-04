@@ -167,3 +167,47 @@ it("audits clinician review only for an unchanged issued translation", async () 
       .get(receipt.id),
   ).toEqual({ action: "clinical-ai.translation-reviewed" });
 });
+
+it("records server-verified mock SOAP provenance only on clinician signing", async () => {
+  const transport = {
+    fetch: vi.fn(async () =>
+      completion({
+        subjective: ["intake"],
+        objective: [],
+        assessment: [],
+        plan: [],
+      }),
+    ),
+  };
+  const generated = await call("draft-soap", transport);
+  expect(generated.status).toBe(200);
+  const draft =
+    (await generated.json()) as import("../packages/shared/prune-clinical").ClinicalSoap;
+  const sign = (proof: string) =>
+    fixture.request(`/encounters/${encounterId}/review`, {
+      token: doctor,
+      method: "POST",
+      body: {
+        note: "Clinician edited and approved this note.",
+        mockSoapReceipt: { ...draft.receipt, proof },
+      },
+    });
+  expect((await sign("0".repeat(64))).status).toBe(403);
+  expect((await sign(draft.receipt.proof)).status).toBe(200);
+  expect(
+    await (
+      await fixture.request(`/encounters/${encounterId}`, { token: doctor })
+    ).json(),
+  ).toMatchObject({
+    reviewNote: "Clinician edited and approved this note.",
+    clinicalReview: {
+      intakeDraft: {
+        id: draft.receipt.id,
+        provider: "mock",
+        model: "gpt-4o-mini",
+        promptVersion: "draft-soap-v1",
+      },
+    },
+  });
+  expect((await sign(draft.receipt.proof)).status).toBe(409);
+});
