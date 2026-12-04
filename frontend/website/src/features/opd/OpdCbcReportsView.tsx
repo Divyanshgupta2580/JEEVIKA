@@ -101,7 +101,7 @@ export function OpdCbcReportsView() {
 
       {/* Section 4: Authenticated CBC Consultation Panel (strictly keyed by verified context) */}
       <CbcBoundary
-        key={`${cbcSession?.token ?? "none"}:${activePatient?.patientId ?? "none"}:${
+        key={`${cbcSession?.transportKey ?? "none"}:${activePatient?.patientId ?? "none"}:${
           activePatient?.cbcEncounterId ?? "unverified"
         }`}
       >

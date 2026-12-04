@@ -12,6 +12,9 @@ interface DowngradeResolutionModalProps {
 export function DowngradeResolutionModal({ isOpen }: DowngradeResolutionModalProps) {
     const { activeClinics, billing, updateClinicProfile, profile } = useHospital()
     const { toast } = useToast()
+    const signOut = () => authService.signOut().catch(() => {
+        toast({ title: 'Staff sign-out could not be confirmed. Try again.', variant: 'destructive' })
+    })
     const [selectedToPause, setSelectedToPause] = useState<string[]>([])
     const [isSaving, setIsSaving] = useState(false)
 
@@ -98,7 +101,7 @@ export function DowngradeResolutionModal({ isOpen }: DowngradeResolutionModalPro
                             Please contact your hospital administrator to resolve this issue.
                         </p>
                         <button
-                            onClick={() => authService.signOut()}
+                            onClick={signOut}
                             className="w-full bg-slate-100 text-slate-700 font-medium py-3 rounded-xl hover:bg-slate-200 transition-colors"
                         >
                             Sign Out
@@ -193,7 +196,7 @@ export function DowngradeResolutionModal({ isOpen }: DowngradeResolutionModalPro
 
                     <div className="p-6 border-t border-slate-200 bg-white shrink-0 flex gap-4">
                         <button
-                            onClick={() => authService.signOut()}
+                            onClick={signOut}
                             className="px-6 py-2.5 rounded-xl font-medium text-slate-600 hover:bg-slate-100 transition-colors"
                         >
                             Sign Out Instead

@@ -316,3 +316,57 @@ describe("WebSocket authorization parity", () => {
     ).toBe(403);
   });
 });
+
+it("authenticates a staff cookie socket only from the exact configured HTTPS origin", async () => {
+  const bindings = { ...env, PUBLIC_ORIGIN: base, STAFF_COOKIE_AUTH: "true" };
+  const login = await dispatch(
+    new Request(new URL("/api/v1/auth/login", base), {
+      method: "POST",
+      headers: {
+        Origin: base,
+        "Content-Type": "application/json",
+        "X-Jeevika-Session": "cookie",
+      },
+      body: json({
+        orgId: "demo",
+        email: "doctor@demo.test",
+        password: demoPassword,
+      }),
+    }),
+    bindings,
+  );
+  expect(login.status).toBe(200);
+  expect(await login.json()).not.toHaveProperty("token");
+  const cookie = login.headers.get("Set-Cookie")?.split(";")[0];
+  if (!cookie) throw new Error("Staff cookie was not issued");
+  const connect = (origin?: string, enabled = true) =>
+    authorizeDataSocket(
+      new Request(new URL(dataSocketPath, base), {
+        headers: {
+          Upgrade: "websocket",
+          "Sec-WebSocket-Protocol": dataProtocol,
+          Cookie: cookie,
+          ...(origin ? { Origin: origin } : {}),
+        },
+      }),
+      { ...bindings, STAFF_COOKIE_AUTH: String(enabled) },
+      dispatch,
+    );
+  expect(await connect()).toBeNull();
+  expect(await connect("https://elsewhere.example")).toBeNull();
+  expect(await connect(base, false)).toBeNull();
+  const handle = await connect(base);
+  if (!handle) throw new Error("Same-origin staff socket was denied");
+  const read = () =>
+    handle(json({ id: "verify", method: "GET", path: "/encounters" }));
+  expect(JSON.parse((await read()).frame as string).status).toBe(200);
+  const logout = await dispatch(
+    new Request(new URL("/api/v1/auth/logout", base), {
+      method: "POST",
+      headers: { Origin: base, Cookie: cookie },
+    }),
+    bindings,
+  );
+  expect(logout.status).toBe(200);
+  expect(JSON.parse((await read()).frame as string).status).toBe(401);
+});

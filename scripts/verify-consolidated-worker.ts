@@ -5,14 +5,18 @@ import { demoPassword, seedDemo } from "../backend/local/seed";
 import { assertLocalWorkerConfig } from "./local-worker-config";
 
 assertLocalWorkerConfig("backend/wrangler.jsonc");
-const origin = "https://synthetic-stage.example.test";
+const verifyBrowser = process.env.VERIFY_STAFF_COOKIE_BROWSER === "1";
+const port = verifyBrowser ? 18904 : 0;
+const origin = verifyBrowser
+  ? `https://127.0.0.1:${port}`
+  : "https://synthetic-stage.example.test";
 const options = convertV4MiniflareOptions({
   modules: true,
   scriptPath: "dist/integration-worker/index.js",
   compatibilityDate: "2026-10-17",
   d1Databases: ["DB"],
   assets: {
-    directory: "dist/integration",
+    directory: verifyBrowser ? "dist/integration-cookie" : "dist/integration",
     binding: "ASSETS",
     run_worker_first: true,
     routerConfig: { has_user_worker: true },
@@ -27,7 +31,12 @@ const options = convertV4MiniflareOptions({
     throw new Error("Synthetic staging does not have outbound providers");
   },
 });
-const worker = new Miniflare({ ...options, host: "127.0.0.1", port: 0 });
+const worker = new Miniflare({
+  ...options,
+  host: "127.0.0.1",
+  port,
+  https: verifyBrowser,
+});
 
 try {
   const db = await worker.getD1Database("DB");
@@ -113,6 +122,127 @@ try {
   console.log(
     "PASS: isolated Worker assets, SPA fallback, API-first, CSP, cache revalidation and same-origin staff session",
   );
+  if (verifyBrowser) {
+    const { chromium, expect } = await import("@playwright/test");
+    const browser = await chromium.launch({
+      args: [
+        "--proxy-server=http://127.0.0.1:9",
+        "--proxy-bypass-list=127.0.0.1",
+      ],
+    });
+    try {
+      const context = await browser.newContext({
+        ignoreHTTPSErrors: true,
+        serviceWorkers: "block",
+      });
+      const page = await context.newPage();
+      const queueUrl = `${origin}/erp.html#/app/doctor/queue`;
+      await page.goto(queueUrl);
+      await expect(page).toHaveURL(/#\/login$/);
+      await page
+        .getByLabel("Staff Email", { exact: true })
+        .fill("doctor@demo.test");
+      await page.getByLabel("Password", { exact: true }).fill(demoPassword);
+      const loginResponse = page.waitForResponse(
+        (res) => new URL(res.url()).pathname === "/api/v1/auth/login",
+      );
+      await page
+        .getByRole("button", { name: "Sign In with Credentials" })
+        .click();
+      const issued = await loginResponse;
+      assert.equal(issued.status(), 200);
+      assert(!("token" in (await issued.json())));
+      const queue = (target: typeof page) =>
+        target.getByRole("heading", {
+          name: "Patient Intake Queue",
+          exact: true,
+        });
+      await expect(queue(page)).toBeVisible();
+      const shape = await page.evaluate(() => ({
+        readable: document.cookie.includes("__Host-jeevika-staff"),
+        marker: Object.keys(
+          JSON.parse(localStorage.getItem("cf_auth_session") ?? "{}"),
+        ).sort(),
+        cbc: sessionStorage.getItem("jeevika.cbc.doctor-session.v1"),
+      }));
+      assert.deepEqual(shape, {
+        readable: false,
+        marker: ["expiresAt", "key"],
+        cbc: null,
+      });
+      const staffCookie = (await context.cookies(origin)).find(
+        (entry) => entry.name === "__Host-jeevika-staff",
+      );
+      assert(
+        staffCookie?.httpOnly &&
+          staffCookie.secure &&
+          staffCookie.sameSite === "Strict",
+      );
+
+      const checks: string[] = [];
+      page.on("request", (req) => {
+        if (new URL(req.url()).pathname === "/api/v1/auth/me")
+          checks.push(req.method());
+      });
+      await page.reload({ waitUntil: "domcontentloaded" });
+      await expect(queue(page)).toBeVisible();
+      assert.deepEqual(checks, ["GET"]);
+
+      const second = await context.newPage();
+      await second.goto(queueUrl);
+      await expect(queue(second)).toBeVisible();
+      let usedClinicalSocket = false;
+      page.on("websocket", (socket) =>
+        socket.on("framesent", (frame) => {
+          if (String(frame.payload).includes("/encounters"))
+            usedClinicalSocket = true;
+        }),
+      );
+      await page.goto(`${origin}/erp.html#/app/doctor/cbc`);
+      await expect(page.getByText("Doctor connected")).toBeVisible();
+      assert(usedClinicalSocket);
+      await page
+        .getByLabel("Synthetic demo name")
+        .fill("Cookie Closure Control");
+      await page
+        .getByRole("button", { name: "Add synthetic consultation" })
+        .click();
+      await expect(
+        page
+          .getByText("Synthetic Cookie Closure Control", { exact: true })
+          .first(),
+      ).toBeVisible();
+      const logoutButton = page.getByRole("button", {
+        name: "Sign out of staff workspace",
+      });
+      await page.route(
+        "**/api/v1/auth/logout",
+        (route) => route.fulfill({ status: 503 }),
+        { times: 1 },
+      );
+      await logoutButton.click();
+      await expect(page.getByRole("status")).toContainText(
+        "Staff sign-out could not be confirmed",
+      );
+      await expect(queue(second)).toBeVisible();
+      const logoutResponse = page.waitForResponse(
+        (res) => new URL(res.url()).pathname === "/api/v1/auth/logout",
+      );
+      await logoutButton.click();
+      assert.equal((await logoutResponse).status(), 200);
+      await expect(second).toHaveURL(/#\/login$/);
+      assert(
+        !(await context.cookies(origin)).some(
+          (entry) => entry.name === "__Host-jeevika-staff",
+        ),
+      );
+      console.log(
+        "PASS: Chromium ERP cookie login, reload, CBC socket read/write and cross-tab logout over local HTTPS",
+      );
+    } finally {
+      await browser.close();
+    }
+  }
 } finally {
   await worker.dispose();
 }

@@ -18,6 +18,19 @@ function resolveApiBase(): string {
 
 export const CLOUDFLARE_API_BASE = resolveApiBase();
 
+export const staffCookieSession = import.meta.env.VITE_STAFF_COOKIE_AUTH === "true";
+export function assertStaffCookieOrigin() {
+  if (staffCookieSession && (window.location.protocol !== "https:" ||
+      new URL(CLOUDFLARE_API_BASE, window.location.href).origin !== window.location.origin)) {
+    throw new Error("Staff sessions require the same HTTPS origin as the application.");
+  }
+}
+
+export function staffAuthorization(token?: string): Record<string, string> {
+  return token ? { Authorization: `Bearer ${token}` } : {};
+}
+
+
 export interface CloudflareResponse<T> {
   data: T | null;
   error: Error | null;

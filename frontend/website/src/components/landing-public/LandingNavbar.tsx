@@ -15,6 +15,7 @@ import {
   X,
 } from "lucide-react";
 import { usePublicHospital } from "@/context/HospitalContextValue";
+import { toast } from "@/components/ui/use-toast";
 import { authService } from "@/lib/authService";
 import { patientRequest, patientToken, setPatientToken } from "@/lib/patientApi";
 import {
@@ -158,6 +159,8 @@ export function LandingNavbar() {
         setPatientToken(null);
       }
       closeMenu();
+    } catch {
+      toast({ title: "Staff sign-out could not be confirmed. Try again.", variant: "destructive" });
     } finally {
       setSigningOut(false);
     }

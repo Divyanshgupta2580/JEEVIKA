@@ -10,7 +10,8 @@ export async function staffApi<T>(
   options.signal?.throwIfAborted();
   if (!session) throw new Error("Sign in again to continue.");
   const headers = new Headers(options.headers);
-  headers.set("Authorization", `Bearer ${session.access_token}`);
+  headers.delete("Authorization");
+  if (session.access_token) headers.set("Authorization", `Bearer ${session.access_token}`);
   if (options.body) headers.set("Content-Type", "application/json");
   const response = await fetch(`${CLOUDFLARE_API_BASE}${path}`, {
     ...options,
@@ -18,7 +19,7 @@ export async function staffApi<T>(
     cache: "no-store",
   });
   if (!response.ok) {
-    if (response.status === 401) authService.invalidateSession(session.access_token);
+    if (response.status === 401) authService.invalidateSession(session.key);
     const message =
       response.status === 403
         ? "You do not have access to this operation."

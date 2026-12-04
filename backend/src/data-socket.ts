@@ -3,6 +3,7 @@ import { maxSocketMetadataBytes, packSocketDocument, unpackSocketDocument } from
 import type { Env } from "./context";
 import { validatePatientSession } from "./patient-session";
 import { sessionOrgId } from "./security";
+import { staffSocketCookie } from "./staff-cookie";
 import { clinicalOriginAllowed, validateStaffSession } from "./staff-session";
 
 export const dataProtocol = "jeevika.data.v1";
@@ -63,10 +64,10 @@ export async function authorizeDataSocket<Bindings extends Env>(
       request.headers.get("Upgrade")?.toLowerCase() !== "websocket") return null;
 
   const protocols = request.headers.get("Sec-WebSocket-Protocol")?.split(",").map((value) => value.trim());
-  if (protocols?.length !== 2 || !protocols.includes(dataProtocol)) return null;
-  const credential = protocols.find((value) => value.startsWith("session."));
-  if (!credential) return null;
-  const token = credential.slice("session.".length);
+  if (!protocols?.includes(dataProtocol)) return null;
+  const token = protocols.length === 1 ? staffSocketCookie(request, env) :
+    protocols.length === 2 ? protocols.find((value) => value.startsWith("session."))?.slice("session.".length) : undefined;
+  if (!token || (protocols.length === 1 && !sessionOrgId(token, "staff"))) return null;
   const isPatient = sessionOrgId(token, "patient") !== null;
   if (!isPatient && !sessionOrgId(token, "staff")) return null;
 

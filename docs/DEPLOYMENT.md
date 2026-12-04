@@ -21,8 +21,15 @@ fixture, use `npm run integration:worker:migrate` and then
 SQLite adapter. Use synthetic records for either test environment. The build-only
 CI runs the Golden Journey and a consolidated Worker asset check with ephemeral D1,
 including same-origin staff cookie issuance, cross-origin rejection and logout.
-`STAFF_COOKIE_AUTH=true` requires the exact HTTPS `PUBLIC_ORIGIN`. The browser
-workspace and clinical socket still use their existing bearer session path.
+`STAFF_COOKIE_AUTH=true` requires the exact HTTPS `PUBLIC_ORIGIN`. For the
+consolidated Worker, build the ERP with `VITE_API_URL=/api/v1` and
+`VITE_STAFF_COOKIE_AUTH=true`. The ERP and its CBC workspace then share the
+same HttpOnly staff session. A stored browser marker is used for reload and
+cross-tab coordination. The server verifies the cookie on protected calls
+and checks the exact HTTPS origin on WebSocket upgrades. Enable both flags
+only after confirming the deployed origin in isolated staging. Legacy
+bearer clients and the separate browser patient session use their existing
+protocols.
 
 ## Environment boundaries and promotion
 

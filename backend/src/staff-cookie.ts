@@ -1,6 +1,7 @@
 import type { Context } from "hono";
 import { getCookie, setCookie } from "hono/cookie";
-import type { IntegrationContext } from "./context";
+import { parse } from "hono/utils/cookie";
+import type { Env, IntegrationContext } from "./context";
 
 const cookieName = "__Host-jeevika-staff";
 const cookieOptions = { path: "/", secure: true, httpOnly: true, sameSite: "Strict" } as const;
@@ -27,6 +28,13 @@ export function staffCredential(c: StaffContext): { token: string; cookie: boole
   if (!staffCookieOriginAllowed(c)) return null;
   const token = getCookie(c, cookieName);
   return token ? { token, cookie: true } : null;
+}
+
+export function staffSocketCookie(request: Request, env: Env): string | undefined {
+  const url = new URL(request.url);
+  if (env.STAFF_COOKIE_AUTH !== "true" || url.protocol !== "https:" ||
+      env.PUBLIC_ORIGIN !== url.origin || request.headers.get("Origin") !== url.origin) return;
+  return parse(request.headers.get("Cookie") ?? "")[cookieName];
 }
 
 export function writeStaffCookie(c: StaffContext, token: string, expires?: Date): void {

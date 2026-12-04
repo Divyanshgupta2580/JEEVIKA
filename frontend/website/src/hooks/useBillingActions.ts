@@ -3,7 +3,7 @@ import { z } from "zod";
 import { billingCheckoutSchema, checkoutSessionSchema } from "../../../../packages/shared/billing";
 import { staffApi } from "@/lib/staffApi";
 import { authService } from "@/lib/authService";
-import { CLOUDFLARE_API_BASE } from "@/lib/api";
+import { CLOUDFLARE_API_BASE, staffAuthorization } from "@/lib/api";
 
 const callback = z.object({
   razorpay_order_id: z.string(), razorpay_payment_id: z.string(), razorpay_signature: z.string(),
@@ -122,7 +122,7 @@ export function useBillingActions(refresh: () => Promise<void>) {
       const session = await authService.getSession();
       if (!session) throw new Error("Sign in again to continue.");
       const response = await fetch(`${CLOUDFLARE_API_BASE}/billing/history/export`, {
-        headers: { Authorization: `Bearer ${session.access_token}` }, cache: "no-store",
+        headers: staffAuthorization(session.access_token), cache: "no-store",
       });
       if (!response.ok) throw new Error("Billing history export is unavailable for this session.");
       const url = URL.createObjectURL(await response.blob());

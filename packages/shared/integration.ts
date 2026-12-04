@@ -22,6 +22,13 @@ export const loginResponseSchema = z.object({
   expiresAt: z.iso.datetime(),
   principal: principalSchema,
 });
+export const staffCookieResponseSchema = loginResponseSchema
+  .omit({ token: true })
+  .strict();
+export const staffCookieMarkerSchema = z.strictObject({
+  key: z.uuid(),
+  expiresAt: z.iso.datetime(),
+});
 export const intakeSchema = z
   .object({
     patient: patientSchema.omit({ id: true }),

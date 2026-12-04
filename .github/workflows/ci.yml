@@ -39,6 +39,15 @@ jobs:
           node --import tsx scripts/verify-consolidated-worker.ts
       - name: Install Chromium
         run: npx playwright install --with-deps chromium
+      - name: Verify the opt-in staff cookie workspace on loopback TLS
+        env:
+          VITE_API_URL: /api/v1
+          VITE_STAFF_COOKIE_AUTH: 'true'
+          INTEGRATION_ASSETS_DIR: dist/integration-cookie
+          VERIFY_STAFF_COOKIE_BROWSER: '1'
+        run: |
+          npx --no-install vite build --config frontend/website/vite.config.ts
+          node --import tsx scripts/verify-consolidated-worker.ts
       - name: Run synthetic browser journeys
         run: |
           bash scripts/integration-browser-ci.sh

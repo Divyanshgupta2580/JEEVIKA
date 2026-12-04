@@ -6,7 +6,9 @@ import {
   encounterSchema,
   loginResponseSchema,
 } from "../../../../../packages/shared/integration";
-import { call, cbcApi, type DoctorSession, sessionKey } from "./api";
+import { staffCookieSession } from "../../lib/api";
+import { authService } from "../../lib/authService";
+import { call, cbcApi, currentCookieDoctor, legacyDoctorSession, type DoctorSession, sessionKey } from "./api";
 
 export function DoctorCbcAccess({
   onConnect,
@@ -51,17 +53,20 @@ export function DoctorCbcAccess({
         const caps = await cbcApi.available(lifetime.signal);
         if (!live) return;
         setAvailable(caps.enabled);
+        if (!caps.enabled) return;
         const raw = sessionStorage.getItem(sessionKey);
-        if (caps.enabled && raw) {
-          const saved = loginResponseSchema.parse(JSON.parse(raw));
-          const principal = await cbcApi.me(saved.token);
+        if (staffCookieSession) sessionStorage.removeItem(sessionKey);
+        const saved = staffCookieSession ? await currentCookieDoctor() :
+          raw ? legacyDoctorSession(loginResponseSchema.parse(JSON.parse(raw))) : null;
+        if (saved) {
+          const principal = await cbcApi.me(saved.transportKey);
           if (principal.role !== "DOCTOR") {
             sessionStorage.removeItem(sessionKey);
             return;
           }
           if (!live || generation.current !== restoreGeneration) return;
-          socketToken.current = saved.token;
-          const data = await cbcApi.encounters(saved.token, lifetime.signal);
+          socketToken.current = saved.transportKey;
+          const data = await cbcApi.encounters(saved.transportKey, lifetime.signal);
           if (live && generation.current === restoreGeneration) {
             const verified = { ...saved, principal };
             setSession(verified);
@@ -101,11 +106,11 @@ export function DoctorCbcAccess({
       if (refreshing) return;
       refreshing = true;
       try {
-        const principal = await cbcApi.me(session.token);
+        const principal = await cbcApi.me(session.transportKey);
         if (principal.role !== "DOCTOR")
           throw new Error("Doctor authorization ended");
         if (!live) return;
-        const data = await cbcApi.encounters(session.token, lifetime.signal);
+        const data = await cbcApi.encounters(session.transportKey, lifetime.signal);
         if (live) onConnect(session, data.encounters);
       } catch (error) {
         if (live && error instanceof Error && error.message === "Doctor authorization ended")
@@ -134,18 +139,18 @@ export function DoctorCbcAccess({
     setBusy(true);
     setMessage("");
     try {
-      const result = await cbcApi.login(
-        String(fields.get("org")),
-        String(fields.get("email")),
-        String(fields.get("password")),
-      );
+      const org = String(fields.get("org"));
+      const email = String(fields.get("email"));
+      const password = String(fields.get("password"));
+      const legacy = await cbcApi.login(org, email, password);
+      const result = legacyDoctorSession(legacy);
       if (result.principal.role !== "DOCTOR")
         throw new Error("Connect using an authorized doctor account.");
       if (!mounted.current || generation.current !== requestGeneration) return;
-      socketToken.current = result.token;
-      const data = await cbcApi.encounters(result.token, signal);
+      socketToken.current = result.transportKey;
+      const data = await cbcApi.encounters(result.transportKey, signal);
       if (!mounted.current || generation.current !== requestGeneration) return;
-      sessionStorage.setItem(sessionKey, JSON.stringify(result));
+      sessionStorage.setItem(sessionKey, JSON.stringify(legacy));
       setSession(result);
       onConnect(result, data.encounters);
       form.reset();
@@ -164,7 +169,7 @@ export function DoctorCbcAccess({
     setBusy(true);
     setMessage("");
     try {
-      await call("/encounters", encounterSchema, session.token, "POST", {
+      await call("/encounters", encounterSchema, session.transportKey, "POST", {
         patient: {
           name: `Synthetic ${name.trim()}`,
           birthDate: "1980-01-01",
@@ -177,7 +182,7 @@ export function DoctorCbcAccess({
         synthetic: true,
       }, signal);
       if (!mounted.current || generation.current !== requestGeneration) return;
-      const data = await cbcApi.encounters(session.token, signal);
+      const data = await cbcApi.encounters(session.transportKey, signal);
       if (mounted.current && generation.current === requestGeneration) {
         onConnect(session, data.encounters);
         setName("");
@@ -208,6 +213,8 @@ export function DoctorCbcAccess({
           CBC requires the authenticated local clinical workspace. Production
           patient-record access is not configured.
         </p>
+      ) : !session && staffCookieSession ? (
+        <p className="text-sm text-slate-600">Sign in to the staff workspace with a doctor account to use CBC reports.</p>
       ) : !session ? (
         <form
           className="jvk-opd-cbc-sign-in"
@@ -269,10 +276,14 @@ export function DoctorCbcAccess({
               className="underline"
               onClick={() => {
                 generation.current++;
+                if (staffCookieSession) {
+                  void authService.signOut().catch(() => setMessage("Staff sign-out could not be confirmed. Try again."));
+                  return;
+                }
                 void call(
                   "/auth/logout",
                   z.object({ loggedOut: z.boolean() }),
-                  session.token,
+                  session.transportKey,
                   "POST",
                 ).catch(() => {});
                 socketToken.current = undefined;
@@ -281,7 +292,7 @@ export function DoctorCbcAccess({
                 onConnect(null, []);
               }}
             >
-              Disconnect CBC session
+              {staffCookieSession ? "Sign out of staff workspace" : "Disconnect CBC session"}
             </button>
           </div>
           <p className="text-xs text-slate-600">

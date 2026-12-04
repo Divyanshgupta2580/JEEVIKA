@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { packSocketDocument, unpackSocketDocument } from "../../../../packages/shared/socket-binary";
-import { CLOUDFLARE_API_BASE } from "./api";
+import { assertStaffCookieOrigin, CLOUDFLARE_API_BASE } from "./api";
 import { registerDataSocket } from "./dataSocketSessions";
 
 export { closeDataSocket } from "./dataSocketSessions";
@@ -27,7 +27,7 @@ class DataSocket {
   private closed = false;
   private readonly pending = new Map<string, Pending>();
 
-  constructor(private readonly token: string, private readonly apiBase: string) {}
+  constructor(private readonly token: string, private readonly apiBase: string, private readonly cookie: boolean) {}
 
   request(method: string, path: string, body?: unknown, signal?: AbortSignal, key?: string, document?: { bytes: ArrayBuffer; type: string }) {
     return new Promise<SocketResponse>((resolve, reject) => {
@@ -77,7 +77,8 @@ class DataSocket {
     url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
     let socket: WebSocket;
     try {
-      socket = new WebSocket(url, [protocol, `session.${this.token}`]);
+      if (this.cookie) assertStaffCookieOrigin();
+      socket = new WebSocket(url, this.cookie ? [protocol] : [protocol, `session.${this.token}`]);
     } catch {
       this.retry();
       return;
@@ -138,11 +139,11 @@ class DataSocket {
 }
 
 const sessions = new Map<string, DataSocket>();
-export function socketRequest(token: string, path: string, method: string, body?: unknown, signal?: AbortSignal, key?: string, document?: { bytes: ArrayBuffer; type: string }, apiBase = CLOUDFLARE_API_BASE) {
+export function socketRequest(token: string, path: string, method: string, body?: unknown, signal?: AbortSignal, key?: string, document?: { bytes: ArrayBuffer; type: string }, apiBase = CLOUDFLARE_API_BASE, cookie = false) {
   if (signal?.aborted) return Promise.reject(new DOMException("Request cancelled", "AbortError"));
   let socket = sessions.get(token);
   if (!socket) {
-    const created = new DataSocket(token, apiBase);
+    const created = new DataSocket(token, apiBase, cookie);
     registerDataSocket(token, () => {
       sessions.delete(token);
       created.close();

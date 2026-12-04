@@ -318,8 +318,8 @@ export function OpdWorkspaceProvider({
   const clinicalEncounterId = activePatient?.kioskIntake ? activePatient.encounterId : undefined;
 
   const connectCbc = useCallback((session: DoctorSession | null, encounters: Encounter[]) => {
-    const sameSession = cbcSessionToken.current === (session?.token ?? null);
-    cbcSessionToken.current = session?.token ?? null;
+    const sameSession = cbcSessionToken.current === (session?.transportKey ?? null);
+    cbcSessionToken.current = session?.transportKey ?? null;
     setCbcSession(session);
     setCbcEncounterIds(encounters.map((e) => e.id));
     if (!sameSession || !session) setCbcDirty(false);

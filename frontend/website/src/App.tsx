@@ -1,3 +1,5 @@
+import { toast } from "@/components/ui/use-toast";
+import { staffCookieSession } from "@/lib/api";
 import { confirmCbcNavigation } from "./features/cbc/navigation";
 import { useState, useEffect, Suspense, type ReactNode } from 'react'
 
@@ -106,9 +108,14 @@ function AppContent() {
     const handleLogout = async () => {
         if (!confirmCbcNavigation()) return;
         const signOut = authService.signOut();
-        localStorage.removeItem('lastActiveView');
-        navigate('/login', { replace: true });
-        await signOut;
+        try {
+            if (staffCookieSession) await signOut;
+            localStorage.removeItem('lastActiveView');
+            navigate('/login', { replace: true });
+            await signOut;
+        } catch {
+            toast({ title: 'Staff sign-out could not be confirmed. Try again.', variant: 'destructive' });
+        }
     };
 
     if (!view) return <Navigate to={landingRoute(verifiedRole)} replace />;

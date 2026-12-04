@@ -6,6 +6,7 @@ import { CheckCircle2, XCircle, Clock, Star, Video, ExternalLink,
     Pause, Play, Trash2, Calendar, Loader2, Search
 } from 'lucide-react';
 import { useToast } from '@/components/ui/use-toast';
+import { staffAuthorization } from '@/lib/api';
 import { authService as auth } from '@/lib/authService';
 
 export function SubscriptionManager() {
@@ -62,9 +63,7 @@ export function SubscriptionManager() {
                     requestId,
                     approve
                 },
-                headers: {
-                    Authorization: `Bearer ${session?.access_token}`,
-                },
+                headers: staffAuthorization(session?.access_token),
             });
 
             if (error) throw error;
@@ -107,9 +106,7 @@ export function SubscriptionManager() {
                     approve: action === 'extend_trial' ? true : undefined,
                     requestId: action === 'extend_trial' ? 'manual_admin_override' : undefined
                 },
-                headers: {
-                    Authorization: `Bearer ${session?.access_token}`,
-                },
+                headers: staffAuthorization(session?.access_token),
             });
 
             if (error) throw error;
@@ -257,9 +254,7 @@ export function SubscriptionManager() {
                                                         hospitalId: del.hospital_id,
                                                         requestId: del.id
                                                     },
-                                                    headers: {
-                                                        Authorization: `Bearer ${session?.access_token}`,
-                                                    },
+                                                    headers: staffAuthorization(session?.access_token),
                                                 });
                                                 if (error) throw error;
                                                 toast({ title: 'Deletion Approved', description: data?.message || 'Hospital data permanently deleted.', className: 'bg-red-50 text-red-900 border-red-200' });
@@ -287,9 +282,7 @@ export function SubscriptionManager() {
                                                         hospitalId: del.hospital_id,
                                                         requestId: del.id
                                                     },
-                                                    headers: {
-                                                        Authorization: `Bearer ${session?.access_token}`,
-                                                    },
+                                                    headers: staffAuthorization(session?.access_token),
                                                 });
                                                 if (error) throw error;
                                                 toast({ title: 'Deletion Rejected', description: 'Data preservation extended.', className: 'bg-green-50 text-green-900 border-green-200' });

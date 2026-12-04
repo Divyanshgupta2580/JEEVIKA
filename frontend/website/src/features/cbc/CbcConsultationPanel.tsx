@@ -96,7 +96,7 @@ export default function CbcConsultationPanel(props: Props) {
     network.current = controller;
     if (ready && session && encounterId) {
       void cbcApi
-        .list(session.token, encounterId, controller.signal)
+        .list(session.transportKey, encounterId, controller.signal)
         .then((data) => {
           if (live.current) {
             setReports(data.reports);
@@ -110,7 +110,7 @@ export default function CbcConsultationPanel(props: Props) {
             );
         });
       void cbcApi
-        .capabilities(session.token, controller.signal)
+        .capabilities(session.transportKey, controller.signal)
         .then((data) => {
           if (live.current) setCaps(data);
         })
@@ -262,7 +262,7 @@ export default function CbcConsultationPanel(props: Props) {
       "A patient-name label in this file differs from the selected consultation. Select the correct patient/report; saving is blocked.";
   async function reload() {
     if (!session || !encounterId) return;
-    const data = await cbcApi.list(session.token, encounterId, network.current?.signal);
+    const data = await cbcApi.list(session.transportKey, encounterId, network.current?.signal);
     if (live.current) {
       setReports(data.reports);
       setCursor(data.nextCursor);
@@ -300,7 +300,7 @@ export default function CbcConsultationPanel(props: Props) {
       const pending = attempt.current;
       if (!selected && !pending.id) {
         const draft = await cbcApi.create(
-          session.token,
+          session.transportKey,
           encounterId,
           researchConsent,
           pending.createKey,
@@ -311,7 +311,7 @@ export default function CbcConsultationPanel(props: Props) {
       const reportId = selected?.id ?? pending.id;
       if (!reportId) throw new Error("Create the report before saving.");
       if (retain && file && !pending.retained && !selected) {
-        await cbcApi.retain(session.token, reportId, file, mime, signal);
+        await cbcApi.retain(session.transportKey, reportId, file, mime, signal);
         pending.retained = true;
       }
       const fingerprint = JSON.stringify({
@@ -326,7 +326,7 @@ export default function CbcConsultationPanel(props: Props) {
       }
       accept(
         await cbcApi.confirm(
-          session.token,
+          session.transportKey,
           reportId,
           selected?.revision ?? 0,
           values,
@@ -348,7 +348,7 @@ export default function CbcConsultationPanel(props: Props) {
     setError("");
     try {
       accept(
-        await cbcApi.predict(session.token, selected.id, selected.revision, network.current?.signal),
+        await cbcApi.predict(session.transportKey, selected.id, selected.revision, network.current?.signal),
       );
     } catch (e) {
       if (live.current)
@@ -479,7 +479,7 @@ export default function CbcConsultationPanel(props: Props) {
                       onClick={() => {
                         if (!session) return;
                         void cbcApi
-                          .source(session.token, report.id, network.current?.signal)
+                          .source(session.transportKey, report.id, network.current?.signal)
                           .then((blob) => {
                             if (!live.current) return;
                             const url = URL.createObjectURL(blob);
@@ -519,7 +519,7 @@ export default function CbcConsultationPanel(props: Props) {
                         return;
                       setBusy(true);
                       void cbcApi
-                        .remove(session.token, report.id, network.current?.signal)
+                        .remove(session.transportKey, report.id, network.current?.signal)
                         .then(async (result) => {
                           if (!live.current) return;
                           if (selected?.id === report.id) newDraft();
@@ -552,7 +552,7 @@ export default function CbcConsultationPanel(props: Props) {
                   onClick={() => {
                     if (!session || !encounterId) return;
                     void cbcApi
-                      .list(session.token, encounterId, network.current?.signal, cursor)
+                      .list(session.transportKey, encounterId, network.current?.signal, cursor)
                       .then((data) => {
                         if (live.current) {
                           setReports((prev) => [...prev, ...data.reports]);

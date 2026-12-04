@@ -10,14 +10,29 @@ import {
   loginResponseSchema,
   principalSchema,
 } from "../../../../../packages/shared/integration";
-import { CLOUDFLARE_API_BASE } from "../../lib/api";
-import { cbcSessionKey as sessionKey } from "../../lib/authService";
+import { CLOUDFLARE_API_BASE, staffAuthorization, staffCookieSession } from "../../lib/api";
+import { authService, cbcSessionKey as sessionKey } from "../../lib/authService";
 import { closeDataSocket, socketRequest } from "../../lib/dataSocket";
 
-export type DoctorSession = z.infer<typeof loginResponseSchema>;
+export type DoctorSession = Omit<z.infer<typeof loginResponseSchema>, "token"> & { transportKey: string };
+
+export async function currentCookieDoctor(revalidate = false): Promise<DoctorSession | null> {
+  const current = await authService.getSession(revalidate);
+  if (!current || current.user.role !== "DOCTOR") return null;
+  const { id: userId, orgId, clinicId, role } = current.user;
+  return { transportKey: current.key, expiresAt: current.expiresAt, principal: { userId, orgId, clinicId, role } };
+}
+
+export function legacyDoctorSession(session: z.infer<typeof loginResponseSchema>): DoctorSession {
+  return { transportKey: session.token, expiresAt: session.expiresAt, principal: session.principal };
+}
 export { sessionKey };
 function expireCurrentSession(token?: string) {
   if (!token) return;
+  if (staffCookieSession) {
+    authService.invalidateSession(token);
+    return;
+  }
   closeDataSocket(token);
   try {
     const raw = sessionStorage.getItem(sessionKey);
@@ -44,13 +59,13 @@ export async function call<T>(
   if (token && path === "/auth/logout") closeDataSocket(token);
   const overSocket = token && (path === "/encounters" || path.startsWith("/cbc/"));
   const response = overSocket
-    ? await socketRequest(token, path, method, body, signal, body === undefined ? undefined : key ?? crypto.randomUUID())
+    ? await socketRequest(token, path, method, body, signal, body === undefined ? undefined : key ?? crypto.randomUUID(), undefined, CLOUDFLARE_API_BASE, staffCookieSession)
     : await fetch(`${CLOUDFLARE_API_BASE}${path}`, {
     method,
     signal,
     cache: "no-store",
     headers: {
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...staffAuthorization(staffCookieSession ? undefined : token),
       ...(body === undefined
         ? {}
         : {
@@ -160,7 +175,7 @@ export const cbcApi = {
     ),
   async retain(token: string, id: string, file: File, mime: string, signal?: AbortSignal) {
     const bytes = await file.arrayBuffer();
-    const res = await socketRequest(token, `/cbc/reports/${id}/document`, "PUT", undefined, signal, undefined, { bytes, type: mime });
+    const res = await socketRequest(token, `/cbc/reports/${id}/document`, "PUT", undefined, signal, undefined, { bytes, type: mime }, CLOUDFLARE_API_BASE, staffCookieSession);
     if (res.status === 401) expireCurrentSession(token);
     if (res.status < 200 || res.status >= 300)
       throw new Error(
@@ -169,7 +184,7 @@ export const cbcApi = {
     return cbcReportSchema.parse(res.body);
   },
   async source(token: string, id: string, signal?: AbortSignal) {
-    const res = await socketRequest(token, `/cbc/reports/${id}/document`, "GET", undefined, signal);
+    const res = await socketRequest(token, `/cbc/reports/${id}/document`, "GET", undefined, signal, undefined, undefined, CLOUDFLARE_API_BASE, staffCookieSession);
     if (res.status === 401) expireCurrentSession(token);
     if (res.status !== 200 || !res.bytes || !res.documentType)
       throw new Error("Original source is unavailable or access was revoked.");
