@@ -525,7 +525,7 @@ JEEVIKA/
 ├── apps/                        # Legacy/compatibility web & API entrypoints
 ├── backend/
 │   ├── local/                   # Local SQLite WAL server & migration runner
-│   ├── migrations/              # 25 SQL migrations (0001 through 0025)
+│   ├── migrations/              # 26 SQL migrations (0001 through 0026)
 │   ├── src/
 │   │   ├── api-access.ts        # Explicit route access & tenant boundary middleware
 │   │   ├── db/                  # tenantDb(org_id) wrapper
@@ -617,7 +617,7 @@ flutter run
 - **Deployment Boundaries:** Git auto-deploy is disabled in Vercel rewrite configs; hosted previews are blocked until a dedicated staging Worker, D1 database, and provider sandbox are provisioned.
 - **Local candidate capabilities:** The consolidated Worker supports opt-in staff and patient HttpOnly cookie sessions on a verified HTTPS origin. The doctor workspace can prepare a source-linked local intake draft, and patient recovery shows the original signed instructions. New medicine substitutions require catalogue evidence and clinician sign-off.
 - **PRUNE:** Fixed interface translation drafts for Hindi, Punjabi, Tamil and Telugu passed mocked provider tests. Live provider processing remains disabled. Patient text, SOAP drafts and recovery instructions stay local.
-- **Release Parity:** Local security hardening commits on `codex/controlled-release` (including migrations `0020`–`0025`) are **ahead of** the public hosted demo and require controlled promotion per [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md). Free-tier Cloudflare D1/Worker quotas and provider limits apply.
+- **Release Parity:** Local security hardening commits on `codex/controlled-release` (including migrations `0020`–`0026`) are **ahead of** the public hosted demo and require controlled promotion per [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md). Free-tier Cloudflare D1/Worker quotas and provider limits apply.
 
 ---
 

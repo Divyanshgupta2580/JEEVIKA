@@ -1,3 +1,4 @@
+import { clinicalLanguage } from "../../../../packages/shared/prune-clinical";
 import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { bodyLimit } from "hono/body-limit";
@@ -33,6 +34,7 @@ import {
 import { patientCookieAllowed, patientCookieRequested, patientSessionResponse } from "../../patient-cookie";
 import { tokenHash } from "../../security";
 import { clinicalOriginAllowed } from "../../staff-session";
+import { usesClinicalFixture } from "../prune/clinical";
 import { kioskSpeech } from "./kiosk-speech";
 import { patientThread } from "./thread";
 import { activeRecoveryPlan, recordRecoveryOutreach, recoveryTrend, urgentCheckIn } from "../continuity/recovery";
@@ -490,6 +492,37 @@ companionRouter.post("/check-in", async (c) => {
     () => "checked" as const, () => "unavailable" as const,
   );
   return c.json({ saved: true, urgent, recoveryHandoff }, 201);
+});
+
+companionRouter.get("/recovery-explanations", async (c) => {
+  const locale = clinicalLanguage.safeParse(c.req.query("locale"));
+  if (!locale.success) throw new HTTPException(400, { message: "Unsupported explanation language" });
+  if (!usesClinicalFixture(c)) return c.json({ locale: locale.data, explanations: [] });
+  const { orgId, patientId } = c.get("patient");
+  const { results } = await tenantDb({ db: c.env.DB, orgId }).statement(
+    `SELECT l.id AS lineId, x.explanation
+     FROM reviewed_recovery_explanations x
+     JOIN continuity_remote_encounters remote ON remote.org_id=x.org_id AND remote.encounter_id=x.encounter_id
+     JOIN recovery_plans rp ON rp.org_id=x.org_id AND rp.encounter_id=x.encounter_id AND rp.clinic_id=remote.clinic_id
+       AND rp.approved_by=remote.reviewed_by AND rp.expires_on>=?
+     JOIN signed_prescriptions rx ON rx.org_id=x.org_id AND rx.id=x.prescription_id
+       AND rx.encounter_id=x.encounter_id AND rx.clinic_id=remote.clinic_id
+     JOIN prescription_lines l ON l.org_id=rx.org_id AND l.prescription_id=rx.id AND l.sku_id=x.sku_id
+     JOIN encounter_permissions p ON p.org_id=x.org_id AND p.encounter_id=x.encounter_id
+       AND p.purpose='pharmacy' AND p.revoked_at IS NULL
+     WHERE x.org_id=:org AND remote.patient_id=? AND x.language=?
+     AND NOT EXISTS (SELECT 1 FROM care_admissions a WHERE a.org_id=x.org_id AND a.clinic_id=remote.clinic_id AND a.encounter_id=x.encounter_id)
+     AND NOT EXISTS(
+       SELECT 1 FROM kiosk_consent_withdrawals w WHERE w.org_id=x.org_id AND w.encounter_id=x.encounter_id AND w.purpose='pharmacy'
+     ) AND x.id=(
+       SELECT latest.id FROM reviewed_recovery_explanations latest WHERE latest.org_id=x.org_id
+         AND latest.encounter_id=x.encounter_id AND latest.sku_id=x.sku_id AND latest.language=x.language
+       ORDER BY latest.approved_at DESC,latest.id DESC LIMIT 1
+     )
+     ORDER BY x.approved_at DESC LIMIT 50`,
+    day(), patientId, locale.data,
+  ).all<{ lineId: string; explanation: string }>();
+  return c.json({ locale: locale.data, explanations: results });
 });
 
 companionRouter.get("/recovery-plan", async (c) => {

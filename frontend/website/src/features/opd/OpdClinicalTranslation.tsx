@@ -59,11 +59,14 @@ export function OpdClinicalTranslation({ encounterId, hasSignedNote, medicines }
     setError("");
     setPending(true);
     try {
-      await staffApi("/prune/clinical/review-translation", {
+      const publishing = draft.reference.field === "signedDirections";
+      await staffApi(publishing ? "/prune/clinical/publish-recovery" : "/prune/clinical/review-translation", {
         method: "POST",
         body: JSON.stringify({
           encounterId, targetLanguage: draft.targetLanguage, translation: draft.translation, receipt: draft.receipt,
-          capability: draft.reference.field === "reviewNote" ? "translate-note" : "translate-symptoms",
+          ...(publishing ? { skuId } : {
+            capability: draft.reference.field === "reviewNote" ? "translate-note" : "translate-symptoms",
+          }),
         }),
         signal: controller.signal,
       });
@@ -137,8 +140,10 @@ export function OpdClinicalTranslation({ encounterId, hasSignedNote, medicines }
           </div>
           <p>{draft.warnings.join(" ")}</p>
           <button type="button" className="jvk-opd-primary-btn min-h-10 px-3 text-sm" disabled={accepted || pending}
-            onClick={() => void reviewDraft()}>{draft.receipt ? "Record clinician review" : "Mark reviewed for this view"}</button>
-          {accepted && <p role="status">{draft.receipt ? "Clinician review recorded." : "Reviewed in this view."}</p>}
+            onClick={() => void reviewDraft()}>{draft.reference.field === "signedDirections" ? "Publish reviewed explanation" :
+              draft.receipt ? "Record clinician review" : "Mark reviewed for this view"}</button>
+          {accepted && <p role="status">{draft.reference.field === "signedDirections" ? "Reviewed explanation published." :
+              draft.receipt ? "Clinician review recorded." : "Reviewed in this view."}</p>}
         </div>
       )}
     </details>

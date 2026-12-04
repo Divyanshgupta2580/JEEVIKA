@@ -607,7 +607,7 @@ export function OpdPrescriptionsView() {
 
       {clinicalEncounterId && signedQuote && activePatient.consentActive && (
         <OpdClinicalTranslation
-          key={clinicalEncounterId}
+          key={`care-explanations:${clinicalEncounterId}`}
           encounterId={clinicalEncounterId}
           medicines={signedQuote.lines.map((line) => ({
             id: line.finalSku.id,

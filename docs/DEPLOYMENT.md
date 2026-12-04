@@ -251,10 +251,14 @@ Do not restore shared data while writes are active. [Cloudflare D1 commands](htt
 Clinical PRUNE routes currently use an in-process mock transport on loopback
 in test mode. They have no live-provider path. The doctor workspace supports
 side-by-side symptom and note review, evidence-only SOAP draft completion, and
-review-only explanations of eligible signed recovery directions and catalogue
+mock explanations of eligible signed recovery directions and catalogue
 substitutions. Care consent and clinic scope are checked again before delivery.
-Source notes, prescriptions and patient-visible instructions are unchanged by
-draft generation or review. Provider enablement remains a separate release gate.
+Migration 0026 stores approved recovery explanations separately from original
+directions. Only the reviewing clinician can publish an unmodified issued
+draft, and the synthetic patient portal checks current care, pharmacy and
+remote consent before reading it. This publication path is limited to test
+mode on loopback. Source notes and signed prescriptions stay intact.
+Provider enablement remains a separate release gate.
 
 ### Translation coverage
 

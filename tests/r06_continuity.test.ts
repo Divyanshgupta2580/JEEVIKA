@@ -91,12 +91,37 @@ it("projects one exact posted fulfillment for a fresh patient session and withdr
   ).toBe(201);
   const explanation = await explain();
   expect(explanation.status).toBe(200);
-  expect(await explanation.json()).toMatchObject({
+  const rendered =
+    (await explanation.json()) as import("../packages/shared/prune-clinical").ClinicalTranslation;
+  expect(rendered).toMatchObject({
     original: "Synthetic directions",
     translation: "परीक्षण के निर्देश",
     reviewStatus: "pending",
   });
   const patient = (await r06Patient(request, "home")).token;
+  const patientExplanations = (token: string) =>
+    read(`${r06Home}/recovery-explanations?locale=hi-IN`, token);
+  const publish = (translation: string) =>
+    write(
+      "/prune/clinical/publish-recovery",
+      {
+        encounterId: visit.id,
+        skuId: r06Sku.id,
+        translation,
+        receipt: rendered.receipt,
+        targetLanguage: "hi-IN",
+      },
+      doctor,
+    );
+  expect(await (await patientExplanations(patient)).json()).toMatchObject({
+    explanations: [],
+  });
+  expect((await publish("Altered explanation")).status).toBe(403);
+  expect((await publish(rendered.translation)).status).toBe(200);
+  expect((await publish(rendered.translation)).status).toBe(409);
+  expect(await (await patientExplanations(patient)).json()).toMatchObject({
+    explanations: [{ explanation: rendered.translation }],
+  });
   const events = async (token: string) =>
     (
       (await (await read(`${r06Home}/thread`, token)).json()) as {
@@ -132,6 +157,9 @@ it("projects one exact posted fulfillment for a fresh patient session and withdr
     (await write(`/encounters/${visit.id}/revoke/pharmacy`, {}, doctor)).status,
   ).toBe(200);
   expect((await explain()).status).toBe(404);
+  expect(await (await patientExplanations(patient)).json()).toMatchObject({
+    explanations: [],
+  });
   expect(
     (await events(patient)).some(
       (event) => event.title === "Medicine dispensed",

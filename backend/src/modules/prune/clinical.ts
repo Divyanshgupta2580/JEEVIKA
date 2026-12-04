@@ -1,7 +1,7 @@
 import { Hono, type Context } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
-import { clinicalExplanationInput, clinicalDraftReceipt, clinicalSoapInput, clinicalTranslationInput, clinicalTranslationReview } from "../../../../packages/shared/prune-clinical";
+import { clinicalExplanationInput, clinicalDraftReceipt, clinicalRecoveryReview, clinicalSoapInput, clinicalTranslationInput, clinicalTranslationReview } from "../../../../packages/shared/prune-clinical";
 import { prescriptionQuoteSchema } from "../../../../packages/shared/operations";
 import { incrementAuthLimit } from "../../auth-rate";
 import type { IntegrationContext } from "../../context";
@@ -107,6 +107,7 @@ async function signedSource(c: ClinicalContext, encounterId: string, skuId: stri
            ON remote.org_id=rp.org_id AND remote.encounter_id=rp.encounter_id AND remote.clinic_id=rp.clinic_id
          WHERE rp.org_id=e.org_id AND rp.encounter_id=e.id AND rp.clinic_id=e.clinic_id
            AND rp.approved_by=remote.reviewed_by AND rp.expires_on>=?
+           AND NOT EXISTS (SELECT 1 FROM care_admissions a WHERE a.org_id=e.org_id AND a.clinic_id=e.clinic_id AND a.encounter_id=e.id)
        ))`,
     principal.clinicId, encounterId, skuId, Number(recovery), clinicalDay(),
   ).first<{ id: string; signedAt: string; directions: string; brand: string; salt: string; snapshot: string | null }>();
@@ -131,7 +132,8 @@ type ReviewInput = z.infer<typeof clinicalTranslationReview>;
 
 async function signReceipt(c: ClinicalContext, input: {
   encounterId: string;
-  capability: ReviewInput["capability"] | "draft-soap";
+  capability: ReviewInput["capability"] | "draft-soap" | "explain-recovery";
+  skuId?: string;
   targetLanguage?: string;
   translation?: string;
   receipt: Omit<z.infer<typeof clinicalDraftReceipt>, "proof">;
@@ -145,13 +147,13 @@ async function signReceipt(c: ClinicalContext, input: {
   const key = await crypto.subtle.importKey("raw", utf8.encode(row.secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
   const sealed = await crypto.subtle.sign("HMAC", key, utf8.encode(JSON.stringify([
     "clinical-prune-review-v1", principal.orgId, principal.clinicId, principal.userId,
-    input.encounterId, input.capability, input.targetLanguage, input.receipt.id, input.receipt.version,
+    input.encounterId, input.capability, input.targetLanguage, input.skuId, input.receipt.id, input.receipt.version,
     input.receipt.expiresAt, original, input.translation,
   ])));
   return Array.from(new Uint8Array(sealed), (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
-function usesClinicalFixture(c: ClinicalContext) {
+export function usesClinicalFixture(c: { env: { ENVIRONMENT: string }; req: { url: string } }) {
   return c.env.ENVIRONMENT === "test" && ["127.0.0.1", "localhost"].includes(new URL(c.req.url).hostname);
 }
 
@@ -217,10 +219,10 @@ async function generate(c: ClinicalContext, capability: Capability) {
       version: selected?.version ?? (capability === "translate-note" ? String(source.revision) : source.createdAt),
     };
     let receipt: ReviewInput["receipt"] | undefined;
-    if (typeof output === "string" && targetLanguage && (capability === "translate-symptoms" || capability === "translate-note")) {
+    if (typeof output === "string" && targetLanguage && (capability === "translate-symptoms" || capability === "translate-note" || capability === "explain-recovery")) {
         const claims = { id: crypto.randomUUID(), version: reference.version, expiresAt: new Date(Date.now() + 600_000).toISOString() };
         const proof = await signReceipt(c, { encounterId: input.encounterId, capability, targetLanguage,
-          translation: output, receipt: claims }, original);
+          skuId: explanationInput?.skuId, translation: output, receipt: claims }, original);
         receipt = { ...claims, proof };
     }
     if (capability === "draft-soap") {
@@ -325,3 +327,44 @@ export async function verifyMockSoapReceipt(c: ClinicalContext, encounterId: str
     complaint: source.complaint,
   } as const;
 }
+
+
+clinicalPruneRouter.post("/publish-recovery", staffAccess("DOCTOR"), async (c) => {
+  if (!usesClinicalFixture(c)) throw new HTTPException(503, { message: "Synthetic recovery publication unavailable" });
+  const input = await staffBody(c.req.raw, clinicalRecoveryReview);
+  const principal = c.get("principal");
+  const now = new Date();
+  if (input.receipt.expiresAt <= now.toISOString()) throw new HTTPException(409, { message: "Prepare a fresh explanation" });
+  const encounter = await readSource(c, input.encounterId);
+  const signed = await signedSource(c, input.encounterId, input.skuId, true);
+  if (!encounter || !signed || signed.version !== input.receipt.version)
+    throw new HTTPException(404, { message: "Signed recovery source unavailable" });
+  if (!equalHash(input.receipt.proof, await signReceipt(c, { ...input, capability: "explain-recovery" }, signed.original)))
+    throw new HTTPException(403, { message: "Invalid recovery explanation receipt" });
+  const credential = staffCredential(c);
+  const refreshed = credential && (await validateStaffSession(c.env, credential.token))?.principal;
+  if (!refreshed || refreshed.role !== "DOCTOR" || refreshed.orgId !== principal.orgId ||
+      refreshed.clinicId !== principal.clinicId || refreshed.userId !== principal.userId)
+    throw new HTTPException(403, { message: "Clinical access changed" });
+
+  const created = await dbFor(c).statement(
+    `INSERT INTO reviewed_recovery_explanations
+       (org_id,id,encounter_id,prescription_id,sku_id,language,explanation,approved_by,approved_at)
+     SELECT e.org_id,?,e.id,rx.id,l.sku_id,?,?,?,?
+     FROM encounters e
+     JOIN continuity_remote_encounters remote ON remote.org_id=e.org_id AND remote.encounter_id=e.id AND remote.clinic_id=e.clinic_id
+     JOIN recovery_plans rp ON rp.org_id=e.org_id AND rp.encounter_id=e.id AND rp.clinic_id=e.clinic_id
+        AND rp.approved_by=remote.reviewed_by AND rp.expires_on>=?
+     JOIN signed_prescriptions rx ON rx.org_id=e.org_id AND rx.encounter_id=e.id AND rx.clinic_id=e.clinic_id
+     JOIN prescription_lines l ON l.org_id=rx.org_id AND l.prescription_id=rx.id
+     JOIN encounter_permissions p ON p.org_id=e.org_id AND p.encounter_id=e.id AND p.purpose='pharmacy' AND p.revoked_at IS NULL
+     WHERE e.org_id=:org AND e.clinic_id=? AND e.id=? AND e.reviewed_by=?
+       AND rx.signed_at=? AND l.sku_id=? AND l.directions=? AND NOT ${kioskPurposeDenied("e", "pharmacy")}
+       AND NOT EXISTS (SELECT 1 FROM care_admissions a WHERE a.org_id=e.org_id AND a.clinic_id=e.clinic_id AND a.encounter_id=e.id)
+     ON CONFLICT(org_id,id) DO NOTHING`,
+    input.receipt.id, input.targetLanguage, input.translation, principal.userId, now.toISOString(), clinicalDay(now),
+    principal.clinicId, input.encounterId, principal.userId, signed.version, input.skuId, signed.original,
+  ).run();
+  if (created.meta.changes !== 1) throw new HTTPException(409, { message: "Explanation already published or source changed" });
+  return c.json({ published: true });
+});

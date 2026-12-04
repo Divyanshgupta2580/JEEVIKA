@@ -845,6 +845,12 @@ type Prescription = {
 
 /** PAGE 04 — MEDICINES & REFILL (#/app/home/refill & #/app/home/prescriptions) */
 export function MedicinesView({ view }: { view: "refill" | "prescriptions" }) {
+  const locale = useWebsiteLocale();
+  const recovery = usePatientData<{ locale: string; explanations: { lineId: string; explanation: string }[] }>(
+    `${ENDPOINT}/recovery-explanations?locale=${locale}`,
+  );
+  const explanations = recovery.data?.locale === locale ? new Map(recovery.data.explanations.map(({ lineId, explanation }) =>
+    [lineId, explanation])) : null;
   const [revision, setRevision] = useState(0);
   const action = useViewAction();
   const result = usePatientData<{ prescriptions: Prescription[] }>(`${ENDPOINT}/prescriptions`, revision);
@@ -977,6 +983,12 @@ export function MedicinesView({ view }: { view: "refill" | "prescriptions" }) {
                           <div className="rounded-xl bg-[#F7F4EC] px-3 py-2 text-xs sm:text-sm text-[#435650]">
                             <p className="font-semibold">Original signed instructions</p>
                             <p data-no-translate className="whitespace-pre-wrap">{rx.directions}</p>
+                          </div>
+                        )}
+                        {explanations?.has(rx.lineId) && (
+                          <div className="rounded-xl bg-[#EDF7F2] px-3 py-2 text-sm">
+                            <p className="font-semibold">Clinician-reviewed synthetic explanation</p>
+                            <p lang={locale} data-no-translate className="whitespace-pre-wrap">{explanations.get(rx.lineId)}</p>
                           </div>
                         )}
                         {view === "refill" && (

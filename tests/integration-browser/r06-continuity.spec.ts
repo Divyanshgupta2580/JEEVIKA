@@ -82,11 +82,27 @@ test("confirms a device reading and hands off authorized follow-up, refill and w
       .filter({ hasText: "Signed care explanations" })
       .first()
       .click();
-    await doctorPage
+    const careExplanation = doctorPage.locator("details[open]").filter({
+      has: doctorPage
+        .locator("summary")
+        .filter({ hasText: "Signed care explanations" }),
+    });
+    const draftResponse = doctorPage.waitForResponse((res) =>
+      new URL(res.url()).pathname.endsWith("/explain-recovery"),
+    );
+    await careExplanation
       .getByRole("button", { name: "Explain signed recovery instructions" })
       .click();
+    const draftResult = await draftResponse;
+    expect(draftResult.status(), await draftResult.text()).toBe(200);
     await expect(
       doctorPage.getByText("परीक्षण के निर्देश", { exact: true }),
+    ).toBeVisible();
+    await careExplanation
+      .getByRole("button", { name: "Publish reviewed explanation" })
+      .click();
+    await expect(
+      doctorPage.getByText("Reviewed explanation published.", { exact: true }),
     ).toBeVisible();
     await doctorPage
       .getByLabel("Accept requests through (IST)")
@@ -158,6 +174,20 @@ test("confirms a device reading and hands off authorized follow-up, refill and w
     await expect(
       page.getByText("Synthetic directions", { exact: true }),
     ).toHaveAttribute("data-no-translate", "true");
+    await page.evaluate(() =>
+      localStorage.setItem("jeevika.website.locale", "hi-IN"),
+    );
+    await page.reload();
+    await expect(
+      page.getByText("परीक्षण के निर्देश", { exact: true }),
+    ).toBeVisible();
+    await expect(
+      page.getByText("Synthetic directions", { exact: true }),
+    ).toBeVisible();
+    await page.evaluate(() =>
+      localStorage.removeItem("jeevika.website.locale"),
+    );
+    await page.reload();
     await page.getByRole("link", { name: "Check-In", exact: true }).click();
     await page.getByLabel("How are you feeling today?").selectOption("same");
     await page

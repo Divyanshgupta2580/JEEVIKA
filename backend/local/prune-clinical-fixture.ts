@@ -18,12 +18,14 @@ export const syntheticPruneFixture = {
     const input = inputSchema.parse(JSON.parse(messages[1].content));
     if (!["Synthetic routine visit", "Synthetic signed clinical note.", "Synthetic directions"].includes(input.source))
       return new Response(null, { status: 422 });
-    if (input.capability !== "draft-soap" && input.targetLanguage !== "Hindi")
+    if (input.capability !== "draft-soap" && input.targetLanguage !== "Hindi" &&
+        !(input.capability === "explain-recovery" && input.targetLanguage === "English"))
       return new Response(null, { status: 422 });
     const content = input.capability === "draft-soap"
       ? { subjective: ["intake"], objective: [], assessment: [], plan: [] }
       : { translation: input.capability === "translate-symptoms" ? "परीक्षण के लिए नियमित मुलाक़ात" :
-        input.capability === "explain-recovery" ? "परीक्षण के निर्देश" : "परीक्षण के लिए हस्ताक्षरित नैदानिक टिप्पणी।" };
+        input.capability === "explain-recovery" ? (input.targetLanguage === "English" ?
+          "Synthetic recovery explanation for reviewed instructions." : "परीक्षण के निर्देश") : "परीक्षण के लिए हस्ताक्षरित नैदानिक टिप्पणी।" };
     return Response.json({ model: "gpt-4o-mini", choices: [{ message: { content: JSON.stringify(content) } }] });
   },
 };

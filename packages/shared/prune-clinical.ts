@@ -41,6 +41,11 @@ export const clinicalDraftReceipt = z.strictObject({
   proof: z.string().regex(/^[a-f0-9]{64}$/),
 });
 
+export const clinicalRecoveryReview = clinicalExplanationInput.extend({
+  translation: z.string().min(1).max(4000),
+  receipt: clinicalDraftReceipt,
+});
+
 export const clinicalTranslationReview = clinicalTranslationInput.extend({
   capability: z.enum(["translate-note", "translate-symptoms"]),
   translation: z.string().min(1).max(4000),
