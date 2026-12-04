@@ -67,6 +67,13 @@ const planScope = `FROM recovery_plans p
   JOIN continuity_remote_encounters e ON e.org_id=p.org_id AND e.encounter_id=p.encounter_id AND e.clinic_id=p.clinic_id
   WHERE p.org_id=:org AND e.patient_id=? AND p.expires_on>=? AND p.approved_by=e.reviewed_by AND ${outpatient}`;
 
+export async function activeRecoveryPlan(db: Repo, patientId: string, now: Date) {
+  return db.statement(
+    `SELECT p.expires_on AS expiresOn ${planScope} ORDER BY p.approved_at DESC,p.encounter_id LIMIT 1`,
+    patientId, clinicalDay(now),
+  ).first<{ expiresOn: string }>();
+}
+
 export async function recordRecoveryOutreach(db: Repo, patientId: string, now: Date) {
   const day = clinicalDay(now);
   const plan = await db.statement(

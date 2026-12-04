@@ -201,6 +201,7 @@ const patientRoutes = new Set([
   "GET /auth/patient/me",
   "POST /home/companion/check-in",
   "GET /home/companion/drift",
+  "GET /home/companion/recovery-plan",
   "GET /home/companion/her",
   "POST /home/companion/her",
   "POST /home/companion/her/consent",

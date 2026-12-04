@@ -135,6 +135,18 @@ test("confirms a device reading and hands off authorized follow-up, refill and w
     await expect(
       page.getByRole("heading", { name: "Medicine dispensed", exact: true }),
     ).toHaveCount(1);
+    await page.goto("/erp.html#/app/home/drift");
+    await expect(
+      page.getByRole("heading", { name: "Clinician-approved home monitoring" }),
+    ).toBeVisible();
+    await expect(page.locator('time[datetime="2099-10-01"]')).toBeVisible();
+    await page.goto("/erp.html#/app/home/prescriptions");
+    await expect(
+      page.getByText("Original signed instructions", { exact: true }),
+    ).toBeVisible();
+    await expect(
+      page.getByText("Synthetic directions", { exact: true }),
+    ).toHaveAttribute("data-no-translate", "true");
     await page.getByRole("link", { name: "Check-In", exact: true }).click();
     await page.getByLabel("How are you feeling today?").selectOption("same");
     await page

@@ -35,7 +35,7 @@ import { tokenHash } from "../../security";
 import { clinicalOriginAllowed } from "../../staff-session";
 import { kioskSpeech } from "./kiosk-speech";
 import { patientThread } from "./thread";
-import { recordRecoveryOutreach, recoveryTrend, urgentCheckIn } from "../continuity/recovery";
+import { activeRecoveryPlan, recordRecoveryOutreach, recoveryTrend, urgentCheckIn } from "../continuity/recovery";
 import { cancelPatientRefill, requestRefill } from "../continuity/refills";
 import { revokeWellness, shareWellness, shareWellnessSchema, wellnessShareOptions } from "../continuity/wellness-sharing";
 
@@ -490,6 +490,12 @@ companionRouter.post("/check-in", async (c) => {
     () => "checked" as const, () => "unavailable" as const,
   );
   return c.json({ saved: true, urgent, recoveryHandoff }, 201);
+});
+
+companionRouter.get("/recovery-plan", async (c) => {
+  const { orgId, patientId } = c.get("patient");
+  const plan = await activeRecoveryPlan(tenantDb({ db: c.env.DB, orgId }), patientId, new Date());
+  return c.json({ plan });
 });
 
 companionRouter.get("/drift", async (c) => {

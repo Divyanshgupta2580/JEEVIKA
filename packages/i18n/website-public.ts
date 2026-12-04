@@ -9,6 +9,24 @@ export const websitePublicCopy: Record<
   string,
   Record<WebsiteLocale, string>
 > = {
+  "Clinician-approved home monitoring": {
+    "en-IN": "Clinician-approved home monitoring",
+    "hi-IN": "चिकित्सक द्वारा अनुमोदित घर पर निगरानी",
+    "pa-IN": "ਡਾਕਟਰ ਵੱਲੋਂ ਮਨਜ਼ੂਰ ਘਰੇਲੂ ਨਿਗਰਾਨੀ",
+    "ta-IN": "மருத்துவர் அங்கீகரித்த வீட்டுக் கண்காணிப்பு",
+  },
+  "Monitoring approved through": {
+    "en-IN": "Monitoring approved through",
+    "hi-IN": "निगरानी की स्वीकृति इस तारीख तक है",
+    "pa-IN": "ਨਿਗਰਾਨੀ ਦੀ ਮਨਜ਼ੂਰੀ ਇਸ ਮਿਤੀ ਤੱਕ ਹੈ",
+    "ta-IN": "கண்காணிப்புக்கு அங்கீகாரம் உள்ள கடைசி நாள்",
+  },
+  "Original signed instructions": {
+    "en-IN": "Original signed instructions",
+    "hi-IN": "मूल हस्ताक्षरित निर्देश",
+    "pa-IN": "ਅਸਲ ਦਸਤਖ਼ਤ ਕੀਤੇ ਨਿਰਦੇਸ਼",
+    "ta-IN": "கையொப்பமிட்ட அசல் வழிமுறைகள்",
+  },
   "Verification code": {
     "en-IN": "Verification code",
     "hi-IN": "सत्यापन कोड",

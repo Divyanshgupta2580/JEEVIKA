@@ -32,6 +32,7 @@ import { Button, Input } from "@/components/ui/basic";
 import { EmptyState, InlineBanner } from "@/components/ui/design-primitives";
 import { DocumentReview, VoiceControls } from "@/features/patient/capture";
 import { patientRequest, patientToken, usePatientData, usePatientSessionToken } from "@/lib/patientApi";
+import { useWebsiteLocale } from "@/components/WebsiteLanguageSelect";
 import { PatientGoldUnderline } from "./PatientPortalShell";
 
 const ENDPOINT = "/home/companion";
@@ -654,6 +655,9 @@ export function CheckInView() {
 
 /** PAGE 03 — DRIFT RADAR (#/app/home/drift) */
 export function DriftView() {
+  const locale = useWebsiteLocale();
+  const recovery = usePatientData<{ plan: { expiresOn: string } | null }>(`${ENDPOINT}/recovery-plan`);
+  const approvedThrough = recovery.data?.plan?.expiresOn;
   const result = usePatientData<{
     readings: Array<{ day: string; systolic?: number; spo2?: number }>;
     baseline: number | null;
@@ -668,7 +672,18 @@ export function DriftView() {
       {({ readings, baseline, alert, urgent, status, recoveryHandoff }) => (
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-start">
           {/* Baseline / Alert Status Panel */}
-          <div className="lg:col-span-5">
+          <div className="lg:col-span-5 space-y-4">
+            {approvedThrough && (
+              <aside className="jvk-card p-4">
+                <h2 className="font-bold text-[#0E2420]">Clinician-approved home monitoring</h2>
+                <p className="text-sm text-[#435650]">
+                  <span>Monitoring approved through</span>{" "}
+                  <time dateTime={approvedThrough}>{new Intl.DateTimeFormat(locale, {
+                    dateStyle: "medium", timeZone: "Asia/Kolkata",
+                  }).format(new Date(approvedThrough))}</time>
+                </p>
+              </aside>
+            )}
             {urgent ? (
               <InlineBanner tone="critical" title="Urgent reading">
                 Seek immediate in-person care.
@@ -959,9 +974,10 @@ export function MedicinesView({ view }: { view: "refill" | "prescriptions" }) {
                           {formatDate(rx.course_end)}
                         </p>
                         {rx.directions && (
-                          <p data-no-translate className="rounded-xl bg-[#F7F4EC] px-3 py-2 text-xs sm:text-sm text-[#435650]">
-                            {rx.directions}
-                          </p>
+                          <div className="rounded-xl bg-[#F7F4EC] px-3 py-2 text-xs sm:text-sm text-[#435650]">
+                            <p className="font-semibold">Original signed instructions</p>
+                            <p data-no-translate className="whitespace-pre-wrap">{rx.directions}</p>
+                          </div>
                         )}
                         {view === "refill" && (
                           <div className="space-y-2">
