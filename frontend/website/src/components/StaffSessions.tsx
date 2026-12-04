@@ -704,9 +704,7 @@ export function StaffSessions() {
       className="rounded-xl border border-slate-200 bg-white p-4 text-sm"
       onToggle={(event) => setOpen(event.currentTarget.open)}
     >
-      <summary className="cursor-pointer font-semibold">
-        Your active sessions &amp; security controls
-      </summary>
+      <summary className="cursor-pointer font-semibold">Your active sessions</summary>
       {open && <SessionList />}
     </details>
   );
