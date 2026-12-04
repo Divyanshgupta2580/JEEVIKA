@@ -154,15 +154,39 @@ it("binds the exact reviewed draft and clinic to a signed handoff and dispenses 
   }
   draft.lines[0]!.approvedSubstituteSkuId = "synthetic-equivalent";
   expect((await quote(draft)).status).toBe(422);
-  fixture.db.raw
-    .prepare(
-      `INSERT INTO verified_medicine_substitutions
-      (org_id,id,original_sku_id,substitute_sku_id,source_reference,reviewed_by,
-       reviewed_at,route,release_characteristics,excipients_json)
-      VALUES ('demo','synthetic-evidence','synthetic-original','synthetic-equivalent',
-       'Synthetic reviewed catalogue record','doctor',?,'synthetic route','synthetic release','["synthetic excipient"]')`,
-    )
-    .run(new Date().toISOString());
+  const evidenceRequest = {
+    originalSkuId: "synthetic-original",
+    substituteSkuId: "synthetic-equivalent",
+    sourceReference: "SYNTHETIC: reviewed catalogue record",
+    route: "synthetic route",
+    release: "synthetic release",
+    excipients: ["synthetic excipient"],
+    independentlyVerified: true,
+  };
+  expect(
+    (
+      await post(
+        `${pharmacy}/catalog/substitution-evidence`,
+        cashier,
+        evidenceRequest,
+      )
+    ).status,
+  ).toBe(403);
+  expect(
+    (
+      await post(`${pharmacy}/catalog/substitution-evidence`, doctor, {
+        ...evidenceRequest,
+        substituteSkuId: "synthetic-wrong-strength",
+      })
+    ).status,
+  ).toBe(409);
+  const recorded = await post(
+    `${pharmacy}/catalog/substitution-evidence`,
+    doctor,
+    evidenceRequest,
+  );
+  expect(recorded.status).toBe(201);
+  const { id: evidenceId } = (await recorded.json()) as { id: string };
   const allergyQuote = await quote({
     ...draft,
     allergies: ["Synthetic excipient"],
@@ -190,7 +214,7 @@ it("binds the exact reviewed draft and clinic to a signed handoff and dispenses 
         eligibleUnits: 13,
         quotedTotalPaise: 1050,
         originalTotalPaise: 1400,
-        substitutionEvidenceId: "synthetic-evidence",
+        substitutionEvidenceId: evidenceId,
       },
     ],
   });
@@ -208,10 +232,13 @@ it("binds the exact reviewed draft and clinic to a signed handoff and dispenses 
   expect((await review(recoveryVisit.id)).status).toBe(200);
   const staleDraft = { ...draft, encounterId: recoveryVisit.id };
   const staleQuote = await approvalFor(staleDraft);
-  const revoke = fixture.db.raw.prepare(
-    "UPDATE verified_medicine_substitutions SET revoked_at=? WHERE org_id='demo' AND id='synthetic-evidence'",
-  );
-  const at = new Date().toISOString();
+  const revoke = (token: string) =>
+    post(
+      `${pharmacy}/catalog/substitution-evidence/${evidenceId}/revoke`,
+      token,
+      {},
+    );
+
   const signed = await sign(draft, { checkedAt, approval });
   expect((await sign(draft, { checkedAt, approval })).status).toBe(409);
   const explain = () =>
@@ -250,10 +277,11 @@ it("binds the exact reviewed draft and clinic to a signed handoff and dispenses 
     translation: expect.stringContaining("1400 पैसे। स्वीकृत मूल्य 1050 पैसे।"),
     reviewStatus: "pending",
   });
-  revoke.run(at);
+  expect((await revoke(east)).status).toBe(404);
+  expect((await revoke(doctor)).status).toBe(200);
   expect((await explain()).status).toBe(404);
   expect((await sign(staleDraft, staleQuote)).status).toBe(422);
-  expect(() => revoke.run(at)).toThrow("SUBSTITUTION_EVIDENCE_IMMUTABLE");
+  expect((await revoke(doctor)).status).toBe(404);
   expect(signed.status).toBe(201);
   const { id: prescriptionId } = (await signed.json()) as { id: string };
   expect(

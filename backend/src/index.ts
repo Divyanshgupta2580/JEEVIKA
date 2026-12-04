@@ -28,6 +28,7 @@ import { cbcRouter, clinicalAccessEnabled } from "./modules/cbc/routes";
 import { pruneCbcSources } from "./modules/cbc/maintenance";
 import { maritimeRouter } from "./modules/maritime";
 import { verifyMockSoapReceipt } from "./modules/prune/clinical";
+import { staffSessionRouter } from "./modules/staff-sessions";
 import { pruneRouter } from "./modules/prune";
 import { procurementHandoffs } from "./modules/dispensing/procurement";
 import { clinicalPharmacyRouter, postedLedgerRouter } from "./modules/dispensing";
@@ -2042,6 +2043,7 @@ v1.route("/home/companion", companionRouter);
 v1.route("/patient", patientProfileRouter);
 v1.route("/maritime", maritimeRouter);
 v1.route("/prune", pruneRouter);
+v1.route("/auth/sessions", staffSessionRouter);
 v1.route("/ayush", ayushRouter);
 
 // Deterministic algorithm evaluation endpoint

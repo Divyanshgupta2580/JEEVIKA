@@ -60,6 +60,8 @@ const unavailable = new Set([
 ]);
 const staffRoutes = new Set([
   "POST /auth/logout",
+  "GET /auth/sessions",
+  "POST /auth/sessions/:id/revoke",
   "POST /auth/sessions/revoke-others",
   "POST /auth/sessions/rotate",
   "GET /auth/me",
@@ -139,6 +141,8 @@ const staffRoutes = new Set([
   "POST /clinical/nurse-calls/tasks/:id/acknowledge",
   "GET /clinical/pharmacy/catalog",
   "POST /clinical/pharmacy/catalog",
+  "POST /clinical/pharmacy/catalog/substitution-evidence",
+  "POST /clinical/pharmacy/catalog/substitution-evidence/:id/revoke",
   "POST /clinical/pharmacy/checkout",
   "GET /clinical/pharmacy/inflow",
   "GET /clinical/pharmacy/inflow/:id/quote",

@@ -136,6 +136,59 @@ clinicalPharmacyRouter.get("/catalog", staffAccess("DOCTOR"), async (c) => {
   })) });
 });
 
+const syntheticEvidence = z.strictObject({
+  originalSkuId: z.string().min(1).max(100),
+  substituteSkuId: z.string().min(1).max(100),
+  sourceReference: z.string().trim().max(400).regex(/^SYNTHETIC: .+/),
+  route: z.string().trim().min(1).max(80),
+  release: z.string().trim().min(1).max(120),
+  excipients: z.array(z.string().trim().min(1).max(100)).max(80),
+  independentlyVerified: z.literal(true),
+});
+
+function syntheticCatalogueAllowed(request: Request, environment: string) {
+  return environment === "test" && ["127.0.0.1", "localhost"].includes(new URL(request.url).hostname);
+}
+
+clinicalPharmacyRouter.post("/catalog/substitution-evidence", staffAccess("DOCTOR"), async (c) => {
+  if (!syntheticCatalogueAllowed(c.req.raw, c.env.ENVIRONMENT))
+    throw new HTTPException(503, { message: "Synthetic catalogue workflow is unavailable" });
+  const input = await staffBody(c.req.raw, syntheticEvidence);
+  const principal = c.get("principal");
+  const db = tenantDb({ db: c.env.DB, orgId: principal.orgId });
+  const id = crypto.randomUUID();
+  const result = await db.statement(
+    `INSERT INTO verified_medicine_substitutions
+     (org_id,id,original_sku_id,substitute_sku_id,source_reference,reviewed_by,reviewed_at,
+      route,release_characteristics,excipients_json)
+     SELECT a.org_id,?,a.id,b.id,?,?,?,?,?,?
+     FROM sku a JOIN sku b ON b.org_id=a.org_id AND b.id=? AND b.id<>a.id
+     WHERE a.org_id=:org AND a.id=? AND a.nti=0 AND b.nti=0
+       AND lower(a.salt)=lower(b.salt) AND a.strength_mg=b.strength_mg
+       AND a.form=b.form AND a.schedule_h=b.schedule_h
+     ON CONFLICT DO NOTHING`,
+    id, input.sourceReference, principal.userId, new Date().toISOString(), input.route, input.release,
+    JSON.stringify(input.excipients), input.substituteSkuId, input.originalSkuId,
+  ).run();
+  if (result.meta.changes !== 1) throw new HTTPException(409, { message: "Catalogue pair is ineligible or already verified" });
+  return c.json({ id }, 201);
+});
+
+clinicalPharmacyRouter.post("/catalog/substitution-evidence/:id/revoke", staffAccess("DOCTOR"), async (c) => {
+  if (!syntheticCatalogueAllowed(c.req.raw, c.env.ENVIRONMENT))
+    throw new HTTPException(503, { message: "Synthetic catalogue workflow is unavailable" });
+  const id = z.uuid().safeParse(c.req.param("id"));
+  const principal = c.get("principal");
+  if (!id.success) throw new HTTPException(404, { message: "Catalogue evidence unavailable" });
+  const result = await tenantDb({ db: c.env.DB, orgId: principal.orgId }).statement(
+    `UPDATE verified_medicine_substitutions SET revoked_at=?
+     WHERE org_id=:org AND id=? AND reviewed_by=? AND revoked_at IS NULL`,
+    new Date().toISOString(), id.data, principal.userId,
+  ).run();
+  if (result.meta.changes !== 1) throw new HTTPException(404, { message: "Catalogue evidence unavailable" });
+  return c.json({ revoked: true });
+});
+
 const newSku = skuSchema.strict().extend({
   brand: z.string().trim().min(1).max(120),
   salt: z.string().trim().min(1).max(120),
