@@ -154,3 +154,23 @@ signing configuration, suitable only for internal demos. Production signing,
 iOS distribution and real-device health/notification validation are pending.
 
 For local native builds only, `-Pdhaaga.ndkVersion=28.2.13676358` can select the already-installed NDK while preserving Expo's default. This override remains experimental until the APK build completes. The Android workflow generates an internal-demo signing key when absent; production signing must be configured separately.
+
+## SheetJS advisory disposition
+
+Reviewed 2026-12-04. Review again by 2027-01-04 or when the lockfile,
+artifact, scanner ranges, or vendor advisories change, whichever comes first.
+Scope is the single `xlsx` 0.20.3 entry in `frontend/website/package-lock.json`
+resolved from `https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz` with
+integrity
+`sha512-oLDq3jw7AcLqKWH2AhCpVTZl8mf6X2YReP+Neh0SJUzV/BdZYjth94tG5toiMB1PPrYtxOCfaoUCkvtuH+3AJA==`.
+The downloaded tarball, its package manifest and installed module were
+verified against this entry.
+
+- `GHSA-4r6h-8v6p-xvw6` / `CVE-2023-30533`: the CDN release is outside
+  the affected range ending at 0.19.2. [Vendor advisory](https://cdn.sheetjs.com/advisories/CVE-2023-30533)
+- `GHSA-5pgg-2g8v-p4x9` / `CVE-2024-22363`: the CDN release is outside
+  the affected range ending at 0.20.1. [Vendor advisory](https://cdn.sheetjs.com/advisories/CVE-2024-22363)
+
+OSV-Scanner applies npm-registry ranges to this CDN package. This disposition
+covers only the two matches above for the exact artifact. Keep raw scanner
+output and the CI scanner enabled. [OSV-Scanner issue](https://github.com/google/osv-scanner/issues/3073)
