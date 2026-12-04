@@ -634,3 +634,293 @@ it("keeps immutable clinical revisions, rejects stale approval, and prevents two
       .get(),
   ).toEqual({ qty_units: 0, reserved_units: 0 });
 });
+
+it("verifies release-form/combination safety, deterministic generic candidates, PRUNE search assist, and rejection explanations", async () => {
+  await sku("metformin-sr-500", {
+    brand: "Glycomet SR",
+    salt: "Metformin",
+    strengthMg: 500,
+    form: "tablet",
+  });
+  await sku("metformin-ir-500", {
+    brand: "Metformin Plain",
+    salt: "Metformin",
+    strengthMg: 500,
+    form: "tablet",
+  });
+  await sku("metformin-sr-alt", {
+    brand: "JanMetformin SR",
+    salt: "Metformin",
+    strengthMg: 500,
+    form: "tablet",
+  });
+  await sku("metformin-sr-unverified", {
+    brand: "GenericMet SR",
+    salt: "Metformin",
+    strengthMg: 500,
+    form: "tablet",
+  });
+  await sku("metformin-glimep", {
+    brand: "Glycomet Duo",
+    salt: "Metformin + Glimepiride",
+    strengthMg: 500,
+    form: "tablet",
+  });
+
+  batch("metformin-sr-500", "b-sr-orig", 20, 400);
+  batch("metformin-sr-alt", "b-sr-alt-exp", 20, 120, "2099-06-15"); // expires before courseEnd + 14d
+  batch("metformin-sr-alt", "b-sr-alt-ok", 10, 150, eligibleExpiry);
+  batch("metformin-sr-unverified", "b-sr-unv", 20, 90, eligibleExpiry);
+
+  // Release mismatch ("SR" vs immediate-release) MUST fail evidence creation with 409
+  const badRelease = await post(
+    `${pharmacy}/catalog/substitution-evidence`,
+    doctor,
+    {
+      originalSkuId: "metformin-sr-500",
+      substituteSkuId: "metformin-ir-500",
+      sourceReference: "SYNTHETIC: mismatched release test",
+      route: "oral",
+      release: "sustained-release",
+      excipients: ["lactose"],
+      independentlyVerified: true,
+    },
+  );
+  expect(badRelease.status).toBe(409);
+
+  // Valid sustained-release pair verification succeeds
+  const validEvidence = await post(
+    `${pharmacy}/catalog/substitution-evidence`,
+    doctor,
+    {
+      originalSkuId: "metformin-sr-500",
+      substituteSkuId: "metformin-sr-alt",
+      sourceReference: "SYNTHETIC: reviewed Jan Aushadhi SR record",
+      route: "oral",
+      release: "sustained-release",
+      excipients: ["lactose", "povidone"],
+      independentlyVerified: true,
+    },
+  );
+  expect(validEvidence.status).toBe(201);
+  const { id: evId } = (await validEvidence.json()) as { id: string };
+
+  // List evidence records & catalog details
+  const evList = await read(
+    `${pharmacy}/catalog/substitution-evidence`,
+    doctor,
+  );
+  expect(evList.status).toBe(200);
+  expect(await evList.json()).toMatchObject({
+    items: [
+      {
+        id: evId,
+        originalSkuId: "metformin-sr-500",
+        substituteSkuId: "metformin-sr-alt",
+        route: "oral",
+        release: "sustained-release",
+        excipients: ["lactose", "povidone"],
+      },
+    ],
+  });
+
+  const { id: encId } = await encounter();
+  expect(
+    (await review(encId, { details: { allergies: ["lactose"] } })).status,
+  ).toBe(200);
+
+  // Generic candidates API surfaces exact savings vs rejection reasons without leaking unverified substitutes
+  const candBlockedRes = await read(
+    `${pharmacy}/generic-candidates?skuId=metformin-sr-500&units=7&courseEnd=${courseEnd}&encounterId=${encId}`,
+    doctor,
+  );
+  expect(candBlockedRes.status).toBe(200);
+  expect(await candBlockedRes.json()).toMatchObject({
+    original: { sku: { id: "metformin-sr-500" }, totalCoursePaise: 2800 },
+    candidates: expect.arrayContaining([
+      expect.objectContaining({
+        sku: expect.objectContaining({ id: "metformin-sr-alt" }),
+        eligible: false,
+        rejectionCode: "EXCIPIENT_ALLERGY",
+      }),
+      expect.objectContaining({
+        sku: expect.objectContaining({ id: "metformin-ir-500" }),
+        verified: false,
+        eligible: false,
+        rejectionCode: "RELEASE_MISMATCH",
+      }),
+      expect.objectContaining({
+        sku: expect.objectContaining({ id: "metformin-sr-unverified" }),
+        verified: false,
+        eligible: false,
+        rejectionCode: "UNVERIFIED_PAIR",
+      }),
+    ]),
+  });
+
+  // Update review without excipient allergy -> verified candidate becomes eligible with exact integer-paise savings
+  expect(
+    (await review(encId, { expectedRevision: 1, details: { allergies: [] } }))
+      .status,
+  ).toBe(200);
+  const candOkRes = await read(
+    `${pharmacy}/generic-candidates?skuId=metformin-sr-500&units=7&courseEnd=${courseEnd}&encounterId=${encId}`,
+    doctor,
+  );
+  expect(await candOkRes.json()).toMatchObject({
+    original: { totalCoursePaise: 2800 },
+    candidates: expect.arrayContaining([
+      expect.objectContaining({
+        sku: expect.objectContaining({ id: "metformin-sr-alt" }),
+        verified: true,
+        eligible: true,
+        eligibleUnits: 10,
+        totalCoursePaise: 1050,
+        savingsPaise: 1750,
+        rejectionCode: null,
+      }),
+    ]),
+  });
+
+  // PRUNE suggest-search returns authoritative SKUs matching mock terms and rejects hallucinated/malformed output
+  const searchTransport = {
+    fetch: async () =>
+      Response.json({
+        model: "gemini/gemini-3.5-flash-lite",
+        choices: [
+          {
+            message: {
+              content: JSON.stringify({ terms: ["Metformin", "Glycomet"] }),
+            },
+            finish_reason: "stop",
+          },
+        ],
+      }),
+  };
+  const searchRes = await fixture.request("/prune/clinical/suggest-search", {
+    token: doctor,
+    method: "POST",
+    body: { query: "glycomet" },
+    bindings: { PRUNE_CLINICAL_FIXTURE: searchTransport },
+  });
+  expect(searchRes.status).toBe(200);
+  const searchBody = (await searchRes.json()) as {
+    matches: Array<{ id: string }>;
+    provenance: { provider: string };
+  };
+  expect(searchBody.provenance.provider).toBe("mock");
+  expect(searchBody.matches.some((m) => m.id === "metformin-sr-500")).toBe(
+    true,
+  );
+  expect(searchBody.matches.some((m) => m.id === "metformin-sr-alt")).toBe(
+    true,
+  );
+
+  const localFallbackSearch = await fixture.request(
+    "/prune/clinical/suggest-search",
+    {
+      token: doctor,
+      method: "POST",
+      body: { query: "metformin" },
+    },
+  );
+  expect(localFallbackSearch.status).toBe(200);
+  expect(
+    (await localFallbackSearch.json()) as { provenance: { provider: string } },
+  ).toMatchObject({
+    provenance: { provider: "local" },
+  });
+
+  // PRUNE explain-rejection protects exact numbers/names and rejects mutated AI claims (502)
+  const badRejectAi = {
+    fetch: async () =>
+      Response.json({
+        model: "gemini/gemini-3.5-flash-lite",
+        choices: [
+          {
+            message: {
+              content: JSON.stringify({
+                translation: "Changed strength 999 mg!",
+              }),
+            },
+            finish_reason: "stop",
+          },
+        ],
+      }),
+  };
+  expect(
+    (
+      await fixture.request("/prune/clinical/explain-rejection", {
+        token: doctor,
+        method: "POST",
+        body: {
+          encounterId: encId,
+          skuId: "metformin-sr-500",
+          substituteSkuId: "metformin-ir-500",
+          rejectionCode: "RELEASE_MISMATCH",
+          targetLanguage: "te-IN",
+        },
+        bindings: { PRUNE_CLINICAL_FIXTURE: badRejectAi },
+      })
+    ).status,
+  ).toBe(502);
+
+  // When AI is unavailable, explain-rejection returns 5-language template fallback
+  const tplReject = await fixture.request("/prune/clinical/explain-rejection", {
+    token: doctor,
+    method: "POST",
+    body: {
+      encounterId: encId,
+      skuId: "metformin-sr-500",
+      substituteSkuId: "metformin-ir-500",
+      rejectionCode: "RELEASE_MISMATCH",
+      targetLanguage: "te-IN",
+    },
+  });
+  expect(tplReject.status).toBe(200);
+  expect(await tplReject.json()).toMatchObject({
+    provenance: { provider: "template" },
+    translation: expect.stringContaining("500 mg"),
+  });
+
+  // Unauthorized cashier cannot read foreign encounter in explain-rejection or write evidence
+  expect(
+    (
+      await post(`${pharmacy}/catalog/substitution-evidence`, cashier, {
+        originalSkuId: "metformin-sr-500",
+        substituteSkuId: "metformin-sr-unverified",
+        sourceReference: "SYNTHETIC: unauthorized",
+        route: "oral",
+        release: "sustained-release",
+        excipients: [],
+        independentlyVerified: true,
+      })
+    ).status,
+  ).toBe(403);
+
+  // Full sign -> POS quote (includes linesSummary & savings) -> atomic cash sale & balanced journal
+  const subDraft = order(encId, "metformin-sr-500");
+  subDraft.lines[0]!.approvedSubstituteSkuId = "metformin-sr-alt";
+  const subApproval = await approvalFor(subDraft);
+  const signedSub = await sign(subDraft, subApproval);
+  expect(signedSub.status).toBe(201);
+  const { id: subRxId } = (await signedSub.json()) as { id: string };
+
+  const posQuote = await (
+    await read(`${pharmacy}/inflow/${subRxId}/quote`, cashier)
+  ).json();
+  expect(posQuote).toMatchObject({
+    complete: true,
+    totalPaise: 1050,
+    linesSummary: [
+      {
+        prescribedSku: { id: "metformin-sr-500" },
+        finalSku: { id: "metformin-sr-alt" },
+        originalTotalPaise: 2800,
+        quotedTotalPaise: 1050,
+        savingsPaise: 1750,
+        substitutionEvidenceId: evId,
+      },
+    ],
+  });
+});

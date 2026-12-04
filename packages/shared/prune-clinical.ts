@@ -35,6 +35,62 @@ export const clinicalExplanationInput = clinicalTranslationInput.extend({
 });
 export const clinicalSoapInput = z.strictObject({ encounterId: z.uuid() });
 
+export const rejectionReasonCodeSchema = z.enum([
+  "DIFFERENT_COMPOSITION",
+  "WRONG_STRENGTH",
+  "WRONG_FORM",
+  "RELEASE_MISMATCH",
+  "NTI_RESTRICTED",
+  "SCHEDULE_MISMATCH",
+  "ALLERGY_CONFLICT",
+  "EXCIPIENT_ALLERGY",
+  "UNVERIFIED_PAIR",
+  "EVIDENCE_REVOKED",
+  "INSUFFICIENT_STOCK",
+  "EXPIRY_BEFORE_COURSE_BUFFER",
+]);
+export type RejectionReasonCodeValue = z.infer<
+  typeof rejectionReasonCodeSchema
+>;
+
+export const medicineSearchInput = z.strictObject({
+  query: z.string().trim().min(2).max(120),
+});
+
+export const medicineSearchMatchSchema = z.strictObject({
+  id: z.string(),
+  brand: z.string(),
+  salt: z.string(),
+  strengthMg: z.number().int().positive(),
+  form: z.enum(["tablet", "capsule"]),
+  nti: z.boolean(),
+  scheduleH: z.boolean(),
+  verifiedSubstituteCount: z.number().int().nonnegative(),
+});
+
+export const medicineSearchResultSchema = z.strictObject({
+  query: z.string(),
+  suggestedTerms: z.array(z.string()),
+  matches: z.array(medicineSearchMatchSchema),
+  provenance: z.strictObject({
+    provider: z.enum(["mock", "prune", "local"]),
+    model: approvedPruneModelSchema.optional(),
+    promptVersion: z.string(),
+    generatedAt: z.iso.datetime(),
+    usage: tokenUsageSchema.optional(),
+  }),
+  disclaimer: z.string(),
+});
+export type MedicineSearchResult = z.infer<typeof medicineSearchResultSchema>;
+
+export const rejectionExplanationInput = z.strictObject({
+  encounterId: z.uuid().optional(),
+  skuId: z.string().min(1).max(100),
+  substituteSkuId: z.string().min(1).max(100).optional(),
+  rejectionCode: rejectionReasonCodeSchema,
+  targetLanguage: clinicalLanguage,
+});
+
 const provenance = z.strictObject({
   provider: z.enum(["mock", "prune", "template"]),
   model: approvedPruneModelSchema,
@@ -172,4 +228,56 @@ export function buildReviewedRecoveryTemplate(input: {
 }): string {
   const builder = recoveryTemplateByLanguage[input.targetLanguage];
   return builder(input.medicineBrand, input.originalDirections);
+}
+
+const rejectionMessagesEn: Record<RejectionReasonCodeValue, string> = {
+  DIFFERENT_COMPOSITION:
+    "Active ingredient composition does not match the prescribed medicine.",
+  WRONG_STRENGTH: "Strength in mg differs from the prescribed medicine.",
+  WRONG_FORM: "Dosage form differs from the prescribed medicine.",
+  RELEASE_MISMATCH:
+    "Release characteristics (such as sustained/extended vs immediate release) do not match.",
+  NTI_RESTRICTED:
+    "Narrow Therapeutic Index (NTI) medicines cannot be automatically substituted.",
+  SCHEDULE_MISMATCH: "Schedule H regulatory classification differs.",
+  ALLERGY_CONFLICT:
+    "Recorded patient allergy conflicts with this medicine or salt.",
+  EXCIPIENT_ALLERGY:
+    "Recorded patient allergy matches a verified excipient ingredient.",
+  UNVERIFIED_PAIR:
+    "No active reviewed catalogue substitution record exists for this brand pair.",
+  EVIDENCE_REVOKED:
+    "Catalogue substitution evidence for this brand pair has been revoked.",
+  INSUFFICIENT_STOCK:
+    "Insufficient clinic stock is available for the prescribed units.",
+  EXPIRY_BEFORE_COURSE_BUFFER:
+    "Available clinic stock expires before the course end plus 14-day safety buffer.",
+};
+
+const rejectionPrefixes: Record<
+  ClinicalLanguage,
+  (brand: string, detail: string) => string
+> = {
+  "en-IN": (brand, detail) =>
+    `Verification block for ${brand}: ${detail} Clinician confirmation is required.`,
+  "hi-IN": (brand, detail) =>
+    `${brand} के लिए सत्यापन रोक: ${detail} चिकित्सक की पुष्टि आवश्यक है।`,
+  "pa-IN": (brand, detail) =>
+    `${brand} ਲਈ ਤਸਦੀਕ ਰੋਕ: ${detail} ਡਾਕਟਰ ਦੀ ਪੁਸ਼ਟੀ ਲੋੜੀਂਦੀ ਹੈ।`,
+  "ta-IN": (brand, detail) =>
+    `${brand} சரிபார்ப்புத் தடை: ${detail} மருத்துவர் உறுதிப்படுத்தல் அவசியம்.`,
+  "te-IN": (brand, detail) =>
+    `${brand} నిర్ధారణ నిరోధం: ${detail} వైద్యుల నిర్ధారణ అవసరం.`,
+};
+
+export function buildReviewedRejectionTemplate(input: {
+  medicineBrand: string;
+  composition: string;
+  strengthMg: number;
+  form: string;
+  rejectionCode: RejectionReasonCodeValue;
+  targetLanguage: ClinicalLanguage;
+}): string {
+  const summary = `${input.composition} ${input.strengthMg} mg ${input.form} — ${rejectionMessagesEn[input.rejectionCode]}`;
+  return rejectionPrefixes[input.targetLanguage](input.medicineBrand, summary);
 }

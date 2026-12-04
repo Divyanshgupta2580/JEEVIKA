@@ -159,6 +159,16 @@ export const allocationSchema = z.object({
   costPaise: paiseSchema,
   expiry: z.iso.date(),
 });
+export const stockLineSummarySchema = z.object({
+  prescribedSku: skuSchema,
+  finalSku: skuSchema,
+  substitutionEvidenceId: id.optional(),
+  units: z.number().int().positive(),
+  originalTotalPaise: paiseSchema.nullable(),
+  quotedTotalPaise: paiseSchema.nullable(),
+  savingsPaise: paiseSchema,
+  signedAt: z.iso.datetime(),
+});
 export const stockPlanSchema = z.object({
   prescriptionId: z.uuid(),
   complete: z.boolean(),
@@ -166,6 +176,7 @@ export const stockPlanSchema = z.object({
   allocation: z.array(allocationSchema),
   issues: z.array(z.object({ lineId: z.uuid(), reason: z.string() })),
   policy: z.string(),
+  linesSummary: z.array(stockLineSummarySchema).optional(),
 });
 export type StockPlan = z.infer<typeof stockPlanSchema>;
 export const reserveSchema = z
@@ -250,6 +261,48 @@ export const ledgerSchema = z.object({
 });
 export type Ledger = z.infer<typeof ledgerSchema>;
 export const lockPeriodSchema = z.object({ lockDate: z.iso.date() }).strict();
+
+export const substitutionEvidenceItemSchema = z.object({
+  id: z.string(),
+  originalSkuId: id,
+  substituteSkuId: id,
+  originalBrand: z.string().optional(),
+  substituteBrand: z.string().optional(),
+  sourceReference: z.string(),
+  route: z.string(),
+  release: z.string(),
+  excipients: z.array(z.string()),
+  reviewedBy: z.string(),
+  reviewedAt: z.iso.datetime(),
+  revokedAt: z.iso.datetime().nullable(),
+});
+export type SubstitutionEvidenceItem = z.infer<
+  typeof substitutionEvidenceItemSchema
+>;
+
+export const genericCandidateSchema = z.object({
+  sku: skuSchema,
+  verified: z.boolean(),
+  eligible: z.boolean(),
+  evidenceId: z.string().nullable(),
+  route: z.string().nullable(),
+  release: z.string(),
+  excipients: z.array(z.string()),
+  eligibleUnits: z.number().int().nonnegative(),
+  earliestExpiry: z.iso.date().nullable(),
+  totalCoursePaise: paiseSchema.nullable(),
+  savingsPaise: z.number().int().nullable(),
+  rejectionCode: z.string().nullable(),
+  rejectionReason: z.string().nullable(),
+});
+export const genericCandidatesResponseSchema = z.object({
+  original: genericCandidateSchema,
+  candidates: z.array(genericCandidateSchema),
+  catalogueLimitations: z.string(),
+});
+export type GenericCandidatesResponse = z.infer<
+  typeof genericCandidatesResponseSchema
+>;
 
 /** Integer half-up division; used only with nonnegative paise operands. */
 export function roundDivide(numerator: bigint, denominator: bigint): number {

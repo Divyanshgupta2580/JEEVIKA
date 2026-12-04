@@ -15,12 +15,29 @@ import {
   XCircle,
 } from "lucide-react";
 import type {
+  GenericCandidatesResponse,
   Inventory,
   PrescriptionDraft,
   PrescriptionQuote,
   StockPlan,
+  SubstitutionEvidenceItem,
 } from "../../../../packages/shared/operations";
-import { prescriptionQuoteSchema, signPrescriptionSchema } from "../../../../packages/shared/operations";
+import {
+  genericCandidatesResponseSchema,
+  prescriptionQuoteSchema,
+  signPrescriptionSchema,
+  substitutionEvidenceItemSchema,
+} from "../../../../packages/shared/operations";
+import {
+  clinicalTranslationResult,
+  medicineSearchResultSchema,
+  rejectionReasonCodeSchema,
+  type ClinicalTranslation,
+  type MedicineSearchResult,
+  type RejectionReasonCodeValue,
+} from "../../../../packages/shared/prune-clinical";
+import { formatWebsiteCurrencyPaise } from "@/lib/localeFormat";
+import { useWebsiteLocale } from "@/components/WebsiteLanguageSelect";
 import type { ClinicalReceipt } from "../../../../packages/shared/clinical-receipt";
 import { PharmacyRefillReview } from "@/components/PharmacyRefillReview";
 import { ClinicalReceiptDetails } from "@/components/ui/ClinicalReceiptDetails";
@@ -34,13 +51,23 @@ import {
   StatusChip,
 } from "@/components/ui/design-primitives";
 import { staffApi, useStaffData } from "@/lib/staffApi";
-import { paiseToRupeesString, rupeesToPaise } from "@/lib/utils";
+import { rupeesToPaise } from "@/lib/utils";
 import "@/design-system/clinic-ops.css";
 
 const pharmacy = "/clinical/pharmacy";
-const money = (paise: number) => `₹${paiseToRupeesString(paise)}`;
+const money = (paise: number) => formatWebsiteCurrencyPaise(paise);
 const selectStyle =
   "min-h-11 w-full rounded-lg border border-[#CEDAD3] bg-white pl-3.5 pr-4 py-2 text-sm font-medium text-[#0E2420]";
+
+type CatalogSubstitution = {
+  id: string;
+  substituteSkuId: string;
+  sourceReference: string;
+  route: string;
+  release: string;
+  excipients: string[];
+  reviewedAt: string;
+};
 
 type CatalogChoice = {
   id: string;
@@ -51,6 +78,7 @@ type CatalogChoice = {
   nti: number;
   scheduleH: number;
   verifiedSubstituteIds?: string[];
+  verifiedSubstitutions?: CatalogSubstitution[];
 };
 
 export function SignPrescription({
@@ -72,14 +100,176 @@ export function SignPrescription({
   close: () => void;
   onSigned: () => void;
 }) {
-  const { data, error } = useStaffData<{ items: CatalogChoice[] }>(`${pharmacy}/catalog`);
+  const locale = useWebsiteLocale();
+  const [catalogRev, setCatalogRev] = useState(0);
+  const { data, error } = useStaffData<{ items: CatalogChoice[] }>(`${pharmacy}/catalog`, catalogRev);
   const [pending, setPending] = useState(false);
   const [failure, setFailure] = useState("");
   const [saved, setSaved] = useState(false);
   const [checked, setChecked] = useState<{ draft: PrescriptionDraft; quote: PrescriptionQuote }>();
+  const [searchQuery, setSearchQuery] = useState("");
+  const [searchAssist, setSearchAssist] = useState<MedicineSearchResult | null>(null);
+  const [candidatesByLine, setCandidatesByLine] = useState<Record<number, GenericCandidatesResponse>>({});
+  const [rejectionExplain, setRejectionExplain] = useState<Record<number, ClinicalTranslation>>({});
+  const [evidenceItems, setEvidenceItems] = useState<SubstitutionEvidenceItem[]>([]);
+  const [evidenceBusy, setEvidenceBusy] = useState(false);
+  const [evidenceStatus, setEvidenceStatus] = useState("");
   const emptyLine: OpdPrescriptionItem = { drug: "", dosage: "", frequency: "", duration: "", availableInClinic: false };
   const rows = plan.length ? plan : [emptyLine];
   const medicines = data?.items ?? [];
+  const filteredMedicines = searchAssist
+    ? medicines.filter((m) => searchAssist.matches.some((match) => match.id === m.id) || rows.some((r) => r.skuId === m.id))
+    : searchQuery.trim().length >= 2
+      ? medicines.filter((m) =>
+          `${m.brand} ${m.salt} ${m.strengthMg} ${m.form}`.toLowerCase().includes(searchQuery.trim().toLowerCase()) ||
+          rows.some((r) => r.skuId === m.id),
+        )
+      : medicines;
+
+  async function runCatalogSearchAssist() {
+    if (searchQuery.trim().length < 2 || pending) return;
+    setPending(true);
+    setFailure("");
+    try {
+      const result = medicineSearchResultSchema.parse(
+        await staffApi<unknown>("/prune/clinical/suggest-search", {
+          method: "POST",
+          body: JSON.stringify({ query: searchQuery.trim() }),
+        }),
+      );
+      setSearchAssist(result);
+    } catch {
+      setSearchAssist(null);
+      setFailure("Catalogue search assist unavailable; showing local catalogue matches.");
+    } finally {
+      setPending(false);
+    }
+  }
+
+  async function inspectGenericCandidates(index: number, line: OpdPrescriptionItem) {
+    if (!line.skuId || pending) return;
+    setPending(true);
+    setFailure("");
+    try {
+      const qs = new URLSearchParams({
+        skuId: line.skuId,
+        units: String(line.units ?? 1),
+        ...(line.courseEnd ? { courseEnd: line.courseEnd } : {}),
+        encounterId,
+      });
+      const result = genericCandidatesResponseSchema.parse(
+        await staffApi<unknown>(`${pharmacy}/generic-candidates?${qs.toString()}`),
+      );
+      setCandidatesByLine((prev) => ({ ...prev, [index]: result }));
+    } catch (err) {
+      setFailure(err instanceof Error ? err.message : "Candidate comparison unavailable.");
+    } finally {
+      setPending(false);
+    }
+  }
+
+  async function explainRejection(index: number, skuId: string, reasonText: string, substituteSkuId?: string) {
+    if (pending) return;
+    const lower = reasonText.toLowerCase();
+    const inferredCode: RejectionReasonCodeValue = lower.includes("excipient")
+      ? "EXCIPIENT_ALLERGY"
+      : lower.includes("allergy")
+        ? "ALLERGY_CONFLICT"
+        : lower.includes("expires")
+          ? "EXPIRY_BEFORE_COURSE_BUFFER"
+          : lower.includes("revoked")
+            ? "EVIDENCE_REVOKED"
+            : lower.includes("unverified") || lower.includes("catalogue")
+              ? "UNVERIFIED_PAIR"
+              : "INSUFFICIENT_STOCK";
+    const parsedCode = rejectionReasonCodeSchema.parse(inferredCode);
+    setPending(true);
+    try {
+      const explanation = clinicalTranslationResult.parse(
+        await staffApi<unknown>("/prune/clinical/explain-rejection", {
+          method: "POST",
+          body: JSON.stringify({
+            encounterId,
+            skuId,
+            ...(substituteSkuId ? { substituteSkuId } : {}),
+            rejectionCode: parsedCode,
+            targetLanguage: locale,
+          }),
+        }),
+      );
+      setRejectionExplain((prev) => ({ ...prev, [index]: explanation }));
+    } catch {
+      setFailure("Rejection explanation unavailable.");
+    } finally {
+      setPending(false);
+    }
+  }
+
+  async function loadSubstitutionEvidence() {
+    setEvidenceBusy(true);
+    setEvidenceStatus("");
+    try {
+      const res = await staffApi<{ items: unknown[] }>(`${pharmacy}/catalog/substitution-evidence`);
+      setEvidenceItems(res.items.map((item) => substitutionEvidenceItemSchema.parse(item)));
+    } catch (err) {
+      setEvidenceStatus(err instanceof Error ? err.message : "Could not load substitution evidence.");
+    } finally {
+      setEvidenceBusy(false);
+    }
+  }
+
+  async function addSyntheticEvidence(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (evidenceBusy) return;
+    const form = event.currentTarget;
+    const fields = new FormData(form);
+    setEvidenceBusy(true);
+    setEvidenceStatus("");
+    try {
+      await staffApi(`${pharmacy}/catalog/substitution-evidence`, {
+        method: "POST",
+        body: JSON.stringify({
+          originalSkuId: fields.get("originalSkuId"),
+          substituteSkuId: fields.get("substituteSkuId"),
+          sourceReference: `SYNTHETIC: ${String(fields.get("sourceReference") ?? "").trim()}`,
+          route: String(fields.get("route") ?? "").trim(),
+          release: String(fields.get("release") ?? "").trim(),
+          excipients: String(fields.get("excipients") ?? "")
+            .split(",")
+            .map((v) => v.trim())
+            .filter(Boolean),
+          independentlyVerified: true,
+        }),
+      });
+      form.reset();
+      setCatalogRev((v) => v + 1);
+      await loadSubstitutionEvidence();
+      setEvidenceStatus("Catalogue verification evidence recorded.");
+    } catch (err) {
+      setEvidenceStatus(err instanceof Error ? err.message : "Could not record verification evidence.");
+    } finally {
+      setEvidenceBusy(false);
+    }
+  }
+
+  async function revokeEvidence(id: string) {
+    if (evidenceBusy) return;
+    setEvidenceBusy(true);
+    setEvidenceStatus("");
+    try {
+      await staffApi(`${pharmacy}/catalog/substitution-evidence/${encodeURIComponent(id)}/revoke`, {
+        method: "POST",
+        body: JSON.stringify({}),
+      });
+      setCatalogRev((v) => v + 1);
+      await loadSubstitutionEvidence();
+      setEvidenceStatus("Catalogue verification revoked.");
+    } catch (err) {
+      setEvidenceStatus(err instanceof Error ? err.message : "Could not revoke evidence.");
+    } finally {
+      setEvidenceBusy(false);
+    }
+  }
   const directions = (line: OpdPrescriptionItem) => line.directions ??
     [line.dosage, line.frequency, line.duration, line.instructions].filter(Boolean).join(" · ");
 
@@ -188,10 +378,54 @@ export function SignPrescription({
                 candidate.strengthMg === item.strengthMg && candidate.form === item.form &&
                 candidate.scheduleH === item.scheduleH,
               ) : [];
+              const selectedSubEvidence = item?.verifiedSubstitutions?.find(
+                (sub) => sub.substituteSkuId === line.approvedSubstituteSkuId,
+              );
+              const unverifiedSameSalt = item
+                ? medicines.filter(
+                    (candidate) =>
+                      candidate.id !== item.id &&
+                      !item.verifiedSubstituteIds?.includes(candidate.id) &&
+                      candidate.salt.toLowerCase() === item.salt.toLowerCase(),
+                  )
+                : [];
+              const candidateComparison = candidatesByLine[index];
               const quote = checked?.quote.lines[index];
               return (
                 <fieldset key={index} className="space-y-3 rounded-md border p-3">
                   <legend>Medicine {index + 1}{line.drug ? ` · ${line.drug}` : ""}</legend>
+                  {index === 0 && (
+                    <div className="space-y-1.5 rounded-md border border-[#DCE8E0] bg-[#F7FAF8] p-2.5">
+                      <label htmlFor="rx-catalog-search" className="block text-xs font-semibold text-[#103B32]">
+                        Search clinic catalogue
+                      </label>
+                      <div className="flex flex-wrap gap-2">
+                        <Input
+                          id="rx-catalog-search"
+                          placeholder="Search brand, generic salt, or strength..."
+                          value={searchQuery}
+                          onChange={(event) => {
+                            setSearchQuery(event.target.value);
+                            setSearchAssist(null);
+                          }}
+                          className="min-w-[180px] flex-1"
+                        />
+                        <Button
+                          type="button"
+                          variant="outline"
+                          disabled={pending || searchQuery.trim().length < 2}
+                          onClick={() => void runCatalogSearchAssist()}
+                        >
+                          Suggest generic terms
+                        </Button>
+                      </div>
+                      {searchAssist && (
+                        <p className="text-xs text-[#52685F]">
+                          Search terms ({searchAssist.provenance.provider}): {searchAssist.suggestedTerms.join(", ") || "direct match"} · {searchAssist.disclaimer}
+                        </p>
+                      )}
+                    </div>
+                  )}
                   <label className="block">
                     Catalog item
                     <select className={selectStyle} value={line.skuId ?? ""} required
@@ -203,7 +437,7 @@ export function SignPrescription({
                         });
                       }}>
                       <option value="">Choose medicine</option>
-                      {medicines.map(({ id, brand, salt, strengthMg, form }) => (
+                      {filteredMedicines.map(({ id, brand, salt, strengthMg, form }) => (
                         <option key={id} value={id}>{brand} · {salt} {strengthMg} mg {form}</option>
                       ))}
                     </select>
@@ -217,6 +451,54 @@ export function SignPrescription({
                         {equivalents.map(({ id, brand }) => <option key={id} value={id}>{brand}</option>)}
                       </select>
                     </label>
+                  )}
+                  {selectedSubEvidence && (
+                    <p className="text-xs text-[#047C61]">
+                      Verified route: {selectedSubEvidence.route} · Release: {selectedSubEvidence.release} · Excipients: {selectedSubEvidence.excipients.join(", ") || "None listed"}
+                    </p>
+                  )}
+                  {item && (
+                    <div className="flex flex-wrap items-center gap-2 text-xs text-[#52685F]">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        disabled={pending}
+                        onClick={() => void inspectGenericCandidates(index, line)}
+                      >
+                        Compare candidates & savings
+                      </Button>
+                      {unverifiedSameSalt.length > 0 && (
+                        <span>{unverifiedSameSalt.length} unverified same-salt SKU(s) excluded pending evidence.</span>
+                      )}
+                    </div>
+                  )}
+                  {candidateComparison && (
+                    <div className="space-y-1.5 rounded-md border border-[#D4E6DA] bg-[#F4FAF6] p-2.5 text-xs text-[#103B32]">
+                      <div className="font-semibold">
+                        Original: {candidateComparison.original.sku.brand} ({candidateComparison.original.sku.salt} {candidateComparison.original.sku.strengthMg} mg {candidateComparison.original.sku.form}) · Eligible {candidateComparison.original.eligibleUnits} units · {candidateComparison.original.totalCoursePaise !== null ? money(candidateComparison.original.totalCoursePaise) : "Out of eligible stock"}
+                      </div>
+                      {candidateComparison.candidates.map((cand) => (
+                        <div key={cand.sku.id} className="flex flex-wrap items-center justify-between gap-2 border-t border-[#DFECE4] pt-1">
+                          <span data-no-translate>
+                            {cand.sku.brand} · {cand.route ?? "Unverified route"} · {cand.release} · {cand.eligibleUnits} units
+                            {cand.totalCoursePaise !== null ? ` · ${money(cand.totalCoursePaise)}` : ""}
+                            {cand.savingsPaise !== null && cand.savingsPaise > 0 ? ` (Save ${money(cand.savingsPaise)})` : ""}
+                            {cand.rejectionReason ? ` · ${cand.rejectionReason}` : ""}
+                          </span>
+                          {!cand.eligible && cand.rejectionCode && (
+                            <Button
+                              type="button"
+                              variant="outline"
+                              disabled={pending}
+                              onClick={() => void explainRejection(index, item?.id ?? cand.sku.id, cand.rejectionReason ?? cand.rejectionCode ?? "", cand.sku.id)}
+                            >
+                              Explain rejection
+                            </Button>
+                          )}
+                        </div>
+                      ))}
+                      <p className="text-[11px] text-[#52685F]">{candidateComparison.catalogueLimitations}</p>
+                    </div>
                   )}
                   <div>
                     <label htmlFor={`rx-units-${index}`}>Units</label>
@@ -234,15 +516,34 @@ export function SignPrescription({
                       onChange={(event) => changeLine(index, { directions: event.target.value })} />
                   </div>
                   {quote && (
-                    <div role={quote.blocked ? "alert" : "status"} className="rounded-md bg-[#EDF7F2] p-2 text-sm">
-                      <strong>{quote.finalSku.brand}</strong> · {quote.eligibleUnits} eligible / {quote.units} requested
+                    <div role={quote.blocked ? "alert" : "status"} className="rounded-md bg-[#EDF7F2] p-2 text-sm space-y-1">
+                      <strong>{quote.finalSku.brand}</strong> ({quote.finalSku.salt} {quote.finalSku.strengthMg} mg {quote.finalSku.form}) · {quote.eligibleUnits} eligible / {quote.units} requested
                       <div>{quote.reason ?? `Quoted course price ${money(quote.quotedTotalPaise ?? 0)}`}</div>
                       {quote.substitutionEvidenceId && (
                         <div>Catalogue verification on file. Clinician approval is required.</div>
                       )}
                       {quote.finalSku.id !== quote.prescribedSku.id && quote.originalTotalPaise !== null && quote.quotedTotalPaise !== null && (
-                        <div>Original course {money(quote.originalTotalPaise)} · Approved course {money(quote.quotedTotalPaise)}</div>
+                        <div>
+                          Original course {money(quote.originalTotalPaise)} · Approved course {money(quote.quotedTotalPaise)}
+                          {quote.originalTotalPaise > quote.quotedTotalPaise ? ` · Savings ${money(quote.originalTotalPaise - quote.quotedTotalPaise)}` : ""}
+                        </div>
                       )}
+                      {quote.reason && (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          disabled={pending}
+                          onClick={() => void explainRejection(index, quote.prescribedSku.id, quote.reason ?? "", quote.finalSku.id !== quote.prescribedSku.id ? quote.finalSku.id : undefined)}
+                        >
+                          Explain rejection reason
+                        </Button>
+                      )}
+                    </div>
+                  )}
+                  {rejectionExplain[index] && (
+                    <div className="rounded-md border border-[#E2E8F0] bg-[#FFFDF9] p-2 text-xs text-[#103B32]">
+                      <p className="font-semibold">Verified rejection explanation ({rejectionExplain[index]?.targetLanguage})</p>
+                      <p data-no-translate>{rejectionExplain[index]?.translation}</p>
                     </div>
                   )}
                 </fieldset>
@@ -285,6 +586,72 @@ export function SignPrescription({
           </div>
           {saved && <p role="status">Prescription draft saved.</p>}
         </form>
+      )}
+      {medicines.length > 1 && (
+        <details
+          className="mt-4 rounded-xl border border-[#CEDAD3] p-3 text-sm"
+          onToggle={(event) => {
+            if (event.currentTarget.open && evidenceItems.length === 0) {
+              void loadSubstitutionEvidence();
+            }
+          }}
+        >
+          <summary className="cursor-pointer font-bold">Manage catalogue substitution evidence</summary>
+          <div className="mt-3 space-y-3">
+            {evidenceStatus && <p role="status" className="text-xs font-medium text-[#103B32]">{evidenceStatus}</p>}
+            <form className="grid gap-2 sm:grid-cols-2" onSubmit={(event) => void addSyntheticEvidence(event)}>
+              <label className="block text-xs">
+                Original SKU
+                <select name="originalSkuId" required className={`${selectStyle} mt-1`}>
+                  <option value="">Select original</option>
+                  {medicines.map((m) => <option key={m.id} value={m.id}>{m.brand} ({m.salt} {m.strengthMg} mg)</option>)}
+                </select>
+              </label>
+              <label className="block text-xs">
+                Verified Substitute SKU
+                <select name="substituteSkuId" required className={`${selectStyle} mt-1`}>
+                  <option value="">Select substitute</option>
+                  {medicines.map((m) => <option key={m.id} value={m.id}>{m.brand} ({m.salt} {m.strengthMg} mg)</option>)}
+                </select>
+              </label>
+              <label className="block text-xs">
+                Source Reference (SYNTHETIC)
+                <Input name="sourceReference" required minLength={3} placeholder="IPC / Jan Aushadhi synthetic note" />
+              </label>
+              <label className="block text-xs">
+                Route &amp; Release
+                <div className="flex gap-1.5">
+                  <Input name="route" required placeholder="oral" />
+                  <Input name="release" required placeholder="immediate-release" />
+                </div>
+              </label>
+              <label className="block text-xs sm:col-span-2">
+                Excipients (comma-separated)
+                <Input name="excipients" placeholder="lactose, starch" />
+              </label>
+              <div className="sm:col-span-2">
+                <Button type="submit" variant="outline" disabled={evidenceBusy}>Record verified evidence</Button>
+              </div>
+            </form>
+            {evidenceItems.length > 0 && (
+              <ul className="space-y-1.5 text-xs">
+                {evidenceItems.map((item) => (
+                  <li key={item.id} className="flex flex-wrap items-center justify-between gap-2 rounded-md border p-2">
+                    <span>
+                      <strong>{item.originalBrand ?? item.originalSkuId}</strong> → <strong>{item.substituteBrand ?? item.substituteSkuId}</strong> · {item.route} · {item.release}
+                      {item.revokedAt ? " · REVOKED" : " · ACTIVE"}
+                    </span>
+                    {!item.revokedAt && (
+                      <Button type="button" variant="outline" disabled={evidenceBusy} onClick={() => void revokeEvidence(item.id)}>
+                        Revoke
+                      </Button>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </details>
       )}
     </Drawer>
   );
@@ -561,6 +928,26 @@ function Checkout({
         )}
         {data?.complete && (
           <form className="space-y-4" onSubmit={(event) => void submit(event)}>
+            {data.linesSummary && data.linesSummary.length > 0 && (
+              <div className="space-y-2 rounded-xl border border-[#CBE0D5] bg-[#F3FAF6] p-3.5 text-xs text-[#103B32]">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-bold uppercase tracking-wide text-[#047C61]">Clinician Signed Prescription Summary</span>
+                  <span className="rounded-full bg-[#DFF4ED] px-2 py-0.5 font-semibold text-[#047C61]">Clinician approved · FEFO verified</span>
+                </div>
+                {data.linesSummary.map((summary, idx) => (
+                  <div key={`${summary.finalSku.id}-${idx}`} className="border-t border-[#DCECE3] pt-2">
+                    <p data-no-translate className="font-semibold">
+                      Original Rx: {summary.prescribedSku.brand} · Approved final SKU: {summary.finalSku.brand} ({summary.finalSku.salt} {summary.finalSku.strengthMg} mg {summary.finalSku.form})
+                    </p>
+                    <p>
+                      {summary.units} units · {summary.originalTotalPaise !== null ? `Original ${money(summary.originalTotalPaise)}` : "Original N/A"} · Approved total {money(summary.quotedTotalPaise ?? data.totalPaise)}
+                      {summary.savingsPaise > 0 ? ` · Savings ${money(summary.savingsPaise)}` : ""}
+                      {summary.substitutionEvidenceId ? " · Verified catalogue pair" : ""}
+                    </p>
+                  </div>
+                ))}
+              </div>
+            )}
             <ul className="divide-y divide-[#E7ECE8] rounded-xl border border-[#E4E5DA] bg-[#FAFBF7] px-4">
               {data.allocation.map((item) => (
                 <li

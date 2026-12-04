@@ -5,6 +5,7 @@ import {
   dispensingPlan,
   hasRecordedMedicineAllergy,
 } from "../../../../packages/engine/dispensing";
+import { assessSubstitutionEligibility } from "../../../../packages/engine/medicine-equivalence";
 import { checkHerbDrugInteractions } from "../../../../packages/engine/herbDrugInteractions";
 import { ayushNoteSchema } from "../../../../packages/shared/ayush";
 import { signedReviewDetailsSchema, type Principal } from "../../../../packages/shared/integration";
@@ -99,12 +100,22 @@ export async function reviewPrescription(
     readBatches(skuIds),
     draft.lines.some((line) => line.approvedSubstituteSkuId)
       ? db.statement(
-          `SELECT id,original_sku_id,substitute_sku_id,excipients_json
+          `SELECT id,original_sku_id,substitute_sku_id,route,release_characteristics AS release,
+             source_reference AS sourceReference,reviewed_at AS reviewedAt,excipients_json
            FROM verified_medicine_substitutions WHERE org_id=:org AND revoked_at IS NULL AND reviewed_at<=?
              AND original_sku_id IN (SELECT value FROM json_each(?))
              AND substitute_sku_id IN (SELECT value FROM json_each(?))`,
           new Date().toISOString(), JSON.stringify(skuIds), JSON.stringify(selected),
-        ).all<{ id: string; original_sku_id: string; substitute_sku_id: string; excipients_json: string }>()
+        ).all<{
+          id: string;
+          original_sku_id: string;
+          substitute_sku_id: string;
+          route: string;
+          release: string;
+          sourceReference: string;
+          reviewedAt: string;
+          excipients_json: string;
+        }>()
       : { results: [] },
   ]);
   const catalog = new Map(results.map((row) => [row.id, {
@@ -125,20 +136,46 @@ export async function reviewPrescription(
     if (!prescribedSku || !finalSku)
       throw new HTTPException(400, { message: "Medicine is missing from the approved catalog" });
     const substituted = Boolean(line.approvedSubstituteSkuId);
-    if (substituted && (
-      finalSku.id === prescribedSku.id || finalSku.nti || prescribedSku.nti ||
-      finalSku.salt.toLowerCase() !== prescribedSku.salt.toLowerCase() ||
-      finalSku.strengthMg !== prescribedSku.strengthMg || finalSku.form !== prescribedSku.form ||
-      finalSku.scheduleH !== prescribedSku.scheduleH
-    )) throw new HTTPException(400, { message: "The selected substitution is not equivalent" });
-
-    const evidence = substituted ? verified.results.find((row) =>
+    const evidenceRow = substituted ? verified.results.find((row) =>
       row.original_sku_id === prescribedSku.id && row.substitute_sku_id === finalSku.id
     ) : undefined;
-    if (substituted && !evidence)
+    const excipients = evidenceRow ? z.array(z.string().trim().min(1)).max(80).parse(JSON.parse(evidenceRow.excipients_json)) : [];
+    const activeEvidence = evidenceRow
+      ? {
+          id: evidenceRow.id,
+          originalSkuId: evidenceRow.original_sku_id,
+          substituteSkuId: evidenceRow.substitute_sku_id,
+          route: evidenceRow.route,
+          release: evidenceRow.release,
+          excipients,
+          sourceReference: evidenceRow.sourceReference,
+          reviewedAt: evidenceRow.reviewedAt,
+        }
+      : undefined;
+    const eligibility = substituted
+      ? assessSubstitutionEligibility({
+          original: prescribedSku,
+          candidate: finalSku,
+          allergies,
+          activeEvidence,
+        })
+      : { eligible: true, reasonCode: null };
+    if (
+      substituted &&
+      (eligibility.reasonCode === "NTI_RESTRICTED" ||
+        eligibility.reasonCode === "DIFFERENT_COMPOSITION" ||
+        eligibility.reasonCode === "WRONG_STRENGTH" ||
+        eligibility.reasonCode === "WRONG_FORM" ||
+        eligibility.reasonCode === "SCHEDULE_MISMATCH" ||
+        eligibility.reasonCode === "RELEASE_MISMATCH")
+    ) {
+      throw new HTTPException(400, { message: "The selected substitution is not equivalent" });
+    }
+    if (substituted && !activeEvidence) {
       throw new HTTPException(422, { message: "A reviewed catalogue record is required for this substitution" });
-    const excipients = evidence ? z.array(z.string().trim().min(1)).max(80).parse(JSON.parse(evidence.excipients_json)) : [];
-    const excipientAllergy = excipients.some((name) => allergies.some((allergy) => allergy.toLowerCase() === name.toLowerCase()));
+    }
+    const evidence = evidenceRow;
+    const excipientAllergy = eligibility.reasonCode === "EXCIPIENT_ALLERGY";
 
     const interactions = checkHerbDrugInteractions(
       [finalSku.salt, finalSku.brand], complementaryMedicines,
