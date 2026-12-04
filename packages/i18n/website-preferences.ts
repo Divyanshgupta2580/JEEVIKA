@@ -3,6 +3,7 @@ export const websiteLocales = {
   "hi-IN": "हिन्दी",
   "pa-IN": "ਪੰਜਾਬੀ",
   "ta-IN": "தமிழ்",
+  "te-IN": "తెలుగు",
 } as const;
 
 export type WebsiteLocale = keyof typeof websiteLocales;

@@ -1,4 +1,4 @@
-import type { WebsiteLocale } from "./website";
+import type { WebsiteCoreLocale as WebsiteLocale } from "./website";
 
 /**
  * Reviewed, fixed marketing and public auth copy not covered by the shared

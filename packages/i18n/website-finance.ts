@@ -1,4 +1,4 @@
-import type { WebsiteLocale } from "./website";
+import type { WebsiteCoreLocale as WebsiteLocale } from "./website";
 
 /**
  * Reviewed fixed interface copy for finance, billing, registry, and audit routes.

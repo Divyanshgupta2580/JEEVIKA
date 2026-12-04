@@ -1,4 +1,4 @@
-import type { WebsiteLocale } from "./website";
+import type { WebsiteCoreLocale as WebsiteLocale } from "./website";
 
 /**
  * Reviewed fixed UI copy for secondary clinic/operations routes.

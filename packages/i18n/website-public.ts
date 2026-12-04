@@ -1,4 +1,4 @@
-import type { WebsiteLocale } from "./website";
+import type { WebsiteCoreLocale as WebsiteLocale } from "./website";
 
 /**
  * Reviewed fixed copy for public marketing and authentication surfaces.
@@ -9,6 +9,96 @@ export const websitePublicCopy: Record<
   string,
   Record<WebsiteLocale, string>
 > = {
+  "Clinical translation": {
+    "en-IN": "Clinical translation",
+    "hi-IN": "नैदानिक अनुवाद",
+    "pa-IN": "ਕਲੀਨੀਕੀ ਅਨੁਵਾਦ",
+    "ta-IN": "மருத்துவ மொழிபெயர்ப்பு",
+  },
+  "Machine translation": {
+    "en-IN": "Machine translation",
+    "hi-IN": "मशीन अनुवाद",
+    "pa-IN": "ਮਸ਼ੀਨੀ ਅਨੁਵਾਦ",
+    "ta-IN": "இயந்திர மொழிபெயர்ப்பு",
+  },
+  Medicines: {
+    "en-IN": "Medicines",
+    "hi-IN": "दवाएँ",
+    "pa-IN": "ਦਵਾਈਆਂ",
+    "ta-IN": "மருந்துகள்",
+  },
+  "Original source": {
+    "en-IN": "Original source",
+    "hi-IN": "मूल जानकारी",
+    "pa-IN": "ਅਸਲ ਸਰੋਤ",
+    "ta-IN": "அசல் தகவல்",
+  },
+  "Patient Intake Queue": {
+    "en-IN": "Patient Intake Queue",
+    "hi-IN": "रोगी पंजीकरण कतार",
+    "pa-IN": "ਮਰੀਜ਼ ਰਜਿਸਟ੍ਰੇਸ਼ਨ ਕਤਾਰ",
+    "ta-IN": "நோயாளர் பதிவு வரிசை",
+  },
+  "Prepare draft from intake": {
+    "en-IN": "Prepare draft from intake",
+    "hi-IN": "पंजीकरण से मसौदा तैयार करें",
+    "pa-IN": "ਦਾਖ਼ਲਾ ਜਾਣਕਾਰੀ ਤੋਂ ਖਰੜਾ ਤਿਆਰ ਕਰੋ",
+    "ta-IN": "பதிவிலிருந்து வரைவைத் தயாரிக்கவும்",
+  },
+  Prescriptions: {
+    "en-IN": "Prescriptions",
+    "hi-IN": "दवा के पर्चे",
+    "pa-IN": "ਦਵਾਈ ਦੀਆਂ ਪਰਚੀਆਂ",
+    "ta-IN": "மருந்துச் சீட்டுகள்",
+  },
+  "Review catalogue options": {
+    "en-IN": "Review catalogue options",
+    "hi-IN": "दवा सूची के विकल्प देखें",
+    "pa-IN": "ਸੂਚੀ ਵਿਚਲੇ ਵਿਕਲਪ ਵੇਖੋ",
+    "ta-IN": "மருந்துப் பட்டியல் தேர்வுகளைப் பாருங்கள்",
+  },
+  "Signed care explanations": {
+    "en-IN": "Signed care explanations",
+    "hi-IN": "हस्ताक्षरित देखभाल निर्देशों की व्याख्या",
+    "pa-IN": "ਦਸਤਖ਼ਤ ਕੀਤੇ ਦੇਖਭਾਲ ਨਿਰਦੇਸ਼ਾਂ ਦੀ ਵਿਆਖਿਆ",
+    "ta-IN": "கையொப்பமிட்ட பராமரிப்பு வழிமுறைகளின் விளக்கம்",
+  },
+  "Signed medicine": {
+    "en-IN": "Signed medicine",
+    "hi-IN": "हस्ताक्षरित पर्चे की दवा",
+    "pa-IN": "ਦਸਤਖ਼ਤ ਕੀਤੀ ਪਰਚੀ ਦੀ ਦਵਾਈ",
+    "ta-IN": "கையொப்பமிட்ட சீட்டிலுள்ள மருந்து",
+  },
+  "Staff Email": {
+    "en-IN": "Staff Email",
+    "hi-IN": "कर्मचारी ईमेल",
+    "pa-IN": "ਸਟਾਫ਼ ਈਮੇਲ",
+    "ta-IN": "பணியாளர் மின்னஞ்சல்",
+  },
+  "Translate intake symptoms": {
+    "en-IN": "Translate intake symptoms",
+    "hi-IN": "दर्ज लक्षणों का अनुवाद करें",
+    "pa-IN": "ਦਰਜ ਲੱਛਣਾਂ ਦਾ ਅਨੁਵਾਦ ਕਰੋ",
+    "ta-IN": "பதிவு செய்த அறிகுறிகளை மொழிபெயர்க்கவும்",
+  },
+  "Translate signed note": {
+    "en-IN": "Translate signed note",
+    "hi-IN": "हस्ताक्षरित नोट का अनुवाद करें",
+    "pa-IN": "ਦਸਤਖ਼ਤ ਕੀਤੇ ਨੋਟ ਦਾ ਅਨੁਵਾਦ ਕਰੋ",
+    "ta-IN": "கையொப்பமிட்ட குறிப்பை மொழிபெயர்க்கவும்",
+  },
+  "Translation language": {
+    "en-IN": "Translation language",
+    "hi-IN": "अनुवाद की भाषा",
+    "pa-IN": "ਅਨੁਵਾਦ ਦੀ ਭਾਸ਼ਾ",
+    "ta-IN": "மொழிபெயர்ப்பு மொழி",
+  },
+  "Verify code": {
+    "en-IN": "Verify code",
+    "hi-IN": "कोड सत्यापित करें",
+    "pa-IN": "ਕੋਡ ਦੀ ਪੁਸ਼ਟੀ ਕਰੋ",
+    "ta-IN": "குறியீட்டைச் சரிபார்க்கவும்",
+  },
   "Clinician-approved home monitoring": {
     "en-IN": "Clinician-approved home monitoring",
     "hi-IN": "चिकित्सक द्वारा अनुमोदित घर पर निगरानी",

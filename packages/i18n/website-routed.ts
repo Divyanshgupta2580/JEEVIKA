@@ -1,4 +1,4 @@
-import type { WebsiteLocale } from "./website";
+import type { WebsiteCoreLocale as WebsiteLocale } from "./website";
 
 /**
  * Second-pass reviewed fixed interface copy for routed dashboards and patient

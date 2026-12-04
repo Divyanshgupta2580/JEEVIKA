@@ -3,6 +3,8 @@ import "package:flutter_riverpod/flutter_riverpod.dart";
 import "package:go_router/go_router.dart";
 import "package:kiosk_app/core/constants/app_colors.dart";
 import "package:kiosk_app/core/constants/app_strings.dart";
+import "package:kiosk_app/core/constants/app_languages.dart";
+import "package:kiosk_app/features/onboarding/presentation/providers/user_profile_provider.dart";
 import "package:kiosk_app/core/widgets/app_scaffold_shell.dart";
 import "package:kiosk_app/features/intake/presentation/providers/intake_provider.dart";
 
@@ -11,16 +13,9 @@ class LanguageScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final languages = [
-      {"name": "Hindi", "native": "हिन्दी", "code": "hi"},
-      {"name": "English", "native": "English", "code": "en"},
-      {"name": "Telugu", "native": "తెలుగు", "code": "te"},
-      {"name": "Tamil", "native": "தமிழ்", "code": "ta"},
-      {"name": "Marathi", "native": "मराठी", "code": "mr"},
-      {"name": "Bengali", "native": "বাংলা", "code": "bn"},
-      {"name": "Kannada", "native": "ಕನ್ನಡ", "code": "kn"},
-      {"name": "Gujarati", "native": "ગુજરાતી", "code": "gu"},
-    ];
+    final languages = appLanguages.values.toList(growable: false);
+    final preferredLanguage = ref.watch(userProfileProvider).profile.language;
+    final title = intakeLanguageTitle[preferredLanguage] ?? intakeLanguageTitle["en"]!;
 
     return Scaffold(
       backgroundColor: AppColors.clinicalBg,
@@ -38,7 +33,7 @@ class LanguageScreen extends ConsumerWidget {
           tooltip: "Back to Portals",
           onPressed: () => context.canPop() ? context.pop() : context.go("/"),
         ),
-        title: const Text("Select Language / भाषा चुनें"),
+        title: Text(title),
         bottom: const PreferredSize(
           preferredSize: Size.fromHeight(1),
           child: Divider(height: 1, thickness: 1, color: AppColors.clinicalBorder),
@@ -117,10 +112,10 @@ class LanguageScreen extends ConsumerWidget {
                     child: const Icon(Icons.record_voice_over_rounded, size: 40, color: AppColors.medicalTeal),
                   ),
                   const SizedBox(height: 12),
-                  const Text(
-                    "कृपया अपनी पसंदीदा भाषा चुनें",
+                  Text(
+                    title,
                     textAlign: TextAlign.center,
-                    style: TextStyle(
+                    style: const TextStyle(
                       fontSize: 18,
                       fontWeight: FontWeight.w700,
                       color: AppColors.clinicalTextPrimary,
@@ -147,7 +142,7 @@ class LanguageScreen extends ConsumerWidget {
                       final l = languages[idx];
                       return InkWell(
                         onTap: () {
-                          ref.read(intakeProvider.notifier).setLanguage(l["name"]!);
+                          ref.read(intakeProvider.notifier).setLanguage(l.$1);
                           context.push("/identify");
                         },
                         borderRadius: BorderRadius.circular(16),
@@ -169,7 +164,7 @@ class LanguageScreen extends ConsumerWidget {
                               mainAxisAlignment: MainAxisAlignment.center,
                               children: [
                                 Text(
-                                  l["native"]!,
+                                  l.$2,
                                   style: const TextStyle(
                                     fontSize: 18,
                                     fontWeight: FontWeight.w700,
@@ -178,7 +173,7 @@ class LanguageScreen extends ConsumerWidget {
                                 ),
                                 const SizedBox(height: 3),
                                 Text(
-                                  l["name"]!,
+                                  l.$1,
                                   style: const TextStyle(
                                     fontSize: 12,
                                     fontWeight: FontWeight.w600,

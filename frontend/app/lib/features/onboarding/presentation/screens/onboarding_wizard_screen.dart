@@ -2,6 +2,7 @@ import "package:flutter/material.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
 import "package:go_router/go_router.dart";
 import "../../../../core/constants/app_colors.dart";
+import "../../../../core/constants/app_languages.dart";
 import "../../../auth/presentation/providers/auth_provider.dart";
 import "../providers/user_profile_provider.dart";
 import "../../data/models/user_profile_model.dart";
@@ -1091,11 +1092,9 @@ class _OnboardingWizardScreenState extends ConsumerState<OnboardingWizardScreen>
                   fillColor: Colors.white,
                   border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: const BorderSide(color: Color(0xFFE2E8F0))),
                 ),
-                items: const [
-                  DropdownMenuItem(value: "hi", child: Text("Hindi (हिंदी)")),
-                  DropdownMenuItem(value: "en", child: Text("English")),
-                  DropdownMenuItem(value: "te", child: Text("Telugu (తెలుగు)")),
-                  DropdownMenuItem(value: "ta", child: Text("Tamil (தமிழ்)")),
+                items: [
+                  for (final language in appLanguages.entries)
+                    DropdownMenuItem(value: language.key, child: Text(language.value.$2)),
                 ],
                 onChanged: (v) {
                   if (v != null) setState(() => _language = v);

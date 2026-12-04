@@ -1,3 +1,4 @@
+import { websiteTeluguCopy } from "./website-telugu";
 import { websiteBillingCopy } from "./website-billing";
 import { websiteClinicalCopy } from "./website-clinical";
 import { websiteClinicianCopy } from "./website-clinician";
@@ -28,7 +29,8 @@ export {
   websiteLocales,
 };
 
-type Copy = Record<WebsiteLocale, string>;
+export type WebsiteCoreLocale = Exclude<WebsiteLocale, "te-IN">;
+type Copy = Record<WebsiteCoreLocale, string>;
 
 const copy: Record<string, Copy> = {
   "Skip to content": {
@@ -2413,7 +2415,27 @@ for (const [english, translations] of Object.entries(copy)) {
     reverseCopy.set(translated, english);
 }
 
+for (const [english, translated] of Object.entries(websiteTeluguCopy)) {
+  englishCopy.add(english);
+  reverseCopy.set(translated, english);
+}
+
 const supportedLocales = Object.keys(websiteLocales) as WebsiteLocale[];
+
+export function websiteCopyCoverage() {
+  const missing = [...englishCopy]
+    .filter(
+      (key) => !Object.prototype.hasOwnProperty.call(websiteTeluguCopy, key),
+    )
+    .sort();
+  return {
+    "en-IN": { translated: englishCopy.size, missing: [] },
+    "hi-IN": measureCoreCoverage("hi-IN"),
+    "pa-IN": measureCoreCoverage("pa-IN"),
+    "ta-IN": measureCoreCoverage("ta-IN"),
+    "te-IN": { translated: englishCopy.size - missing.length, missing },
+  };
+}
 
 function normalize(text: string): string {
   return text.replace(/\s+/g, " ").trim();
@@ -2428,6 +2450,26 @@ export function translateWebsiteCopy(
     ? normalized
     : (reverseCopy.get(normalized) ?? normalized);
   const translated =
+    locale === "te-IN"
+      ? Object.prototype.hasOwnProperty.call(websiteTeluguCopy, english)
+        ? websiteTeluguCopy[english]
+        : undefined
+      : coreWebsiteCopy(english, locale);
+  if (!translated && english === normalized) return text;
+  const leading = text.match(/^\s*/)?.[0] ?? "";
+  const trailing = text.match(/\s*$/)?.[0] ?? "";
+  return `${leading}${translated ?? english}${trailing}`;
+}
+
+function measureCoreCoverage(locale: WebsiteCoreLocale) {
+  const missing = [...englishCopy]
+    .filter((key) => !coreWebsiteCopy(key, locale))
+    .sort();
+  return { translated: englishCopy.size - missing.length, missing };
+}
+
+function coreWebsiteCopy(english: string, locale: WebsiteCoreLocale) {
+  return (
     copy[english]?.[locale] ??
     websiteDashboardCopy[english]?.[locale] ??
     websiteFinanceCopy[english]?.[locale] ??
@@ -2438,11 +2480,8 @@ export function translateWebsiteCopy(
     websiteClinicianCopy[english]?.[locale] ??
     websiteMarketingCopy[english]?.[locale] ??
     websiteRoutesExtraCopy[english]?.[locale] ??
-    websitePublicCopy[english]?.[locale];
-  if (!translated) return text;
-  const leading = text.match(/^\s*/)?.[0] ?? "";
-  const trailing = text.match(/\s*$/)?.[0] ?? "";
-  return `${leading}${translated}${trailing}`;
+    websitePublicCopy[english]?.[locale]
+  );
 }
 
 const excludedText = "script,style,textarea,input,[data-no-translate]";

@@ -1,4 +1,4 @@
-import type { WebsiteLocale } from "./website";
+import type { WebsiteCoreLocale as WebsiteLocale } from "./website";
 
 /** Reviewed fixed billing, receipt, notification, and testimonial UI copy.
  * Dynamic account, clinic, patient, transaction, and user-entered values stay untouched.

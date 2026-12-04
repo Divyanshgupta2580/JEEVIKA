@@ -255,3 +255,15 @@ review-only explanations of eligible signed recovery directions and catalogue
 substitutions. Care consent and clinic scope are checked again before delivery.
 Source notes, prescriptions and patient-visible instructions are unchanged by
 draft generation or review. Provider enablement remains a separate release gate.
+
+### Translation coverage
+
+| Surface | Current fixed-copy coverage | Open work |
+| --- | --- | --- |
+| Website catalogue | 2,029 registered keys each in English, Hindi, Punjabi and Tamil | Unregistered strings still need a route-by-route review |
+| Website Telugu | 29 registered keys across sign-in, navigation, patient care and clinician workflows | 2,000 catalogue keys fall back to English |
+| Flutter | Shared validated language choices in intake and onboarding, with five localized intake titles | Other screens and formatting require a separate localization pass |
+
+Run `node --import tsx -e 'console.log(require("./packages/i18n/website.ts").websiteCopyCoverage())'`
+for the exact missing registered keys. The catalogue excludes clinical records
+and signed medicine instructions.
