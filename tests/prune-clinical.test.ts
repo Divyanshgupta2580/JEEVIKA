@@ -431,3 +431,283 @@ it("gates staging PRUNE clinical egress behind PRUNE_SANDBOX_ENABLED and rejects
     vi.unstubAllGlobals();
   }
 });
+
+it("protects clinical-note structured dosing/routes/allergies, surfaces domain warnings, and enforces kiosk care revocation", async () => {
+  const clinicalNote =
+    "Possible gout flare. Deny fever; Penicillin allergy. Tab. Febuxostat 40 mg PO OD for 14 days.";
+  const reviewRes = await fixture.request(`/encounters/${encounterId}/review`, {
+    token: doctor,
+    method: "POST",
+    body: {
+      note: clinicalNote,
+      details: {
+        allergies: ["Penicillin"],
+        icd11: {
+          code: "FA25.0",
+          system: "ICD-11 MMS",
+          provenance: "clinician-entered",
+        },
+        vitals: { bloodPressure: "128/80", pulse: 76 },
+      },
+    },
+  });
+  expect(reviewRes.status).toBe(200);
+
+  let seenPrompt = "";
+  const consoleSpy = vi.spyOn(console, "info").mockImplementation(() => {});
+  try {
+    const transport = {
+      fetch: vi.fn(async (request: Request) => {
+        seenPrompt = await request.text();
+        expect(seenPrompt).not.toContain("Febuxostat");
+        expect(seenPrompt).not.toContain("Penicillin");
+        expect(seenPrompt).toContain("[[VALUE_");
+        const parsedPayload = JSON.parse(seenPrompt) as {
+          messages: Array<{ content: string }>;
+        };
+        const userJson = JSON.parse(
+          parsedPayload.messages[1]?.content ?? "{}",
+        ) as {
+          source: string;
+        };
+        const tokens = userJson.source.match(/\[\[VALUE_\d+\]\]/g) ?? [];
+        return completion({
+          translation: `సమీక్ష: ${tokens.join(" ")}`.trim(),
+        });
+      }),
+    };
+
+    const noteRes = await call("translate-note", transport, {
+      body: { targetLanguage: "te-IN" },
+    });
+    expect(noteRes.status).toBe(200);
+    const noteBody = (await noteRes.json()) as {
+      original: string;
+      translation: string;
+      warnings: string[];
+      reviewStatus: string;
+    };
+    expect(noteBody.original).toBe(clinicalNote);
+    expect(noteBody.translation).toContain("Tab. Febuxostat");
+    expect(noteBody.translation).toContain("Penicillin");
+    expect(noteBody.translation).toContain("40 mg");
+    expect(noteBody.translation).toContain("PO");
+    expect(noteBody.translation).toContain("OD");
+    expect(noteBody.translation).toContain("14 days");
+    expect(noteBody.reviewStatus).toBe("pending");
+    expect(
+      noteBody.warnings.some((w) =>
+        w.includes("do not guarantee medical accuracy"),
+      ),
+    ).toBe(true);
+    expect(noteBody.warnings.some((w) => w.includes("allergy"))).toBe(true);
+    expect(
+      noteBody.warnings.some((w) => w.includes("duration, route, frequency")),
+    ).toBe(true);
+    expect(noteBody.warnings.some((w) => w.includes("uncertainty"))).toBe(true);
+
+    // Token logs never expose raw clinical notes or patient prompts.
+    for (const logged of consoleSpy.mock.calls.flat()) {
+      expect(String(logged)).not.toContain("Penicillin");
+      expect(String(logged)).not.toContain("Febuxostat");
+      expect(String(logged)).not.toContain(clinicalNote);
+    }
+
+    // Reject altered English translation that drops negation.
+    const dropNegation = {
+      fetch: vi.fn(async () =>
+        completion({
+          translation: "Fever present. Took [[VALUE_1]] yesterday.",
+        }),
+      ),
+    };
+    expect(
+      (
+        await call("translate-symptoms", dropNegation, {
+          body: { targetLanguage: "en-IN" },
+        })
+      ).status,
+    ).toBe(502);
+
+    // Care consent withdrawal blocks clinical AI translation immediately.
+    const revokeRes = await fixture.request(
+      `/encounters/${encounterId}/revoke`,
+      {
+        token: doctor,
+        method: "POST",
+      },
+    );
+    expect(revokeRes.status).toBe(200);
+    expect(
+      (
+        await call("translate-note", transport, {
+          body: { targetLanguage: "te-IN" },
+        })
+      ).status,
+    ).toBe(404);
+  } finally {
+    consoleSpy.mockRestore();
+  }
+});
+
+it("generates evidence-bound SOAP S/O/A/P drafts, rejects tool_calls/prompt-injection, and supports reviewed recovery fallback", async () => {
+  // Reject unexpected tool_calls injected in provider response.
+  const injectedToolCall = {
+    fetch: vi.fn(async () =>
+      Response.json({
+        model: "gemini/gemini-3.5-flash-lite",
+        choices: [
+          {
+            message: {
+              content:
+                '{"subjective":["intake"],"objective":[],"assessment":[],"plan":[]}',
+              tool_calls: [{ id: "evil" }],
+            },
+            finish_reason: "stop",
+          },
+        ],
+      }),
+    ),
+  };
+  expect((await call("draft-soap", injectedToolCall)).status).toBe(502);
+
+  // Add nurse intake / doctor encounter review to exercise S/O/A sections?
+  // Note: status must remain 'waiting' for draft-soap; simulate pre-sign reviewed details + waiting status or direct clinical_reviews + pharmacy-consented prescription.
+  fixture.db.raw
+    .prepare(
+      "INSERT INTO clinical_reviews (org_id,encounter_id,revision,actor_id,reviewed_at,note,details_json) VALUES ('demo',?,1,?,?,'Pre-sign vitals',?)",
+    )
+    .run(
+      encounterId,
+      "doctor",
+      new Date().toISOString(),
+      JSON.stringify({
+        allergies: ["Sulfa"],
+        complementaryMedicines: [],
+        icd11: {
+          code: "MG26",
+          system: "ICD-11 MMS",
+          provenance: "clinician-entered",
+        },
+        vitals: { bloodPressure: "120/78", pulse: 72 },
+      }),
+    );
+
+  const soapTransport = {
+    fetch: vi.fn(async (request: Request) => {
+      const payload = JSON.parse(await request.text()) as {
+        messages: Array<{ content: string }>;
+      };
+      const userJson = JSON.parse(payload.messages[1]?.content ?? "{}") as {
+        evidence: Array<{ id: string }>;
+      };
+      expect(userJson.evidence.map((e) => e.id)).toEqual([
+        "intake",
+        "vitals",
+        "assessment",
+      ]);
+      return completion({
+        subjective: ["intake"],
+        objective: ["vitals"],
+        assessment: ["assessment"],
+        plan: [],
+      });
+    }),
+  };
+  const soapRes = await call("draft-soap", soapTransport);
+  expect(soapRes.status).toBe(200);
+  const soapBody = (await soapRes.json()) as {
+    subjective: { text: string; source: { field: string } } | null;
+    objective: { text: string; source: { field: string } } | null;
+    assessment: { text: string; source: { field: string } } | null;
+    plan: unknown;
+    reviewStatus: string;
+  };
+  expect(soapBody.reviewStatus).toBe("pending");
+  expect(soapBody.subjective?.text).toBe(complaint);
+  expect(soapBody.objective?.text).toContain("BP 120/78");
+  expect(soapBody.objective?.source.field).toBe("clinicalVitals");
+  expect(soapBody.assessment?.text).toContain("ICD-11 MG26");
+  expect(soapBody.plan).toBeNull();
+});
+
+it("serves clinician-reviewed multilingual recovery template fallback when AI is unavailable", async () => {
+  const req: typeof fixture.request = (path, options) =>
+    fixture.request(path, {
+      ...options,
+      bindings: { PLATFORM_SUPER_ADMINS: "", ...options?.bindings },
+    });
+  const {
+    r06Dispense,
+    r06Patient,
+    r06ReviewedVisit,
+    r06Sku,
+    r06Stock,
+    r06Home,
+    r06Staff,
+  } = await import("./r06-fixture");
+  const admin = (await r06Staff(req, "admin")).token;
+  const cashier = (await r06Staff(req, "cashier")).token;
+  const visit = await r06ReviewedVisit(req, doctor);
+  await r06Stock(req, admin, cashier);
+  await r06Dispense(req, doctor, cashier, visit.id);
+  await req(`/clinical/recovery/${visit.id}`, {
+    token: doctor,
+    method: "POST",
+    body: { expiresOn: "2099-10-01", criterion: "sustained-systolic-v1" },
+  });
+
+  // Live AI is unavailable (no PRUNE_CLINICAL_FIXTURE, sandbox disabled) -> explain-recovery returns 503
+  const aiUnavailable = await req("/prune/clinical/explain-recovery", {
+    token: doctor,
+    method: "POST",
+    body: {
+      encounterId: visit.id,
+      skuId: r06Sku.id,
+      targetLanguage: "te-IN",
+    },
+  });
+  expect(aiUnavailable.status).toBe(503);
+
+  // Reviewed template fallback succeeds without AI provider while requiring explicit clinician publish
+  const fallbackRes = await req("/prune/clinical/fallback-recovery", {
+    token: doctor,
+    method: "POST",
+    body: {
+      encounterId: visit.id,
+      skuId: r06Sku.id,
+      targetLanguage: "te-IN",
+    },
+  });
+  expect(fallbackRes.status).toBe(200);
+  const fallback =
+    (await fallbackRes.json()) as import("../packages/shared/prune-clinical").ClinicalTranslation;
+  expect(fallback.provenance.provider).toBe("template");
+  expect(fallback.original).toBe("Synthetic directions");
+  expect(fallback.translation).toContain("Synthetic directions");
+  expect(fallback.reviewStatus).toBe("pending");
+
+  const publishRes = await req("/prune/clinical/publish-recovery", {
+    token: doctor,
+    method: "POST",
+    body: {
+      encounterId: visit.id,
+      skuId: r06Sku.id,
+      targetLanguage: "te-IN",
+      translation: fallback.translation,
+      receipt: fallback.receipt,
+    },
+  });
+  expect(publishRes.status).toBe(200);
+
+  const patient = (await r06Patient(req, "home")).token;
+  const explanations = await (
+    await req(`${r06Home}/recovery-explanations?locale=te-IN`, {
+      token: patient,
+    })
+  ).json();
+  expect(explanations).toMatchObject({
+    locale: "te-IN",
+    explanations: [{ explanation: fallback.translation }],
+  });
+});

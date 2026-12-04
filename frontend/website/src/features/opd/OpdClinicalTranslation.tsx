@@ -22,17 +22,19 @@ export function OpdClinicalTranslation({ encounterId, hasSignedNote, medicines }
   const [accepted, setAccepted] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
+  const [recoveryUnavailable, setRecoveryUnavailable] = useState(false);
   const request = useRef<AbortController | null>(null);
 
   useEffect(() => () => request.current?.abort(), []);
 
-  async function translate(kind: "translate-symptoms" | "translate-note" | "explain-recovery" | "explain-medicine") {
+  async function translate(kind: "translate-symptoms" | "translate-note" | "explain-recovery" | "explain-medicine" | "fallback-recovery") {
     if (request.current) return;
     const controller = new AbortController();
     request.current = controller;
     setDraft(undefined);
     setAccepted(false);
     setError("");
+    setRecoveryUnavailable(false);
     setPending(true);
     try {
       const result = await staffApi<unknown>(`/prune/clinical/${kind}`, {
@@ -41,7 +43,10 @@ export function OpdClinicalTranslation({ encounterId, hasSignedNote, medicines }
       const next = clinicalTranslationResult.parse(result);
       if (!controller.signal.aborted) setDraft(next);
     } catch {
-      if (!controller.signal.aborted) setError("Translation is unavailable. Review the original source.");
+      if (!controller.signal.aborted) {
+        setError("Translation is unavailable. Review the original source.");
+        if (kind === "explain-recovery") setRecoveryUnavailable(true);
+      }
     } finally {
       request.current = null;
       if (!controller.signal.aborted) setPending(false);
@@ -124,10 +129,34 @@ export function OpdClinicalTranslation({ encounterId, hasSignedNote, medicines }
         )}
       </div>
       {pending && <p role="status">Preparing translation…</p>}
-      {error && <p role="alert">{error}</p>}
+      {error && (
+        <div role="alert" className="mt-2 space-y-2">
+          <p>{error}</p>
+          {recoveryUnavailable && chosenMedicine && (
+            <button
+              type="button"
+              className="jvk-opd-primary-btn min-h-10 px-3 text-sm"
+              disabled={pending}
+              onClick={() => void translate("fallback-recovery")}
+            >
+              Use reviewed template fallback
+            </button>
+          )}
+        </div>
+      )}
       {draft && (
         <div className="mt-3 space-y-2">
-          <p>Mock-provider draft · Clinician review required</p>
+          <p className="font-medium text-[#243B34]">
+            {draft.provenance.provider === "template"
+              ? "Reviewed template fallback"
+              : draft.provenance.provider === "prune"
+                ? "PRUNE AI draft"
+                : "Mock-provider draft"}{" "}
+            · Clinician review required
+          </p>
+          <p className="text-xs text-[#556D65]">
+            {draft.sourceLanguage} → {draft.targetLanguage} · {draft.provenance.model} ({draft.provenance.promptVersion}) · {draft.reference.field} v{draft.reference.version} · Status: {accepted ? "accepted" : draft.reviewStatus}
+          </p>
           <div className="grid gap-3 sm:grid-cols-2">
             <section>
               <h6 className="font-bold">Original source</h6>
@@ -138,7 +167,11 @@ export function OpdClinicalTranslation({ encounterId, hasSignedNote, medicines }
               <p data-no-translate lang={draft.targetLanguage} className="whitespace-pre-wrap break-words">{draft.translation}</p>
             </section>
           </div>
-          <p>{draft.warnings.join(" ")}</p>
+          {draft.warnings.length > 0 && (
+            <ul aria-label="Translation validation warnings" className="list-disc pl-5 text-xs text-[#556D65] space-y-0.5">
+              {draft.warnings.map((warning) => <li key={warning}>{warning}</li>)}
+            </ul>
+          )}
           <button type="button" className="jvk-opd-primary-btn min-h-10 px-3 text-sm" disabled={accepted || pending}
             onClick={() => void reviewDraft()}>{draft.reference.field === "signedDirections" ? "Publish reviewed explanation" :
               draft.receipt ? "Record clinician review" : "Mark reviewed for this view"}</button>

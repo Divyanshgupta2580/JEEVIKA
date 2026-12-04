@@ -79,7 +79,9 @@ export function OpdConsultationView({
   const mockReceipt = useRef<{ encounterId: string; receipt: ClinicalSoap["receipt"] } | null>(null);
   const [readingSource, setReadingSource] = useState(false);
   const [draftSource, setDraftSource] = useState<NonNullable<ReturnType<typeof prepareIntakeSoap>["subjective"]>["source"]>();
+  const [aiSoapMeta, setAiSoapMeta] = useState<ClinicalSoap["provenance"]>();
   useEffect(() => {
+    setAiSoapMeta(undefined);
     return () => sourceRequest.current?.abort();
   }, [clinicalEncounterId]);
 
@@ -167,12 +169,13 @@ export function OpdConsultationView({
         if (controller.signal.aborted) return;
         if (preview.subjective?.source.encounterId !== clinicalEncounterId) throw new Error("Draft source changed.");
         mockReceipt.current = { encounterId: clinicalEncounterId, receipt: preview.receipt };
+        setAiSoapMeta(preview.provenance);
         setDraftSource({ encounterId: clinicalEncounterId, field: "chiefComplaint", recordedAt: preview.subjective.source.version });
         setSoapDraft([
-          `Subjective: ${preview.subjective.text}`,
-          "Objective: Not documented in the intake source.",
-          "Assessment: Requires clinician assessment.",
-          "Plan: Requires clinician documentation.",
+          `Subjective: ${preview.subjective?.text ?? "Not documented in the intake source."}`,
+          `Objective: ${preview.objective?.text ?? "Not documented in the intake source."}`,
+          `Assessment: ${preview.assessment?.text ?? "Requires clinician assessment."}`,
+          `Plan: ${preview.plan?.text ?? "Requires clinician documentation."}`,
         ].join("\n"));
         setSoapSignOff(false);
         setSoapSaved(false);
@@ -425,7 +428,9 @@ export function OpdConsultationView({
                 )}
                 {draftSource?.encounterId === clinicalEncounterId && soapDraft !== null && !isEditing && (
                   <p className="text-xs text-[#586C64]">
-                    Source: recorded intake complaint. Review and complete each section before signing.
+                    {aiSoapMeta
+                      ? `AI draft (${aiSoapMeta.provider} · ${aiSoapMeta.model} · ${aiSoapMeta.promptVersion}) — review, edit, and sign manually.`
+                      : "Source: recorded intake complaint. Review and complete each section before signing."}
                   </p>
                 )}
                 <label htmlFor="clinical-soap-draft" className="block text-sm font-bold text-[#0E2420]">

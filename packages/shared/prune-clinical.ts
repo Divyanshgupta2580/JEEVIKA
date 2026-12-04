@@ -24,6 +24,8 @@ export const clinicalLanguage = z.enum([
   "ta-IN",
   "te-IN",
 ]);
+export type ClinicalLanguage = z.infer<typeof clinicalLanguage>;
+
 export const clinicalTranslationInput = z.strictObject({
   encounterId: z.uuid(),
   targetLanguage: clinicalLanguage,
@@ -34,7 +36,7 @@ export const clinicalExplanationInput = clinicalTranslationInput.extend({
 export const clinicalSoapInput = z.strictObject({ encounterId: z.uuid() });
 
 const provenance = z.strictObject({
-  provider: z.enum(["mock", "prune"]),
+  provider: z.enum(["mock", "prune", "template"]),
   model: approvedPruneModelSchema,
   promptVersion: z.string(),
   generatedAt: z.iso.datetime(),
@@ -44,6 +46,8 @@ const reference = z.strictObject({
   encounterId: z.uuid(),
   field: z.enum([
     "chiefComplaint",
+    "triageAnswers",
+    "clinicalVitals",
     "reviewNote",
     "signedDirections",
     "medicineQuote",
@@ -94,3 +98,78 @@ export const clinicalSoapResult = z.strictObject({
 
 export type ClinicalTranslation = z.infer<typeof clinicalTranslationResult>;
 export type ClinicalSoap = z.infer<typeof clinicalSoapResult>;
+
+/**
+ * Surfaces clinical safety reminders when source text contains negation, allergies,
+ * timing/dosing schedules, diagnostic uncertainty, or urgent warning cues.
+ */
+export function buildClinicalTranslationWarnings(original: string): string[] {
+  const warnings = [
+    "Schema and token validation do not guarantee medical accuracy. Clinician review is required before clinical use.",
+  ];
+  if (
+    /\b(?:no|not|never|denies|denied|without|absent|none)\b/i.test(original)
+  ) {
+    warnings.push(
+      "Source contains negation — verify negative findings remain unchanged.",
+    );
+  }
+  if (/\ballerg/i.test(original)) {
+    warnings.push(
+      "Source mentions allergy or sensitivity — verify allergen identity and status.",
+    );
+  }
+  if (
+    /\b(?:today|yesterday|days?|weeks?|months?|years?|hrs?|hours?|OD|BD|TID|QID|HS|SOS|PRN|STAT|PO|IV|IM|SC|SL)\b|\b[01]-[01]-[01]\b/i.test(
+      original,
+    )
+  ) {
+    warnings.push(
+      "Source specifies duration, route, frequency, or schedule — verify timing details.",
+    );
+  }
+  if (
+    /\b(?:possible|suspected|likely|rule out|uncertain|maybe|probable)\b|\?/i.test(
+      original,
+    )
+  ) {
+    warnings.push(
+      "Source contains diagnostic uncertainty — verify qualifier wording.",
+    );
+  }
+  if (
+    /\b(?:chest pain|breathless|shortness of breath|fainting|syncope|emergency|urgent|seek immediate)\b/i.test(
+      original,
+    )
+  ) {
+    warnings.push(
+      "Source includes urgent warning signs — verify emergency guidance stays intact.",
+    );
+  }
+  return warnings;
+}
+
+const recoveryTemplateByLanguage: Record<
+  ClinicalLanguage,
+  (medicineBrand: string, originalDirections: string) => string
+> = {
+  "en-IN": (brand, directions) =>
+    `Reviewed guidance for ${brand}: follow the signed instructions strictly without changing dose, schedule, duration, or follow-up dates. Signed directions: ${directions}`,
+  "hi-IN": (brand, directions) =>
+    `${brand} के लिए समीक्षित मार्गदर्शन: खुराक, समय, अवधि या फॉलो-अप तिथि बदले बिना केवल हस्ताक्षरित निर्देशों का पालन करें। मूल निर्देश: ${directions}`,
+  "pa-IN": (brand, directions) =>
+    `${brand} ਲਈ ਸਮੀਖਿਆ ਕੀਤਾ ਮਾਰਗਦਰਸ਼ਨ: ਖੁਰਾਕ, ਸਮਾਂ, ਮਿਆਦ ਜਾਂ ਫਾਲੋ-ਅੱਪ ਮਿਤੀ ਬਦਲੇ ਬਿਨਾਂ ਦਸਤਖਤ ਕੀਤੇ ਨਿਰਦੇਸ਼ਾਂ ਦੀ ਪਾਲਣਾ ਕਰੋ। ਮੂਲ ਨਿਰਦੇਸ਼: ${directions}`,
+  "ta-IN": (brand, directions) =>
+    `${brand} குறித்த மதிப்பாய்வு வழிகாட்டுதல்: மருந்தளவு, நேரம், கால அளவு அல்லது பின்தொடர் தேதியை மாற்றாமல் கையொப்பமிட்ட வழிமுறைகளைப் பின்பற்றவும். அசல் வழிமுறைகள்: ${directions}`,
+  "te-IN": (brand, directions) =>
+    `${brand} కోసం సమీక్షించిన మార్గదర్శకం: మోతాదు, సమయం, వ్యవధి లేదా ఫాలో-అప్ తేదీని మార్చకుండా సంతకం చేసిన సూచనలను పాటించండి. అసలు సూచనలు: ${directions}`,
+};
+
+export function buildReviewedRecoveryTemplate(input: {
+  medicineBrand: string;
+  originalDirections: string;
+  targetLanguage: ClinicalLanguage;
+}): string {
+  const builder = recoveryTemplateByLanguage[input.targetLanguage];
+  return builder(input.medicineBrand, input.originalDirections);
+}
