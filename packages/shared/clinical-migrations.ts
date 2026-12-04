@@ -22,6 +22,7 @@ export const clinicalMigrationPaths = [
   "backend/migrations/0022_history_notifications.sql",
   "backend/migrations/0023_authorization_boundaries.sql",
   "backend/migrations/0024_credential_session_revocation.sql",
+  "backend/migrations/0025_verified_medicine_substitutions.sql",
 ] as const;
 
 // The build's target migration. This does not describe an installed database.

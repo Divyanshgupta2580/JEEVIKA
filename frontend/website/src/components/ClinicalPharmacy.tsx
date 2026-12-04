@@ -50,6 +50,7 @@ type CatalogChoice = {
   form: string;
   nti: number;
   scheduleH: number;
+  verifiedSubstituteIds?: string[];
 };
 
 export function SignPrescription({
@@ -182,7 +183,7 @@ export function SignPrescription({
             {rows.map((line, index) => {
               const item = medicines.find((medicine) => medicine.id === line.skuId);
               const equivalents = item && !item.nti ? medicines.filter((candidate) =>
-                candidate.id !== item.id && !candidate.nti &&
+                item.verifiedSubstituteIds?.includes(candidate.id) && !candidate.nti &&
                 candidate.salt.toLowerCase() === item.salt.toLowerCase() &&
                 candidate.strengthMg === item.strengthMg && candidate.form === item.form &&
                 candidate.scheduleH === item.scheduleH,
@@ -209,7 +210,7 @@ export function SignPrescription({
                   </label>
                   {equivalents.length > 0 && (
                     <label className="block">
-                      Approve a specific equivalent
+                      Approve a verified alternative
                       <select className={selectStyle} value={line.approvedSubstituteSkuId ?? ""}
                         onChange={(event) => changeLine(index, { approvedSubstituteSkuId: event.target.value || undefined })}>
                         <option value="">Keep selected catalog item</option>
@@ -236,6 +237,9 @@ export function SignPrescription({
                     <div role={quote.blocked ? "alert" : "status"} className="rounded-md bg-[#EDF7F2] p-2 text-sm">
                       <strong>{quote.finalSku.brand}</strong> · {quote.eligibleUnits} eligible / {quote.units} requested
                       <div>{quote.reason ?? `Quoted course price ${money(quote.quotedTotalPaise ?? 0)}`}</div>
+                      {quote.substitutionEvidenceId && (
+                        <div>Catalogue verification on file. Clinician approval is required.</div>
+                      )}
                       {quote.finalSku.id !== quote.prescribedSku.id && quote.originalTotalPaise !== null && quote.quotedTotalPaise !== null && (
                         <div>Original course {money(quote.originalTotalPaise)} · Approved course {money(quote.quotedTotalPaise)}</div>
                       )}

@@ -118,7 +118,7 @@ const sign = (
   draft: PrescriptionDraft,
   check: { approval: string; checkedAt: string },
 ) => post(`${pharmacy}/prescriptions`, doctor, { draft, ...check });
-async function approval(draft: PrescriptionDraft) {
+async function approvalFor(draft: PrescriptionDraft) {
   const response = await quote(draft);
   expect(response.status).toBe(200);
   const { checkedAt, approval } = (await response.json()) as {
@@ -153,6 +153,29 @@ it("binds the exact reviewed draft and clinic to a signed handoff and dispenses 
     expect((await quote(draft)).status).toBe(400);
   }
   draft.lines[0]!.approvedSubstituteSkuId = "synthetic-equivalent";
+  expect((await quote(draft)).status).toBe(422);
+  fixture.db.raw
+    .prepare(
+      `INSERT INTO verified_medicine_substitutions
+      (org_id,id,original_sku_id,substitute_sku_id,source_reference,reviewed_by,
+       reviewed_at,route,release_characteristics,excipients_json)
+      VALUES ('demo','synthetic-evidence','synthetic-original','synthetic-equivalent',
+       'Synthetic reviewed catalogue record','doctor',?,'synthetic route','synthetic release','["synthetic excipient"]')`,
+    )
+    .run(new Date().toISOString());
+  const allergyQuote = await quote({
+    ...draft,
+    allergies: ["Synthetic excipient"],
+  });
+  expect(await allergyQuote.json()).toMatchObject({
+    approval: null,
+    lines: [
+      {
+        blocked: true,
+        reason: "Recorded allergy matches a reviewed excipient",
+      },
+    ],
+  });
   const response = await quote(draft);
   expect(response.status).toBe(200);
   const { checkedAt, approval } = (await response.clone().json()) as {
@@ -167,6 +190,7 @@ it("binds the exact reviewed draft and clinic to a signed handoff and dispenses 
         eligibleUnits: 13,
         quotedTotalPaise: 1050,
         originalTotalPaise: 1400,
+        substitutionEvidenceId: "synthetic-evidence",
       },
     ],
   });
@@ -180,10 +204,21 @@ it("binds the exact reviewed draft and clinic to a signed handoff and dispenses 
     (await sign(changedSubstitution, { checkedAt, approval })).status,
   ).toBe(409);
 
+  const recoveryVisit = await encounter();
+  expect((await review(recoveryVisit.id)).status).toBe(200);
+  const staleDraft = { ...draft, encounterId: recoveryVisit.id };
+  const staleQuote = await approvalFor(staleDraft);
+  const revoke = fixture.db.raw.prepare(
+    "UPDATE verified_medicine_substitutions SET revoked_at=? WHERE org_id='demo' AND id='synthetic-evidence'",
+  );
+  const at = new Date().toISOString();
   const signed = await sign(draft, { checkedAt, approval });
+  expect((await sign(draft, { checkedAt, approval })).status).toBe(409);
+  revoke.run(at);
+  expect((await sign(staleDraft, staleQuote)).status).toBe(422);
+  expect(() => revoke.run(at)).toThrow("SUBSTITUTION_EVIDENCE_IMMUTABLE");
   expect(signed.status).toBe(201);
   const { id: prescriptionId } = (await signed.json()) as { id: string };
-  expect((await sign(draft, { checkedAt, approval })).status).toBe(409);
   expect(
     await (
       await read(`${pharmacy}/prescriptions/encounter/${id}`, doctor)
@@ -274,7 +309,7 @@ it("requires documented unavailable stock, revalidates checkout and never waives
   });
   draft.unavailableReason =
     "Synthetic clinical indication recorded despite unavailable stock.";
-  const checked = await approval(draft);
+  const checked = await approvalFor(draft);
   fixture.db.raw
     .prepare(
       "UPDATE patients SET allergies_json=? WHERE org_id='demo' AND id=?",
@@ -296,7 +331,7 @@ it("requires documented unavailable stock, revalidates checkout and never waives
       "UPDATE patients SET allergies_json='[]' WHERE org_id='demo' AND id=?",
     )
     .run(patientId);
-  const signed = await sign(draft, await approval(draft));
+  const signed = await sign(draft, await approvalFor(draft));
   expect(signed.status).toBe(201);
   const { id: prescriptionId } = (await signed.json()) as { id: string };
   const payload = {
@@ -474,7 +509,7 @@ it("keeps immutable clinical revisions, rejects stale approval, and prevents two
   expect((await review(first.id, { details })).status).toBe(200);
   expect((await review(second.id)).status).toBe(200);
   const firstOrder = order(first.id, "synthetic-shared");
-  const stale = await approval(firstOrder);
+  const stale = await approvalFor(firstOrder);
   expect(
     (
       await review(first.id, {
@@ -502,7 +537,7 @@ it("keeps immutable clinical revisions, rejects stale approval, and prevents two
   ).toThrow(/CLINICAL_REVIEW_IMMUTABLE/);
   const ids = [];
   for (const draft of [firstOrder, order(second.id, "synthetic-shared")]) {
-    const signed = await sign(draft, await approval(draft));
+    const signed = await sign(draft, await approvalFor(draft));
     expect(signed.status).toBe(201);
     ids.push(((await signed.json()) as { id: string }).id);
   }

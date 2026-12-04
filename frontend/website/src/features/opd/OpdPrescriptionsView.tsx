@@ -562,7 +562,7 @@ export function OpdPrescriptionsView() {
                     Pradhan Mantri Bhartiya Janaushadhi Pariyojana (PMBJP) Generic Substitution
                   </h4>
                   <p className="text-xs text-[#3F554D]">
-                    Clinician review required to verify generic substitution appropriateness (for example NTI drugs remain restricted on the pharmacy catalog).
+                    Only catalogue alternatives with a current verification record are offered for clinician approval.
                   </p>
                 </div>
               </div>
@@ -570,7 +570,7 @@ export function OpdPrescriptionsView() {
               <button type="button" disabled={!canSignPrescription} onClick={() => setShowSignPrescription(true)}
                 className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-[#047C61] px-4 py-2 text-xs font-bold text-white disabled:opacity-50">
                 <Sparkles className="w-3.5 h-3.5 text-amber-300" aria-hidden="true" />
-                Choose an equivalent
+                Review catalogue options
               </button>
             </div>
 

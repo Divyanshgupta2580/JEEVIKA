@@ -84,6 +84,7 @@ export const prescriptionQuoteSchema = z.object({
     z.object({
       prescribedSku: skuSchema,
       finalSku: skuSchema,
+      substitutionEvidenceId: id.optional(),
       units: z.number().int().positive(),
       eligibleUnits: z.number().int().nonnegative(),
       reason: z.string().nullable(),

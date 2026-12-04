@@ -90,13 +90,22 @@ export async function reviewPrescription(
   if (new Set(selected).size !== selected.length)
     throw new HTTPException(400, { message: "Combine duplicate final medicine lines" });
   const skuIds = [...new Set([...selected, ...draft.lines.map((line) => line.skuId)])];
-  const [{ results }, stock] = await Promise.all([
+  const [{ results }, stock, verified] = await Promise.all([
     db.statement(
       `SELECT id,brand,salt,strength_mg AS strengthMg,form,nti,schedule_h AS scheduleH,gst_bps AS gstBps
        FROM sku WHERE org_id=:org AND id IN (SELECT value FROM json_each(?))`,
       JSON.stringify(skuIds),
     ).all<CatalogRow>(),
     readBatches(skuIds),
+    draft.lines.some((line) => line.approvedSubstituteSkuId)
+      ? db.statement(
+          `SELECT id,original_sku_id,substitute_sku_id,excipients_json
+           FROM verified_medicine_substitutions WHERE org_id=:org AND revoked_at IS NULL AND reviewed_at<=?
+             AND original_sku_id IN (SELECT value FROM json_each(?))
+             AND substitute_sku_id IN (SELECT value FROM json_each(?))`,
+          new Date().toISOString(), JSON.stringify(skuIds), JSON.stringify(selected),
+        ).all<{ id: string; original_sku_id: string; substitute_sku_id: string; excipients_json: string }>()
+      : { results: [] },
   ]);
   const catalog = new Map(results.map((row) => [row.id, {
     ...row, nti: Boolean(row.nti), scheduleH: Boolean(row.scheduleH),
@@ -122,6 +131,14 @@ export async function reviewPrescription(
       finalSku.strengthMg !== prescribedSku.strengthMg || finalSku.form !== prescribedSku.form ||
       finalSku.scheduleH !== prescribedSku.scheduleH
     )) throw new HTTPException(400, { message: "The selected substitution is not equivalent" });
+
+    const evidence = substituted ? verified.results.find((row) =>
+      row.original_sku_id === prescribedSku.id && row.substitute_sku_id === finalSku.id
+    ) : undefined;
+    if (substituted && !evidence)
+      throw new HTTPException(422, { message: "A reviewed catalogue record is required for this substitution" });
+    const excipients = evidence ? z.array(z.string().trim().min(1)).max(80).parse(JSON.parse(evidence.excipients_json)) : [];
+    const excipientAllergy = excipients.some((name) => allergies.some((allergy) => allergy.toLowerCase() === name.toLowerCase()));
 
     const interactions = checkHerbDrugInteractions(
       [finalSku.salt, finalSku.brand], complementaryMedicines,
@@ -152,11 +169,13 @@ export async function reviewPrescription(
     }
     const final = check(finalSku);
     const allergyBlock = hasRecordedMedicineAllergy(allergies, finalSku);
-    const blocked = allergyBlock || interactionBlock || final.overflow ||
+    const blocked = excipientAllergy || allergyBlock || interactionBlock || final.overflow ||
       Boolean(final.reason && final.eligibleUnits >= line.units);
     const noEligibleStock = final.reason && final.eligibleUnits === 0 && !blocked;
     const hasUnreservedStock = stock.some((batch) => batch.skuId === finalSku.id && batch.available > 0);
-    const reason = interactionBlock
+    const reason = excipientAllergy
+      ? "Recorded allergy matches a reviewed excipient"
+      : interactionBlock
       ? "Recorded medicines require an updated clinical review"
       : noEligibleStock
         ? hasUnreservedStock
@@ -165,7 +184,8 @@ export async function reviewPrescription(
         : final.reason;
     return {
       prescribedSku, finalSku, units: line.units,
-      eligibleUnits: allergyBlock || interactionBlock ? 0 : final.eligibleUnits,
+      ...(evidence ? { substitutionEvidenceId: evidence.id } : {}),
+      eligibleUnits: excipientAllergy || allergyBlock || interactionBlock ? 0 : final.eligibleUnits,
       blocked,
       reason,
       quotedTotalPaise: final.total,

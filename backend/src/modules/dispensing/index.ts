@@ -124,10 +124,16 @@ clinicalPharmacyRouter.get("/catalog", staffAccess("DOCTOR"), async (c) => {
   const p = c.get("principal");
   const { results } = await tenantDb({ db: c.env.DB, orgId: p.orgId })
     .statement(
-      "SELECT id,brand,salt,strength_mg AS strengthMg,form,nti,schedule_h AS scheduleH FROM sku WHERE org_id=:org ORDER BY brand,id LIMIT 1000",
+      `SELECT s.id,s.brand,s.salt,s.strength_mg AS strengthMg,s.form,s.nti,s.schedule_h AS scheduleH,
+       (SELECT json_group_array(v.substitute_sku_id) FROM verified_medicine_substitutions v
+        WHERE v.org_id=s.org_id AND v.original_sku_id=s.id AND v.revoked_at IS NULL AND v.reviewed_at<=?) AS substitutes
+       FROM sku s WHERE s.org_id=:org ORDER BY s.brand,s.id LIMIT 1000`,
+      new Date().toISOString(),
     )
-    .all();
-  return c.json({ items: results });
+    .all<{ substitutes: string } & Record<string, unknown>>();
+  return c.json({ items: results.map(({ substitutes, ...item }) => ({
+    ...item, verifiedSubstituteIds: z.array(z.string()).parse(JSON.parse(substitutes)),
+  })) });
 });
 
 const newSku = skuSchema.strict().extend({
