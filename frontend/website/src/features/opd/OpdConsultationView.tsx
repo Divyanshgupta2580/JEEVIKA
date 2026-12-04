@@ -1,5 +1,6 @@
-import { useState } from "react";
-import { clinicalReviewDetailsSchema, type Encounter } from "../../../../../packages/shared/integration";
+import { useEffect, useRef, useState } from "react";
+import { prepareIntakeSoap } from "../../../../../packages/shared/clinical-soap";
+import { clinicalReviewDetailsSchema, encounterSchema, type Encounter } from "../../../../../packages/shared/integration";
 import {
   Activity,
   AlertTriangle,
@@ -72,6 +73,13 @@ export function OpdConsultationView({
   const [clinicalError, setClinicalError] = useState("");
   const [editing, setEditing] = useState<{ encounterId: string; revision: number }>();
   const [draftFields, setDraftFields] = useState<{ encounterId: string; fields: ReviewFields }>();
+  const sourceRequest = useRef<AbortController | null>(null);
+  const [readingSource, setReadingSource] = useState(false);
+  const [draftSource, setDraftSource] = useState<NonNullable<ReturnType<typeof prepareIntakeSoap>["subjective"]>["source"]>();
+  useEffect(() => {
+    return () => sourceRequest.current?.abort();
+  }, [clinicalEncounterId]);
+
 
   if (!activePatient) {
     return (
@@ -142,11 +150,44 @@ export function OpdConsultationView({
         .join("; ")}`,
     ].join("\n");
 
+  const prepareDraft = async () => {
+    if (!clinicalEncounterId || !activePatient.consentActive || sourceRequest.current || soapDraft !== null) return;
+    const controller = new AbortController();
+    sourceRequest.current = controller;
+    setReadingSource(true);
+    setClinicalError("");
+    try {
+      const response = await staffApi<unknown>(`/encounters/${encodeURIComponent(clinicalEncounterId)}`, { signal: controller.signal });
+      const encounter = encounterSchema.parse(response);
+      if (controller.signal.aborted) return;
+      if (encounter.id !== clinicalEncounterId || !encounter.consentActive || encounter.status !== "waiting")
+        throw new Error("The intake source is no longer available for drafting.");
+      const draft = prepareIntakeSoap(encounter);
+      setDraftSource(draft.subjective?.source);
+      setSoapDraft([
+        `Subjective: ${draft.subjective?.text ?? "Not documented in the intake source."}`,
+        "Objective: Not documented in the intake source.",
+        "Assessment: Requires clinician assessment.",
+        "Plan: Requires clinician documentation.",
+      ].join("\n"));
+      setSoapSignOff(false);
+      setSoapSaved(false);
+    } catch (error) {
+      if (!controller.signal.aborted)
+        setClinicalError(error instanceof Error ? error.message : "Could not load the intake source.");
+    } finally {
+      if (sourceRequest.current === controller) {
+        sourceRequest.current = null;
+        setReadingSource(false);
+      }
+    }
+  };
+
   const saveSoapNote = async () => {
     if (
       !clinicalEncounterId ||
       !activePatient.consentActive ||
-      soapPending ||
+      soapPending || !soapSignOff ||
       noteToSign.trim().length < 3 ||
       noteToSign.length > 4000
     ) {
@@ -338,6 +379,21 @@ export function OpdConsultationView({
               </div>
             ) : clinicalEncounterId && activePatient.consentActive && activePatient.status !== "STAT_ALERT" ? (
               <>
+                {!isEditing && soapDraft === null && (
+                  <button
+                    type="button"
+                    onClick={() => void prepareDraft()}
+                    disabled={readingSource}
+                    className="jvk-opd-primary-btn min-h-10 px-3 text-sm disabled:opacity-50"
+                  >
+                    {readingSource ? "Loading intake source…" : "Prepare draft from intake"}
+                  </button>
+                )}
+                {draftSource?.encounterId === clinicalEncounterId && soapDraft !== null && !isEditing && (
+                  <p className="text-xs text-[#586C64]">
+                    Source: recorded intake complaint. Review and complete each section before signing.
+                  </p>
+                )}
                 <label htmlFor="clinical-soap-draft" className="block text-sm font-bold text-[#0E2420]">
                   SOAP note
                 </label>
@@ -346,6 +402,7 @@ export function OpdConsultationView({
                   className="w-full rounded-xl border border-[#CEDAD3] bg-[#FEFBF6] p-3 text-sm text-[#0E2420]"
                   value={noteToSign}
                   maxLength={4000}
+                  readOnly={readingSource}
                   rows={6}
                   onChange={(event) => {
                     setSoapDraft(event.target.value);
@@ -388,6 +445,7 @@ export function OpdConsultationView({
                   disabled={
                     !soapSignOff ||
                     soapPending ||
+                    readingSource ||
                     noteToSign.trim().length < 3 ||
                     noteToSign.length > 4000
                   }

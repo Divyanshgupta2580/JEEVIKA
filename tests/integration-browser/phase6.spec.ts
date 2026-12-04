@@ -242,6 +242,13 @@ test("signs an OPD note and prescription, then completes the authorized POS hand
     .getByText("Synthetic OPD Handoff", { exact: true })
     .first()
     .click();
+  await page.getByRole("button", { name: "Prepare draft from intake" }).click();
+  await expect(page.getByLabel("SOAP note", { exact: true })).toHaveValue(
+    "Subjective: Synthetic routine visit\nObjective: Not documented in the intake source.\nAssessment: Requires clinician assessment.\nPlan: Requires clinician documentation.",
+  );
+  await expect(
+    page.getByRole("button", { name: "Sign and save SOAP" }),
+  ).toBeDisabled();
   await page
     .getByRole("button", { name: /Ambient Scribe \(Doctor Mic\)/ })
     .click();
