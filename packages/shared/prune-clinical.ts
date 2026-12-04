@@ -1,5 +1,22 @@
 import { z } from "zod";
 
+export const defaultPruneModel = "gemini/gemini-3.5-flash-lite" as const;
+export const approvedPruneModels = [
+  "gemini/gemini-3.5-flash-lite",
+  "gemini-3.5-flash-lite",
+  "gemini/gemini-2.5-flash-lite",
+  "gemini-2.5-flash-lite",
+] as const;
+export const approvedPruneModelSchema = z.enum(approvedPruneModels);
+export type ApprovedPruneModel = z.infer<typeof approvedPruneModelSchema>;
+
+export const tokenUsageSchema = z.strictObject({
+  promptTokens: z.number().int().nonnegative().optional(),
+  completionTokens: z.number().int().nonnegative().optional(),
+  totalTokens: z.number().int().nonnegative().optional(),
+});
+export type TokenUsage = z.infer<typeof tokenUsageSchema>;
+
 export const clinicalLanguage = z.enum([
   "en-IN",
   "hi-IN",
@@ -17,10 +34,11 @@ export const clinicalExplanationInput = clinicalTranslationInput.extend({
 export const clinicalSoapInput = z.strictObject({ encounterId: z.uuid() });
 
 const provenance = z.strictObject({
-  provider: z.literal("mock"),
-  model: z.literal("gpt-4o-mini"),
+  provider: z.enum(["mock", "prune"]),
+  model: approvedPruneModelSchema,
   promptVersion: z.string(),
   generatedAt: z.iso.datetime(),
+  usage: tokenUsageSchema.optional(),
 });
 const reference = z.strictObject({
   encounterId: z.uuid(),

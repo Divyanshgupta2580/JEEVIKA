@@ -184,20 +184,36 @@ OSV-Scanner applies npm-registry ranges to this CDN package. This disposition
 covers only the two matches above for the exact artifact. Keep raw scanner
 output and the CI scanner enabled. [OSV-Scanner issue](https://github.com/google/osv-scanner/issues/3073)
 
-## PRUNE fixed interface translation review
+## PRUNE Gemini gateway and fixed interface translation review
 
 `POST /api/v1/prune/gateway/translate-copy` accepts a fixed copy key and one
 of the configured Hindi, Punjabi, Tamil, or Telugu targets. Platform admins
 receive draft text for review. The website continues to serve checked-in
 dictionaries. This route has no clinical inputs or patient data.
 
-The route defaults to unavailable. In a synthetic sandbox, it requires the
-existing `PRUNE_SANDBOX_ENABLED` binding, the approved vendor endpoint and
-`PRUNE_MODEL=gpt-4o-mini`, plus a `PRUNE_COPY_DAILY_LIMIT` between 1 and 20.
-An account owner must verify the allowed model, configure an approved upstream
-spending policy, and authorize activation before any live use. A local request
-quota does not cap the upstream provider's bill. The route requests no provider
-caching and rejects unexpected model IDs. The verified tests use mocked fetch.
+All PRUNE upstream calls target `https://api.withprune.com/v1/chat/completions`
+with `redirect: "manual"`, `stream: false`, `reasoning_effort: "minimal"` for
+Gemini 3.5 Flash-Lite (`"none"` for Gemini 2.5 Flash-Lite fallback), and
+bounded output token caps (`128` for fixed-copy/gateway checks, `256` for
+verified medicine explanations, `512` for patient symptom translations and
+recovery explanations, and `1024` for clinical-note translations and SOAP
+drafts). Truncated completions (`finish_reason: "length"` or
+`"content_filter"`) and unapproved model identifiers are rejected fail-closed.
+
+Approved model allowlist:
+- Primary default: `gemini/gemini-3.5-flash-lite` (or `gemini-3.5-flash-lite`).
+- Free-tier fallback candidate (if 3.5 is unavailable or billed): `gemini/gemini-2.5-flash-lite` (or `gemini-2.5-flash-lite`).
+
+All upstream routes default to unavailable (`503`) with `PRUNE_SANDBOX_ENABLED`
+set to `"false"` in `wrangler.jsonc`. In an isolated synthetic staging Worker
+(`ENVIRONMENT=staging`, `DEMO_MODE=true`), activation additionally requires an
+encrypted `PRUNE_API_KEY` Secret (never a plaintext variable),
+`PRUNE_BASE_URL=https://api.withprune.com/v1`, an allowlisted `PRUNE_MODEL`,
+`PRUNE_COPY_DAILY_LIMIT` between 1 and 20, and owner verification of PRUNE
+Vault model availability, free-tier quota, and Shield spend caps. Note that
+the current Cloudflare `PRUNE_*` bindings sit on `jeevika-api` while no
+separate synthetic staging Worker or D1 database exists yet; keep
+`PRUNE_SANDBOX_ENABLED` disabled until an isolated staging Worker is provisioned.
 
 ## Isolated synthetic Worker rehearsal
 

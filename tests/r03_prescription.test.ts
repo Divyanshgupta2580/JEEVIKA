@@ -252,9 +252,17 @@ it("binds the exact reviewed draft and clinic to a signed handoff and dispenses 
       },
       bindings: {
         PRUNE_CLINICAL_FIXTURE: {
-          async fetch() {
+          async fetch(request: Request) {
+            const payload = (await request.json()) as {
+              model: string;
+              max_tokens: number;
+              reasoning_effort: string;
+            };
+            expect(payload.model).toBe("gemini/gemini-3.5-flash-lite");
+            expect(payload.max_tokens).toBe(256);
+            expect(payload.reasoning_effort).toBe("minimal");
             return Response.json({
-              model: "gpt-4o-mini",
+              model: "gemini/gemini-3.5-flash-lite",
               choices: [
                 {
                   message: {
@@ -263,6 +271,7 @@ it("binds the exact reviewed draft and clinic to a signed handoff and dispenses 
                         "स्वीकृत विकल्प [[VALUE_1]]। मूल [[VALUE_2]]। मूल मूल्य [[VALUE_3]] पैसे। स्वीकृत मूल्य [[VALUE_4]] पैसे।",
                     }),
                   },
+                  finish_reason: "stop",
                 },
               ],
             });

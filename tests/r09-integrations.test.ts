@@ -17,7 +17,7 @@ const appointmentPrompt =
 const pruneBindings = {
   PRUNE_SANDBOX_ENABLED: "true",
   PRUNE_API_KEY: "synthetic-fixture",
-  PRUNE_MODEL: "appointment-fixture",
+  PRUNE_MODEL: "gemini/gemini-3.5-flash-lite",
 };
 
 it("uses the fixed approved payload and distinguishes upstream and local cache hits", async () => {
@@ -59,9 +59,11 @@ it("uses the fixed approved payload and distinguishes upstream and local cache h
       method: "POST",
       redirect: "manual",
       body: JSON.stringify({
-        model: "appointment-fixture",
+        model: "gemini/gemini-3.5-flash-lite",
+        stream: false,
         messages: [{ role: "user", content: appointmentPrompt }],
-        max_tokens: 150,
+        max_tokens: 128,
+        reasoning_effort: "minimal",
       }),
     }),
   );
@@ -107,6 +109,7 @@ it("fails closed for unconfigured environments, non-allowlisted prompts and prov
     {},
     { ...pruneBindings, ENVIRONMENT: "production" },
     { ...pruneBindings, PRUNE_BASE_URL: "https://fixture.invalid/v1" },
+    { ...pruneBindings, PRUNE_MODEL: "gpt-4o-mini" },
   ]) {
     expect(
       (
@@ -137,7 +140,7 @@ it("fails closed for unconfigured environments, non-allowlisted prompts and prov
   const redirected = await fixture.request("/prune/gateway/check", {
     token: admin,
     method: "POST",
-    bindings: { ...pruneBindings, PRUNE_MODEL: "redirect-fixture" },
+    bindings: { ...pruneBindings, PRUNE_API_KEY: "redirect-fixture" },
   });
   expect(redirected.status).toBe(503);
   expect(outbound).toHaveBeenCalledTimes(1);

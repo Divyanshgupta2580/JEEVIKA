@@ -56,6 +56,10 @@
     "ENVIRONMENT": "production",
     "DEMO_MODE": "true",
     "PUBLIC_ORIGIN": "https://jeevika-beta.vercel.app",
-    "API_VERSION": "v1"
+    "API_VERSION": "v1",
+    "PRUNE_BASE_URL": "https://api.withprune.com/v1",
+    "PRUNE_MODEL": "gemini/gemini-3.5-flash-lite",
+    "PRUNE_COPY_DAILY_LIMIT": "1",
+    "PRUNE_SANDBOX_ENABLED": "false"
   }
 }

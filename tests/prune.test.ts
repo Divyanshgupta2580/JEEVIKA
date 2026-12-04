@@ -246,8 +246,7 @@ describe("Prune AI Gateway", () => {
       );
     const bindings = {
       PRUNE_SANDBOX_ENABLED: "true",
-      PRUNE_API_KEY: "test-provider-key",
-      PRUNE_MODEL: "concurrency-fixture",
+      PRUNE_API_KEY: "test-key-concurrency",
     };
     try {
       const pending = fixture.request("/prune/gateway/check", {
@@ -312,8 +311,7 @@ describe("Prune AI Gateway", () => {
         method: "POST",
         bindings: {
           PRUNE_SANDBOX_ENABLED: "true",
-          PRUNE_API_KEY: "test-provider-key",
-          PRUNE_MODEL: "offline-fixture",
+          PRUNE_API_KEY: "test-key-offline",
         },
       });
       expect(response.status).toBe(503);
@@ -347,8 +345,7 @@ describe("Prune AI Gateway", () => {
           token: superAdmin,
           bindings: {
             PRUNE_SANDBOX_ENABLED: "true",
-            PRUNE_API_KEY: "test-provider-key",
-            PRUNE_MODEL: `burst-${concurrency}`,
+            PRUNE_API_KEY: `test-key-burst-${concurrency}`,
           },
         });
       const status = async () =>
@@ -420,8 +417,7 @@ describe("Prune AI Gateway", () => {
           method: "POST",
           bindings: {
             PRUNE_SANDBOX_ENABLED: "true",
-            PRUNE_API_KEY: "test-provider-key",
-            PRUNE_MODEL: `fault-${fault}`,
+            PRUNE_API_KEY: `test-key-fault-${fault}`,
           },
         });
       const count = () =>
@@ -472,19 +468,22 @@ describe("Prune AI Gateway", () => {
         },
       });
     const all = await Promise.all([
-      check(superAdmin, "partition-a", "fixture-a"),
-      check(superAdmin, "partition-b", "fixture-a"),
-      check(superAdmin, "partition-a", "fixture-b"),
-      check(superAdmin, "partition-a", "fixture-a", { ENVIRONMENT: "staging" }),
-      check(foreignAdmin, "partition-a", "fixture-a", {
+      check(superAdmin, "gemini/gemini-3.5-flash-lite", "fixture-a"),
+      check(superAdmin, "gemini/gemini-2.5-flash-lite", "fixture-a"),
+      check(superAdmin, "gemini/gemini-3.5-flash-lite", "fixture-b"),
+      check(superAdmin, "gemini/gemini-3.5-flash-lite", "fixture-a", {
+        ENVIRONMENT: "staging",
+      }),
+      check(foreignAdmin, "gemini/gemini-3.5-flash-lite", "fixture-a", {
         PLATFORM_SUPER_ADMINS: "other-org/admin",
       }),
-      check(superAdmin, "partition-a", "fixture-a", {
+      check(superAdmin, "gemini/gemini-3.5-flash-lite", "fixture-a", {
         ENVIRONMENT: "production",
       }),
-      check(superAdmin, "partition-a", "fixture-a", {
+      check(superAdmin, "gemini/gemini-3.5-flash-lite", "fixture-a", {
         PRUNE_BASE_URL: "https://fixture.invalid",
       }),
+      check(superAdmin, "gpt-4o-mini", "fixture-a"),
       fixture.request("/prune/gateway/chat", {
         token: superAdmin,
         method: "POST",
@@ -492,17 +491,21 @@ describe("Prune AI Gateway", () => {
         bindings: {
           PRUNE_SANDBOX_ENABLED: "true",
           PRUNE_API_KEY: "fixture-a",
-          PRUNE_MODEL: "partition-a",
+          PRUNE_MODEL: "gemini/gemini-3.5-flash-lite",
         },
       }),
     ]);
     expect(all.map(({ status }) => status)).toEqual([
-      200, 200, 200, 200, 200, 503, 503, 503,
+      200, 200, 200, 200, 200, 503, 503, 503, 503,
     ]);
-    expect(await all[1]?.json()).toMatchObject({ response: "partition-b" });
+    expect(await all[1]?.json()).toMatchObject({
+      response: "gemini/gemini-2.5-flash-lite",
+    });
     expect(provider).toHaveBeenCalledTimes(5);
     expect(
-      await (await check(superAdmin, "partition-a", "fixture-b")).json(),
+      await (
+        await check(superAdmin, "gemini/gemini-3.5-flash-lite", "fixture-b")
+      ).json(),
     ).toMatchObject({ provenance: "LOCAL_CACHE" });
     expect(provider).toHaveBeenCalledTimes(5);
   });
@@ -529,8 +532,7 @@ describe("Prune AI Gateway", () => {
         bindings: {
           PLATFORM_SUPER_ADMINS: grant,
           PRUNE_SANDBOX_ENABLED: "true",
-          PRUNE_API_KEY: "test-provider-key",
-          PRUNE_MODEL: "staff-scope",
+          PRUNE_API_KEY: "test-key-staff-scope",
         },
       });
     fixture.db.raw.exec(`INSERT INTO users (org_id, id, clinic_id, email, role, password_salt, password_hash)
@@ -594,8 +596,7 @@ describe("Prune AI Gateway", () => {
           method: "POST",
           bindings: {
             PRUNE_SANDBOX_ENABLED: "true",
-            PRUNE_API_KEY: "test-provider-key",
-            PRUNE_MODEL: `session-${state}`,
+            PRUNE_API_KEY: `test-key-session-${state}`,
           },
         });
       const authReads: string[] = [];
@@ -660,8 +661,7 @@ describe("Prune AI Gateway", () => {
           ENVIRONMENT: "test",
           PLATFORM_SUPER_ADMINS: "demo/admin",
           PRUNE_SANDBOX_ENABLED: "true",
-          PRUNE_API_KEY: "test-provider-key",
-          PRUNE_MODEL: "request-cancellation",
+          PRUNE_API_KEY: "test-key-request-cancellation",
         },
       );
     const owner = check(cancelled.signal);
@@ -695,8 +695,7 @@ describe("Prune AI Gateway", () => {
         method: "POST",
         bindings: {
           PRUNE_SANDBOX_ENABLED: "true",
-          PRUNE_API_KEY: "test-provider-key",
-          PRUNE_MODEL: "cache-database-failure",
+          PRUNE_API_KEY: "test-key-cache-database-failure",
         },
       });
     const prepare = fixture.db.prepare.bind(fixture.db);
@@ -789,13 +788,20 @@ it("offers a bounded, uncached translation review for fixed interface keys", asy
     PRUNE_SANDBOX_ENABLED: "true",
     PRUNE_COPY_DAILY_LIMIT: "1",
     PRUNE_API_KEY: "fixture-transport-only",
-    PRUNE_MODEL: "gpt-4o-mini",
+    PRUNE_MODEL: "gemini/gemini-3.5-flash-lite",
   };
-  const transport = vi.fn(async () =>
-    Response.json({
-      model: "gpt-4o-mini",
-      choices: [{ message: { content: '{"translation":"परिवर्तन सहेजें"}' } }],
-    }),
+  const transport = vi.fn(
+    async (_url?: RequestInfo | URL, _init?: RequestInit) =>
+      Response.json({
+        model: "gemini/gemini-3.5-flash-lite",
+        choices: [
+          {
+            message: { content: '{"translation":"परिवर्तन सहेजें"}' },
+            finish_reason: "stop",
+          },
+        ],
+        usage: { prompt_tokens: 18, completion_tokens: 7, total_tokens: 25 },
+      }),
   );
   vi.stubGlobal("fetch", transport);
   try {
@@ -815,6 +821,14 @@ it("offers a bounded, uncached translation review for fixed interface keys", asy
         })
       ).status,
     ).toBe(503);
+    expect(
+      (
+        await post(superAdmin, input, {
+          ...bindings,
+          PRUNE_MODEL: "gpt-4o-mini",
+        })
+      ).status,
+    ).toBe(503);
     expect(transport).not.toHaveBeenCalled();
     const response = await post(superAdmin, input);
     expect(response.status).toBe(200);
@@ -823,15 +837,29 @@ it("offers a bounded, uncached translation review for fixed interface keys", asy
       translation: "परिवर्तन सहेजें",
       locale: "hi-IN",
       reviewStatus: "draft",
-      provenance: { model: "gpt-4o-mini", promptVersion: "fixed-ui-copy-v1" },
+      provenance: {
+        model: "gemini/gemini-3.5-flash-lite",
+        promptVersion: "fixed-ui-copy-v1",
+        usage: { promptTokens: 18, completionTokens: 7, totalTokens: 25 },
+      },
     });
     expect(transport).toHaveBeenCalledExactlyOnceWith(
       "https://api.withprune.com/v1/chat/completions",
       expect.objectContaining({
         redirect: "manual",
         headers: expect.objectContaining({ "X-Prune-Cache": "off" }),
+        body: expect.stringContaining('"max_tokens":128'),
       }),
     );
+    const sentPayload = JSON.parse(
+      String(
+        (transport.mock.calls[0]?.[1] as { body?: string } | undefined)?.body,
+      ),
+    ) as { reasoning_effort?: string; max_tokens?: number };
+    expect(sentPayload).toMatchObject({
+      max_tokens: 128,
+      reasoning_effort: "minimal",
+    });
     expect((await post(superAdmin, input)).status).toBe(429);
     expect(transport).toHaveBeenCalledTimes(1);
   } finally {
@@ -839,12 +867,12 @@ it("offers a bounded, uncached translation review for fixed interface keys", asy
   }
 });
 
-it("rejects malformed output, unexpected models, and provider failures on fixed copy", async () => {
+it("rejects malformed output, truncated completions, unexpected models, and provider failures on fixed copy", async () => {
   const bindings = {
     PRUNE_SANDBOX_ENABLED: "true",
     PRUNE_COPY_DAILY_LIMIT: "8",
     PRUNE_API_KEY: "fixture-transport-only",
-    PRUNE_MODEL: "gpt-4o-mini",
+    PRUNE_MODEL: "gemini/gemini-3.5-flash-lite",
   };
   const ask = (token: string, grant?: string) =>
     fixture.request("/prune/gateway/translate-copy", {
@@ -859,43 +887,166 @@ it("rejects malformed output, unexpected models, and provider failures on fixed 
     .fn()
     .mockResolvedValueOnce(
       Response.json({
-        model: "gpt-4o-mini",
+        model: "gemini/gemini-3.5-flash-lite",
         choices: [
-          { message: { content: '{"translation":"retry <b>now</b>"}' } },
+          {
+            message: { content: '{"translation":"retry <b>now</b>"}' },
+            finish_reason: "stop",
+          },
         ],
       }),
     )
     .mockResolvedValueOnce(
       Response.json({
-        model: "unapproved",
-        choices: [{ message: { content: '{"translation":"மீண்டும் முயலுங்கள்"}' } }],
+        model: "gpt-4o-mini",
+        choices: [
+          {
+            message: { content: '{"translation":"மீண்டும் முயலுங்கள்"}' },
+            finish_reason: "stop",
+          },
+        ],
       }),
     )
-    .mockResolvedValueOnce(new Response(null, { status: 503 }));
+    .mockResolvedValueOnce(
+      Response.json({
+        model: "gemini-2.5-flash-lite",
+        choices: [
+          {
+            message: { content: '{"translation":"மீண்டும் முயலுங்கள்"}' },
+            finish_reason: "stop",
+          },
+        ],
+      }),
+    )
+    .mockResolvedValueOnce(
+      Response.json({
+        model: "gemini-3.5-flash-lite",
+        choices: [
+          {
+            message: { content: '{"translation":"மீண்டும் முயலுங்கள்"}' },
+            finish_reason: "length",
+          },
+        ],
+      }),
+    )
+    .mockResolvedValueOnce(new Response(null, { status: 503 }))
+    .mockResolvedValueOnce(
+      Response.json({
+        model: "gemini-3.5-flash-lite",
+        choices: [
+          {
+            message: { content: '{"translation":"மீண்டும் முயலுங்கள்"}' },
+            finish_reason: "stop",
+          },
+        ],
+      }),
+    );
   vi.stubGlobal("fetch", transport);
   try {
     // Use fresh actors from isolated D1 state so previous quota tests cannot affect this test.
     const isolated = await phase4Fixture();
     try {
       const admin = (await isolated.login("admin")).token;
-      const post = (token: string) =>
+      const post = (token: string, override = bindings) =>
         isolated.request("/prune/gateway/translate-copy", {
           token,
           method: "POST",
           body: { key: "try-again", locale: "ta-IN" },
-          bindings,
+          bindings: override,
         });
       expect((await post(admin)).status).toBe(503);
       expect((await post(admin)).status).toBe(503);
       expect((await post(admin)).status).toBe(429);
+      const secondAdmin = await isolated.login("admin");
+      const admin2 = secondAdmin.token;
+      expect(admin2).toBeTypeOf("string");
+      const isolated2 = await phase4Fixture();
+      try {
+        const freshAdmin = (await isolated2.login("admin")).token;
+        expect(
+          (
+            await isolated2.request("/prune/gateway/translate-copy", {
+              token: freshAdmin,
+              method: "POST",
+              body: { key: "try-again", locale: "ta-IN" },
+              bindings,
+            })
+          ).status,
+        ).toBe(503);
+        expect(
+          (
+            await isolated2.request("/prune/gateway/translate-copy", {
+              token: freshAdmin,
+              method: "POST",
+              body: { key: "try-again", locale: "ta-IN" },
+              bindings,
+            })
+          ).status,
+        ).toBe(503);
+      } finally {
+        isolated2.db.close();
+      }
     } finally {
       isolated.db.close();
     }
     const unavailable = await ask(foreignAdmin);
     expect(unavailable.status).toBe(403);
     expect((await ask(foreignAdmin, "other-org/admin")).status).toBe(503);
-    expect(transport).toHaveBeenCalledTimes(3);
+    const canonicalEcho = await ask(foreignAdmin, "other-org/admin");
+    expect(canonicalEcho.status).toBe(200);
+    expect(await canonicalEcho.json()).toMatchObject({
+      translation: "மீண்டும் முயலுங்கள்",
+      provenance: { model: "gemini-3.5-flash-lite" },
+    });
+    expect(transport).toHaveBeenCalledTimes(6);
   } finally {
     vi.unstubAllGlobals();
+  }
+});
+
+it("supports approved Gemini 2.5 Flash-Lite fallback with reasoning_effort none", async () => {
+  const isolated = await phase4Fixture();
+  const transport = vi.fn(async (_url, options) => {
+    const sent = JSON.parse(String((options as { body?: string })?.body)) as {
+      model: string;
+      reasoning_effort: string;
+      max_tokens: number;
+    };
+    expect(sent).toMatchObject({
+      model: "gemini/gemini-2.5-flash-lite",
+      reasoning_effort: "none",
+      max_tokens: 128,
+    });
+    return Response.json({
+      model: "gemini/gemini-2.5-flash-lite",
+      choices: [
+        {
+          message: { content: '{"translation":"परिवर्तन सहेजें"}' },
+          finish_reason: "stop",
+        },
+      ],
+    });
+  });
+  vi.stubGlobal("fetch", transport);
+  try {
+    const admin = (await isolated.login("admin")).token;
+    const response = await isolated.request("/prune/gateway/translate-copy", {
+      token: admin,
+      method: "POST",
+      body: { key: "save-changes", locale: "hi-IN" },
+      bindings: {
+        PRUNE_SANDBOX_ENABLED: "true",
+        PRUNE_COPY_DAILY_LIMIT: "2",
+        PRUNE_API_KEY: "fixture-transport-only",
+        PRUNE_MODEL: "gemini/gemini-2.5-flash-lite",
+      },
+    });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      provenance: { model: "gemini/gemini-2.5-flash-lite" },
+    });
+  } finally {
+    vi.unstubAllGlobals();
+    isolated.db.close();
   }
 });

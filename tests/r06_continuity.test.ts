@@ -65,11 +65,22 @@ it("projects one exact posted fulfillment for a fresh patient session and withdr
       },
       bindings: {
         PRUNE_CLINICAL_FIXTURE: {
-          async fetch() {
+          async fetch(request: Request) {
+            const payload = (await request.json()) as {
+              model: string;
+              max_tokens: number;
+              reasoning_effort: string;
+            };
+            expect(payload.model).toBe("gemini/gemini-3.5-flash-lite");
+            expect(payload.max_tokens).toBe(512);
+            expect(payload.reasoning_effort).toBe("minimal");
             return Response.json({
-              model: "gpt-4o-mini",
+              model: "gemini/gemini-3.5-flash-lite",
               choices: [
-                { message: { content: '{"translation":"परीक्षण के निर्देश"}' } },
+                {
+                  message: { content: '{"translation":"परीक्षण के निर्देश"}' },
+                  finish_reason: "stop",
+                },
               ],
             });
           },

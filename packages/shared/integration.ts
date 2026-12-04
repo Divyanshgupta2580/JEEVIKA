@@ -1,6 +1,9 @@
 import { z } from "zod";
 import { patientSchema, sentinelInputSchema } from "./contracts";
-import { clinicalDraftReceipt } from "./prune-clinical";
+import {
+  approvedPruneModelSchema,
+  clinicalDraftReceipt,
+} from "./prune-clinical";
 import { principalRoles } from "./roles";
 
 export const roleSchema = z.enum(principalRoles);
@@ -89,8 +92,8 @@ export const signedReviewDetailsSchema = clinicalReviewDetailsSchema.extend({
   intakeDraft: z
     .strictObject({
       id: z.uuid(),
-      provider: z.literal("mock"),
-      model: z.literal("gpt-4o-mini"),
+      provider: z.enum(["mock", "prune"]),
+      model: approvedPruneModelSchema,
       promptVersion: z.literal("draft-soap-v1"),
       sourceVersion: z.iso.datetime(),
     })

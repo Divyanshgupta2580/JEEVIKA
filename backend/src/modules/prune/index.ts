@@ -1,5 +1,19 @@
 import { clinicalPruneRouter } from "./clinical";
-import { providerBase, providerUrl, providerTimeoutMs, providerBodyLimit, requestProvider } from "./provider";
+import {
+  extractTokenUsage,
+  isApprovedProviderBase,
+  isTruncatedFinishReason,
+  minimumReasoningEffort,
+  providerBodyLimit,
+  providerTimeoutMs,
+  providerUrl,
+  pruneMetadataSchema,
+  pruneUsageSchema,
+  requestProvider,
+  resolvePruneModel,
+  responseModelMatches,
+} from "./provider";
+import type { ApprovedPruneModel, TokenUsage } from "../../../../packages/shared/prune-clinical";
 import { incrementAuthLimit } from "../../auth-rate";
 import { staffCredential } from "../../staff-cookie";
 import { readProviderJson } from "../../http";
@@ -55,19 +69,25 @@ const providerResponse = z.object({
   choices: z.array(
     z.object({
       message: z.object({ content: z.string().trim().min(1).max(5000) }),
+      finish_reason: z.string().max(40).optional(),
     }),
   ),
-  prune_metadata: z
-    .object({
-      cache_hit: z.boolean().optional(),
-    })
-    .optional(),
+  usage: pruneUsageSchema.optional(),
+  prune_metadata: pruneMetadataSchema.optional(),
 });
 
 type GatewayContext = Context<IntegrationContext>;
 type GatewayResult =
   | { kind: "local"; response: string }
-  | { kind: "upstream"; response: string; upstreamCacheHit: boolean | null; latencyMs: number }
+  | {
+      kind: "upstream";
+      response: string;
+      model: ApprovedPruneModel;
+      upstreamCacheHit: boolean | null;
+      latencyMs: number;
+      usage?: TokenUsage;
+      tokensSaved?: number;
+    }
   | { kind: "unavailable" }
   | { kind: "invalidated" };
 const unavailable = { kind: "unavailable" } as const;
@@ -126,9 +146,11 @@ function keepAlive(c: GatewayContext, job: Promise<void>) {
 }
 
 function configured(c: GatewayContext) {
-  const base = (c.env.PRUNE_BASE_URL ?? providerBase).trim().replace(/\/+$/, "");
-  return c.env.PRUNE_SANDBOX_ENABLED === "true" && Boolean(c.env.PRUNE_API_KEY?.trim()) &&
-    ["development", "test", "staging"].includes(c.env.ENVIRONMENT) && base === providerBase;
+  return c.env.PRUNE_SANDBOX_ENABLED === "true" &&
+    Boolean(c.env.PRUNE_API_KEY?.trim()) &&
+    ["development", "test", "staging"].includes(c.env.ENVIRONMENT) &&
+    isApprovedProviderBase(c.env.PRUNE_BASE_URL) &&
+    resolvePruneModel(c.env.PRUNE_MODEL, true) !== null;
 }
 
 function redactPreview(input: string, identifiers: string[]) {
@@ -310,12 +332,14 @@ async function gatewayChat(c: GatewayContext, prompt: string | undefined) {
 
   const principal = c.get("principal");
   const apiKey = c.env.PRUNE_API_KEY?.trim();
-  if (!apiKey) return gatewayUnavailable(c);
-  const model = c.env.PRUNE_MODEL || "gemini/gemini-3.5-flash-lite";
+  const model = resolvePruneModel(c.env.PRUNE_MODEL, true);
+  if (!apiKey || !model) return gatewayUnavailable(c);
   const body = JSON.stringify({
     model,
+    stream: false,
     messages: [{ role: "user", content: gatewayCheckPrompt }],
-    max_tokens: 150,
+    max_tokens: 128,
+    reasoning_effort: minimumReasoningEffort(model),
   });
   // Eligibility is restricted to a non-clinical constant, with no patient,
   // consent record, identifiers or patient-derived redaction input.
@@ -347,7 +371,7 @@ async function gatewayChat(c: GatewayContext, prompt: string | undefined) {
     }
     const flight = await joinFlight(
       `${databaseScope(c)}:${key}:${state.generation}`, c.req.raw.signal,
-      (signal) => resolveMiss(c, key, state.generation, apiKey, body, signal),
+      (signal) => resolveMiss(c, key, state.generation, apiKey, model, body, signal),
       (job) => keepAlive(c, job),
       () => keepAlive(c, recordEvent(c, "flight:joined", start)),
     );
@@ -385,8 +409,10 @@ async function gatewayChat(c: GatewayContext, prompt: string | undefined) {
   }
   return c.json({
     success: true, cached: result.upstreamCacheHit === true, response: result.response,
-    gateway: "Prune AI", provenance: "PRUNE_UPSTREAM",
+    gateway: "Prune AI", provenance: "PRUNE_UPSTREAM", model: result.model,
     upstreamCacheHit: result.upstreamCacheHit, latencyMs: result.latencyMs,
+    ...(result.usage ? { usage: result.usage } : {}),
+    ...(result.tokensSaved !== undefined ? { tokensSaved: result.tokensSaved } : {}),
   });
 }
 
@@ -426,7 +452,13 @@ async function currentAuthorization(c: GatewayContext): Promise<200 | 401 | 403 
 }
 
 async function resolveMiss(
-  c: GatewayContext, key: string, generation: number, apiKey: string, body: string, deadline: AbortSignal,
+  c: GatewayContext,
+  key: string,
+  generation: number,
+  apiKey: string,
+  model: ApprovedPruneModel,
+  body: string,
+  deadline: AbortSignal,
 ): Promise<GatewayResult> {
   let current: Awaited<ReturnType<typeof cacheState>>;
   try {
@@ -454,14 +486,30 @@ async function resolveMiss(
     }
     const data = providerResponse.parse(await readProviderJson(upstream, providerBodyLimit));
     const choice = data.choices[0];
-    if (!choice || timeout.aborted || deadline.aborted) throw new Error("No timely provider response");
+    if (
+      !choice ||
+      isTruncatedFinishReason(choice.finish_reason) ||
+      (data.model !== undefined && !responseModelMatches(model, data.model)) ||
+      timeout.aborted ||
+      deadline.aborted
+    ) {
+      throw new Error("No timely provider response");
+    }
     const header = upstream.headers.get("X-Prune-Cache-Hit");
+    const usage = extractTokenUsage(data.usage);
+    const resolvedModel = data.model && responseModelMatches(model, data.model) ? data.model : model;
+    if (usage) {
+      console.info(JSON.stringify({ event: "prune:tokens", capability: "gateway-check", model: resolvedModel, ...usage }));
+    }
     result = {
       kind: "upstream",
       response: choice.message.content,
+      model: resolvedModel,
       upstreamCacheHit: header === "true" || header === "false"
         ? header === "true" : data.prune_metadata?.cache_hit ?? null,
       latencyMs: Math.round(performance.now() - start),
+      ...(usage ? { usage } : {}),
+      ...(data.prune_metadata?.tokens_saved !== undefined ? { tokensSaved: data.prune_metadata.tokens_saved } : {}),
     };
   } catch {
     const event = timeout.aborted || deadline.aborted
@@ -538,9 +586,9 @@ pruneRouter.post("/gateway/translate-copy", platformAccess, async (c) => {
   const input = await phase4Body(c.req.raw, copyInput);
   const limitText = c.env.PRUNE_COPY_DAILY_LIMIT ?? "";
   const limit = /^[1-9][0-9]?$/.test(limitText) ? Number(limitText) : 0;
-  const model = c.env.PRUNE_MODEL;
+  const model = resolvePruneModel(c.env.PRUNE_MODEL, false);
   const apiKey = c.env.PRUNE_API_KEY?.trim();
-  if (!configured(c) || !apiKey || model !== "gpt-4o-mini" || limit < 1 || limit > 20) {
+  if (!configured(c) || !apiKey || !model || limit < 1 || limit > 20) {
     return gatewayUnavailable(c);
   }
   if (activeCopyRequests >= 2) return c.json({ error: "Translation capacity reached." }, 429);
@@ -560,28 +608,47 @@ pruneRouter.post("/gateway/translate-copy", platformAccess, async (c) => {
     const upstream = await requestProvider(apiKey, JSON.stringify({
       model,
       stream: false,
-      max_tokens: 120,
+      max_tokens: 128,
+      reasoning_effort: minimumReasoningEffort(model),
       response_format: { type: "json_object" },
       messages: [
-        { role: "system", content: "Translate fixed application interface copy. Return JSON with only the translation field." },
+        { role: "system", content: "Translate fixed UI copy only. Return JSON {\"translation\":\"...\"}." },
         { role: "user", content: JSON.stringify({ original, targetLanguage: target.label }) },
       ],
-    }), signal, true);
+    }), signal, { uncached: true, featureId: "fixed-ui-copy" });
     if (!upstream.ok) {
       void upstream.body?.cancel().catch(() => {});
       throw new Error("Provider unavailable");
     }
     const data = providerResponse.parse(await readProviderJson(upstream, providerBodyLimit));
-    const output = copyOutput.parse(JSON.parse(data.choices[0]?.message.content ?? ""));
-    if (data.choices.length !== 1 || data.model !== model || !target.script.test(output.translation) || signal.aborted)
+    const choice = data.choices[0];
+    const output = copyOutput.parse(JSON.parse(choice?.message.content ?? ""));
+    if (
+      data.choices.length !== 1 ||
+      !choice ||
+      isTruncatedFinishReason(choice.finish_reason) ||
+      !responseModelMatches(model, data.model) ||
+      !target.script.test(output.translation) ||
+      signal.aborted
+    ) {
       throw new Error("Provider result outside the copy policy");
+    }
+    const usage = extractTokenUsage(data.usage);
+    if (usage) {
+      console.info(JSON.stringify({ event: "prune:tokens", capability: "fixed-ui-copy", model: data.model, ...usage }));
+    }
     await recordEvent(c, "copy:validated", start);
     const authorization = await currentAuthorization(c);
     if (authorization !== 200) return c.json({ error: "Translation access changed." }, authorization);
     if (signal.aborted) return gatewayUnavailable(c);
     return c.json({
       key: input.key, original, translation: output.translation, locale: input.locale, reviewStatus: "draft",
-      provenance: { model: data.model, promptVersion: copyVersion, generatedAt: new Date().toISOString() },
+      provenance: {
+        model: data.model,
+        promptVersion: copyVersion,
+        generatedAt: new Date().toISOString(),
+        ...(usage ? { usage } : {}),
+      },
     });
   } catch {
     await recordEvent(c, "copy:unavailable", start);

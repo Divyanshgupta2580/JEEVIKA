@@ -1,7 +1,8 @@
 import { z } from "zod";
+import { approvedPruneModelSchema } from "../../packages/shared/prune-clinical";
 
 const requestSchema = z.object({
-  model: z.literal("gpt-4o-mini"),
+  model: approvedPruneModelSchema,
   messages: z.tuple([z.object({ content: z.string() }), z.object({ content: z.string() })]),
 });
 const inputSchema = z.object({
@@ -14,7 +15,8 @@ export const syntheticPruneFixture = {
   async fetch(request: Request) {
     if (request.signal.aborted || request.headers.get("X-Prune-Cache") !== "off")
       return new Response(null, { status: 400 });
-    const messages = requestSchema.parse(await request.json()).messages;
+    const parsedRequest = requestSchema.parse(await request.json());
+    const messages = parsedRequest.messages;
     const input = inputSchema.parse(JSON.parse(messages[1].content));
     if (!["Synthetic routine visit", "Synthetic signed clinical note.", "Synthetic directions"].includes(input.source))
       return new Response(null, { status: 422 });
@@ -26,6 +28,10 @@ export const syntheticPruneFixture = {
       : { translation: input.capability === "translate-symptoms" ? "परीक्षण के लिए नियमित मुलाक़ात" :
         input.capability === "explain-recovery" ? (input.targetLanguage === "English" ?
           "Synthetic recovery explanation for reviewed instructions." : "परीक्षण के निर्देश") : "परीक्षण के लिए हस्ताक्षरित नैदानिक टिप्पणी।" };
-    return Response.json({ model: "gpt-4o-mini", choices: [{ message: { content: JSON.stringify(content) } }] });
+    return Response.json({
+      model: parsedRequest.model,
+      choices: [{ message: { content: JSON.stringify(content) }, finish_reason: "stop" }],
+      usage: { prompt_tokens: 24, completion_tokens: 18, total_tokens: 42 },
+    });
   },
 };

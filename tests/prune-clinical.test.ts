@@ -30,10 +30,31 @@ beforeEach(async () => {
 });
 afterEach(() => fixture.db.close());
 
-const completion = (value: unknown) =>
+const completion = (
+  value: unknown,
+  options: {
+    model?: string;
+    finishReason?: string;
+    usage?: {
+      prompt_tokens: number;
+      completion_tokens: number;
+      total_tokens: number;
+    };
+  } = {},
+) =>
   Response.json({
-    model: "gpt-4o-mini",
-    choices: [{ message: { content: JSON.stringify(value) } }],
+    model: options.model ?? "gemini/gemini-3.5-flash-lite",
+    choices: [
+      {
+        message: { content: JSON.stringify(value) },
+        finish_reason: options.finishReason ?? "stop",
+      },
+    ],
+    usage: options.usage ?? {
+      prompt_tokens: 21,
+      completion_tokens: 14,
+      total_tokens: 35,
+    },
   });
 
 function call(
@@ -43,6 +64,7 @@ function call(
     token?: string;
     environment?: string;
     body?: object;
+    bindings?: Record<string, unknown>;
   } = {},
 ) {
   return fixture.request(`/prune/clinical/${capability}`, {
@@ -52,6 +74,7 @@ function call(
     bindings: {
       ENVIRONMENT: options.environment ?? "test",
       PRUNE_CLINICAL_FIXTURE: transport,
+      ...options.bindings,
     },
   });
 }
@@ -100,7 +123,11 @@ it("translates a clinic-scoped source only with the mock transport and preserves
     translation: "बुखार नहीं। कल 500 mg लिया।",
     sourceLanguage: "en-IN",
     reviewStatus: "pending",
-    provenance: { provider: "mock", model: "gpt-4o-mini" },
+    provenance: {
+      provider: "mock",
+      model: "gemini/gemini-3.5-flash-lite",
+      usage: { promptTokens: 21, completionTokens: 14, totalTokens: 35 },
+    },
   });
   expect(transport.fetch).toHaveBeenCalledTimes(1);
 });
@@ -204,7 +231,7 @@ it("records server-verified mock SOAP provenance only on clinician signing", asy
       intakeDraft: {
         id: draft.receipt.id,
         provider: "mock",
-        model: "gpt-4o-mini",
+        model: "gemini/gemini-3.5-flash-lite",
         promptVersion: "draft-soap-v1",
       },
     },
@@ -234,3 +261,173 @@ it("returns a bounded failure even when the mock transport never resolves", asyn
   expect((await call("draft-soap", transport)).status).toBe(502);
   expect(transport.fetch).toHaveBeenCalledTimes(1);
 }, 7000);
+
+it("enforces model allowlist, token budgets, reasoning_effort, and non-truncation on clinical capabilities", async () => {
+  const seen: Array<{
+    model: string;
+    max_tokens: number;
+    reasoning_effort: string;
+  }> = [];
+  const transport = {
+    fetch: vi.fn(async (request: Request) => {
+      const payload = (await request.json()) as {
+        model: string;
+        max_tokens: number;
+        reasoning_effort: string;
+      };
+      seen.push(payload);
+      return completion(
+        payload.max_tokens === 1024
+          ? { subjective: ["intake"], objective: [], assessment: [], plan: [] }
+          : { translation: "बुखार नहीं। कल [[VALUE_1]] लिया।" },
+        { model: payload.model },
+      );
+    }),
+  };
+
+  expect(
+    (
+      await call("translate-symptoms", transport, {
+        body: { targetLanguage: "hi-IN" },
+        bindings: { PRUNE_MODEL: "gpt-4o-mini" },
+      })
+    ).status,
+  ).toBe(503);
+  expect(transport.fetch).not.toHaveBeenCalled();
+
+  expect(
+    (
+      await call("translate-symptoms", transport, {
+        body: { targetLanguage: "hi-IN" },
+      })
+    ).status,
+  ).toBe(200);
+  expect(
+    (
+      await call("draft-soap", transport, {
+        bindings: { PRUNE_MODEL: "gemini/gemini-2.5-flash-lite" },
+      })
+    ).status,
+  ).toBe(200);
+  expect(seen).toMatchObject([
+    {
+      model: "gemini/gemini-3.5-flash-lite",
+      max_tokens: 512,
+      reasoning_effort: "minimal",
+      stream: false,
+      response_format: { type: "json_object" },
+    },
+    {
+      model: "gemini/gemini-2.5-flash-lite",
+      max_tokens: 1024,
+      reasoning_effort: "none",
+      stream: false,
+      response_format: { type: "json_object" },
+    },
+  ]);
+
+  const truncated = {
+    fetch: vi.fn(async () =>
+      completion(
+        { translation: "बुखार नहीं। कल [[VALUE_1]] लिया।" },
+        { finishReason: "length" },
+      ),
+    ),
+  };
+  expect(
+    (
+      await call("translate-symptoms", truncated, {
+        body: { targetLanguage: "hi-IN" },
+      })
+    ).status,
+  ).toBe(502);
+
+  const mismatchedModel = {
+    fetch: vi.fn(async () =>
+      completion(
+        { translation: "बुखार नहीं। कल [[VALUE_1]] लिया।" },
+        { model: "gemini-2.5-flash-lite" },
+      ),
+    ),
+  };
+  expect(
+    (
+      await call("translate-symptoms", mismatchedModel, {
+        body: { targetLanguage: "hi-IN" },
+      })
+    ).status,
+  ).toBe(502);
+});
+
+it("gates staging PRUNE clinical egress behind PRUNE_SANDBOX_ENABLED and rejects production", async () => {
+  const outbound = vi.fn(
+    async (request: Request | string, init?: RequestInit) => {
+      const body = JSON.parse(
+        String(
+          init?.body ??
+            (typeof request !== "string" ? await request.text() : ""),
+        ),
+      ) as {
+        model: string;
+        max_tokens: number;
+        reasoning_effort: string;
+      };
+      expect(body).toMatchObject({
+        model: "gemini/gemini-3.5-flash-lite",
+        max_tokens: 1024,
+        reasoning_effort: "minimal",
+      });
+      return completion(
+        { subjective: ["intake"], objective: [], assessment: [], plan: [] },
+        { model: "gemini-3.5-flash-lite" },
+      );
+    },
+  );
+  vi.stubGlobal("fetch", outbound);
+  try {
+    const stagingDisabled = await call("draft-soap", undefined, {
+      environment: "staging",
+      bindings: {
+        DEMO_MODE: "true",
+        PRUNE_SANDBOX_ENABLED: "false",
+        PRUNE_API_KEY: "staging-secret",
+        PRUNE_MODEL: "gemini/gemini-3.5-flash-lite",
+      },
+    });
+    expect(stagingDisabled.status).toBe(503);
+
+    const productionBlocked = await call("draft-soap", undefined, {
+      environment: "production",
+      bindings: {
+        DEMO_MODE: "true",
+        PRUNE_SANDBOX_ENABLED: "true",
+        PRUNE_API_KEY: "staging-secret",
+        PRUNE_MODEL: "gemini/gemini-3.5-flash-lite",
+      },
+    });
+    expect(productionBlocked.status).toBe(503);
+    expect(outbound).not.toHaveBeenCalled();
+
+    const stagingReady = await call("draft-soap", undefined, {
+      environment: "staging",
+      bindings: {
+        DEMO_MODE: "true",
+        PRUNE_SANDBOX_ENABLED: "true",
+        PRUNE_API_KEY: "staging-secret",
+        PRUNE_BASE_URL: "https://api.withprune.com/v1",
+        PRUNE_MODEL: "gemini/gemini-3.5-flash-lite",
+      },
+    });
+    expect(stagingReady.status).toBe(200);
+    expect(await stagingReady.json()).toMatchObject({
+      provenance: {
+        provider: "prune",
+        model: "gemini-3.5-flash-lite",
+        usage: { promptTokens: 21, completionTokens: 14, totalTokens: 35 },
+      },
+    });
+    expect(outbound).toHaveBeenCalledTimes(1);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
