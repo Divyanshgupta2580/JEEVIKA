@@ -227,3 +227,34 @@ test("a patient lands on the requested page and leaves it when an authenticated 
     )
     .toBeNull();
 });
+
+test("a clinic administrator can revoke a second session after password confirmation", async ({
+  page,
+}) => {
+  const issued = await page.request.post("/api/v1/auth/login", {
+    data: {
+      orgId: "demo",
+      email: "clinic-admin@demo.test",
+      password: demoPassword,
+    },
+  });
+  expect(issued.status()).toBe(200);
+  const sibling = loginResponseSchema.parse(await issued.json());
+  await page.goto("/erp.html#/app/command/settings");
+  await signIn(page, "clinic-admin");
+  await page.getByText("Your active sessions", { exact: true }).click();
+  await expect(page.getByText(/Current session/)).toBeVisible();
+  await page
+    .getByRole("button", { name: "Revoke session", exact: true })
+    .first()
+    .click();
+  await page.getByLabel("Confirm your staff password").fill(demoPassword);
+  await page.getByRole("button", { name: "Confirm revocation" }).click();
+  await expect(
+    page.getByText("Session revoked.", { exact: true }),
+  ).toBeVisible();
+  const previous = await page.request.get("/api/v1/auth/me", {
+    headers: { Authorization: `Bearer ${sibling.token}` },
+  });
+  expect(previous.status()).toBe(401);
+});

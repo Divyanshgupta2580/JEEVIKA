@@ -569,3 +569,49 @@ describe("R01 canonical staff principals", () => {
     }
   });
 });
+
+it("lists only the current actor's active sessions and requires a fresh password to revoke another", async () => {
+  await seedDemo(db);
+  const login = async (orgId: string, role: string) =>
+    loginResponseSchema.parse(
+      await (
+        await request("/auth/login", {
+          orgId,
+          email: `${role}@demo.test`,
+          password: demoPassword,
+        })
+      ).json(),
+    );
+  const [current, sibling, foreign] = await Promise.all([
+    login("demo", "doctor"),
+    login("demo", "doctor"),
+    login("other-org", "doctor"),
+  ]);
+  const list = await request("/auth/sessions", undefined, current.token);
+  expect(list.status).toBe(200);
+  const { sessions } = (await list.json()) as {
+    sessions: { id: string; current: boolean; expiresAt: string }[];
+  };
+  expect(sessions).toHaveLength(2);
+  expect(sessions[0]).toMatchObject({
+    current: true,
+    expiresAt: current.expiresAt,
+  });
+  const target = sessions.find((entry) => !entry.current);
+  if (!target) throw new Error("Missing the second session");
+  expect(JSON.stringify(sessions)).not.toContain(sibling.token);
+  const revoke = (token: string, password: string) =>
+    request(`/auth/sessions/${target.id}/revoke`, { password }, token);
+  expect((await revoke(foreign.token, demoPassword)).status).toBe(404);
+  expect((await revoke(current.token, "wrong-password")).status).toBe(403);
+  expect((await request("/auth/me", undefined, sibling.token)).status).toBe(
+    200,
+  );
+  expect((await revoke(current.token, demoPassword)).status).toBe(200);
+  expect((await request("/auth/me", undefined, sibling.token)).status).toBe(
+    401,
+  );
+  expect((await request("/auth/me", undefined, current.token)).status).toBe(
+    200,
+  );
+});

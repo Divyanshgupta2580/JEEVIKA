@@ -1,3 +1,4 @@
+import { StaffSessions } from '@/components/StaffSessions'
 import { useState } from 'react'
 import { useHospital } from '@/context/HospitalContext'
 import { CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -168,6 +169,8 @@ export function SettingsDashboard() {
                     <span className="text-xs font-semibold text-slate-700">Jeevika Operations</span>
                 </div>
             </div>
+
+            <StaffSessions />
 
             <Tabs defaultValue="profile" className="flex flex-col md:flex-row gap-6">
                 <TabsList className="flex flex-row md:flex-col h-auto w-full md:w-64 bg-transparent space-x-2 md:space-x-0 space-y-0 md:space-y-2 justify-start overflow-x-auto md:overflow-visible shrink-0 pb-2 md:pb-0">
