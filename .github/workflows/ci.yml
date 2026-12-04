@@ -43,6 +43,7 @@ jobs:
         env:
           VITE_API_URL: /api/v1
           VITE_STAFF_COOKIE_AUTH: 'true'
+          VITE_PATIENT_COOKIE_AUTH: 'true'
           INTEGRATION_ASSETS_DIR: dist/integration-cookie
           VERIFY_STAFF_COOKIE_BROWSER: '1'
         run: |

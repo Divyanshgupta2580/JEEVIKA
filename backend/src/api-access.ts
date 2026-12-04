@@ -5,6 +5,7 @@ import { dataSocketPath } from "./data-socket";
 import type { IntegrationContext } from "./context";
 import { clinicalAccessEnabled } from "./modules/cbc/routes";
 import { getStaffPrincipal } from "./staff-access";
+import { patientCookieRequested, patientCredential } from "./patient-cookie";
 import { validatePatientSession } from "./patient-session";
 import { sessionOrgId } from "./security";
 
@@ -318,8 +319,9 @@ export const apiAccess: MiddlewareHandler<IntegrationContext> = async (c, next) 
   c.header("Cache-Control", "private, no-store");
   const auth = c.req.header("Authorization") ?? "";
   const token = auth.startsWith("Bearer ") ? auth.slice(7) : "";
-  if (access === "patient" || (access === "record" && sessionOrgId(token, "patient"))) {
-    const session = await validatePatientSession(c.env, token);
+  if (access === "patient" || (access === "record" && (sessionOrgId(token, "patient") || patientCookieRequested(c)))) {
+    const patientToken = patientCredential(c);
+    const session = patientToken && await validatePatientSession(c.env, patientToken);
     if (!session) throw new HTTPException(401, { message: "Patient session required" });
     c.set("patientSession", session);
   } else {

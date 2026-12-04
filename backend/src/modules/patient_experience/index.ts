@@ -30,6 +30,7 @@ import {
   issuePatientSession,
   validatePatientSession,
 } from "../../patient-session";
+import { patientCookieAllowed, patientCookieRequested, patientSessionResponse } from "../../patient-cookie";
 import { tokenHash } from "../../security";
 import { clinicalOriginAllowed } from "../../staff-session";
 import { kioskSpeech } from "./kiosk-speech";
@@ -118,6 +119,7 @@ patientOtpRouter.post("/verify", async (c) => {
   if (!isDemo(c.env) || !clinicalOriginAllowed(c.req.raw, c.env))
     throw new HTTPException(503, { message: "OTP provider unavailable." });
   const body = await input(c.req.raw, otpVerify);
+  if (body.purpose === "home" && patientCookieRequested(c) && !patientCookieAllowed(c)) throw new HTTPException(403);
   const now = new Date().toISOString();
   const hash = await tokenHash(`${body.id}:${body.code}`);
   const db = tenantDb({ db: c.env.DB, orgId: demoScope.orgId });
@@ -150,7 +152,7 @@ patientOtpRouter.post("/verify", async (c) => {
   if (!session)
     throw new HTTPException(503, { message: "Patient session unavailable." });
   return c.json({
-    ...session,
+    ...patientSessionResponse(c, session),
     patientId: demoScope.patientId,
     simulated: true,
   });

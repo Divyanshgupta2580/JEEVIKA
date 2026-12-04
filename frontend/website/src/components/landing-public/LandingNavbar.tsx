@@ -155,12 +155,12 @@ export function LandingNavbar() {
         await patientRequest("/auth/patient/logout", {
           method: "POST",
           token: patientToken(),
-        }).catch(() => undefined);
+        });
         setPatientToken(null);
       }
       closeMenu();
     } catch {
-      toast({ title: "Staff sign-out could not be confirmed. Try again.", variant: "destructive" });
+      toast({ title: "Sign-out could not be confirmed. Try again.", variant: "destructive" });
     } finally {
       setSigningOut(false);
     }

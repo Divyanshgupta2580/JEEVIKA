@@ -8,11 +8,14 @@ const cookieOptions = { path: "/", secure: true, httpOnly: true, sameSite: "Stri
 type StaffContext = Context<IntegrationContext>;
 
 export function staffCookieOriginAllowed(c: StaffContext): boolean {
-  const url = new URL(c.req.url);
-  if (c.env?.STAFF_COOKIE_AUTH !== "true" || url.protocol !== "https:" ||
-      c.env.PUBLIC_ORIGIN !== url.origin) return false;
-  const origin = c.req.header("Origin");
-  if (c.req.method === "GET" || c.req.method === "HEAD") {
+  return cookieOriginAllowed(c.req.raw, c.env?.STAFF_COOKIE_AUTH, c.env?.PUBLIC_ORIGIN);
+}
+
+export function cookieOriginAllowed(request: Request, enabled?: string, publicOrigin?: string) {
+  const url = new URL(request.url);
+  if (enabled !== "true" || url.protocol !== "https:" || publicOrigin !== url.origin) return false;
+  const origin = request.headers.get("Origin") ?? undefined;
+  if (request.method === "GET" || request.method === "HEAD") {
     return origin === undefined || origin === url.origin;
   }
   return origin === url.origin;

@@ -20,7 +20,7 @@ import { InlineBanner } from "@/components/ui/design-primitives";
 import { demoPatientIdentity } from "../../../../packages/shared/patient-experience";
 import {
   patientRequest,
-  setPatientToken,
+  acceptPatientLogin,
   usePatientData,
 } from "@/lib/patientApi";
 import {
@@ -63,7 +63,7 @@ export function IdentityVerification({
   secondaryActions,
 }: {
   purpose: "home" | "kiosk";
-  onVerified: (result: { token?: string; verifiedIdentityId?: string }) => void;
+  onVerified: (result: { token?: string; sessionMode?: string; verifiedIdentityId?: string }) => void;
   initialAbha?: string;
   secondaryActions?: ReactNode;
 }) {
@@ -90,6 +90,7 @@ export function IdentityVerification({
       if (challenge) {
         const result = await patientRequest<{
           token?: string;
+          sessionMode?: string;
           verifiedIdentityId?: string;
         }>("/auth/patient/otp/verify", {
           method: "POST",
@@ -320,7 +321,7 @@ export function PatientSignIn({
     setPending(true);
     setError("");
     try {
-      const { token } = await patientRequest<{ token: string }>(
+      const session = await patientRequest<{ token?: string; sessionMode?: string }>(
         "/auth/patient/login",
         {
           method: "POST",
@@ -330,7 +331,7 @@ export function PatientSignIn({
           },
         },
       );
-      setPatientToken(token);
+      if (!acceptPatientLogin(session)) throw new Error("Patient session could not be verified.");
       navigate(next, { replace: true });
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : "Sign-in failed.");
@@ -430,11 +431,9 @@ export function PatientSignIn({
           ) : (
             <IdentityVerification
               purpose="home"
-              onVerified={({ token }) => {
-                if (token) {
-                  setPatientToken(token);
-                  navigate(next, { replace: true });
-                }
+              onVerified={(session) => {
+                if (!acceptPatientLogin(session)) throw new Error("Patient session could not be verified.");
+                navigate(next, { replace: true });
               }}
             />
           ))}

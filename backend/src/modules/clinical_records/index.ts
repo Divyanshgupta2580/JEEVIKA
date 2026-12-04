@@ -48,7 +48,7 @@ function recordAccess(...roles: StaffRole[]): MiddlewareHandler<RecordContext> {
     const token = authorization?.startsWith("Bearer ")
       ? authorization.slice(7)
       : "";
-    if (!c.env?.DB || !token)
+    if (!c.env?.DB)
       throw new HTTPException(401, { message: "Session required" });
     const patient = c.get("patientSession") ?? (sessionOrgId(token, "patient")
       ? await validatePatientSession(c.env, token)

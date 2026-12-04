@@ -4,6 +4,7 @@ import type { Env } from "../../context";
 import { tenantDb } from "../../database";
 import { equalHash, newToken, passwordHash, tokenHash } from "../../security";
 import { issuePatientSession, type PatientSession, revokePatientSession, validatePatientSession } from "../../patient-session";
+import { clearPatientCookie, hasPatientCookie, patientCookieAllowed, patientCookieRequested, patientCredential, patientSessionResponse } from "../../patient-cookie";
 import { incrementAuthLimit } from "../../auth-rate";
 import {
   ayurvedicProfileSchema,
@@ -97,6 +98,7 @@ export const patientAuthRouter = new Hono<AccountContext>();
 useAccountBoundary(patientAuthRouter);
 
 patientAuthRouter.post("/signup", async (c) => {
+  if (patientCookieRequested(c) && !patientCookieAllowed(c)) return c.json(invalidSession, 403);
   if (!c.env?.DB || !["development", "test"].includes(c.env.ENVIRONMENT))
     return c.json({ success: false, error: "Self-registration is unavailable. Contact your clinic." }, 503);
   const orgId = accountOrg(c);
@@ -139,7 +141,7 @@ patientAuthRouter.post("/signup", async (c) => {
     if (exists) return c.json({ success: false, error: "A patient account with these details already exists" }, 409);
     return c.json(unavailable, 503);
   }
-  return c.json({ success: true, ...session,
+  return c.json({ success: true, ...patientSessionResponse(c, session),
     patient: { id, orgId, name: input.name, dob: input.dob, sex: input.sex, phone, preferredLang: input.preferredLang,
       bloodGroup: input.bloodGroup, abhaNumber: input.abhaNumber, address: input.address,
       emergencyContact: input.emergencyContact, allergies: [], chronicConditions: [], createdAt: stamp, updatedAt: stamp },
@@ -148,6 +150,7 @@ patientAuthRouter.post("/signup", async (c) => {
 });
 
 patientAuthRouter.post("/login", async (c) => {
+  if (patientCookieRequested(c) && !patientCookieAllowed(c)) return c.json(invalidSession, 403);
   const orgId = accountOrg(c);
   if (!orgId) return c.json(invalidLogin, 401);
   if (!c.env?.DB) return c.json(unavailable, 503);
@@ -174,7 +177,7 @@ patientAuthRouter.post("/login", async (c) => {
       const patient = demoId ? patientStore.get(demoId) : undefined;
       if (patient?.orgId === orgId) {
         const session = await issuePatientSession(c.env, orgId, patient.id, true);
-        if (session) return c.json({ success: true, ...session, patient, onboardingComplete: true });
+        if (session) return c.json({ success: true, ...patientSessionResponse(c, session), patient, onboardingComplete: true });
       }
     }
     return c.json(invalidLogin, 401);
@@ -188,19 +191,22 @@ patientAuthRouter.post("/login", async (c) => {
     WHERE org_id=:org AND patient_id=? AND status='ACTIVE' AND password_hash=?`,
     await tokenHash(session.token), session.expiresAt, patient.id, hash).run();
   if (result.meta.changes !== 1) return c.json(invalidLogin, 401);
-  return c.json({ success: true, ...session, patient: profilePayload(patient), ...details });
+  return c.json({ success: true, ...patientSessionResponse(c, session), patient: profilePayload(patient), ...details });
 });
 
 function sessionFor(c: Context<AccountContext>) {
   const verified = c.get("patientSession");
   if (verified) return verified;
-  const header = c.req.header("Authorization") ?? "";
-  return header.startsWith("Bearer ") ? validatePatientSession(c.env, header.slice(7)) : null;
+  const credential = patientCredential(c);
+  return credential ? validatePatientSession(c.env, credential) : null;
 }
 
 patientAuthRouter.post("/logout", async (c) => {
-  const authorization = c.req.header("Authorization") ?? "";
-  if (authorization.startsWith("Bearer ")) await revokePatientSession(c.env, authorization.slice(7));
+  const useCookie = c.req.header("Authorization") === undefined && (hasPatientCookie(c) || patientCookieRequested(c));
+  if (useCookie && !patientCookieAllowed(c)) return c.json(invalidSession, 403);
+  const credential = patientCredential(c);
+  if (credential) await revokePatientSession(c.env, credential);
+  if (useCookie) clearPatientCookie(c);
   return c.json({ success: true, message: "Logged out successfully" });
 });
 

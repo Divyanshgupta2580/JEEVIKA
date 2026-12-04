@@ -28,8 +28,10 @@ same HttpOnly staff session. A stored browser marker is used for reload and
 cross-tab coordination. The server verifies the cookie on protected calls
 and checks the exact HTTPS origin on WebSocket upgrades. Enable both flags
 only after confirming the deployed origin in isolated staging. Legacy
-bearer clients and the separate browser patient session use their existing
-protocols.
+bearer and native clients retain their existing protocols. For the patient
+portal, enable `PATIENT_COOKIE_AUTH=true` on the same Worker and build with
+`VITE_PATIENT_COOKIE_AUTH=true`. Patient and staff cookies are separate.
+Keep both patient flags disabled until the stable HTTPS origin is verified.
 
 ## Environment boundaries and promotion
 

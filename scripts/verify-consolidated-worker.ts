@@ -25,6 +25,7 @@ const options = convertV4MiniflareOptions({
   bindings: {
     ENVIRONMENT: "test",
     STAFF_COOKIE_AUTH: "true",
+    PATIENT_COOKIE_AUTH: "true",
     PUBLIC_ORIGIN: origin,
   },
   outboundService: () => {
@@ -238,6 +239,60 @@ try {
       );
       console.log(
         "PASS: Chromium ERP cookie login, reload, CBC socket read/write and cross-tab logout over local HTTPS",
+      );
+      const patientUrl = `${origin}/erp.html#/app/home/check-in`;
+      await page.goto(patientUrl);
+      await expect(page).toHaveURL(/#\/home\/sign-in$/);
+      await page.getByRole("radio", { name: "Mobile number" }).check();
+      await page
+        .getByRole("button", { name: "Use synthetic identifier" })
+        .click();
+      await page.getByRole("button", { name: "Request demo code" }).click();
+      const code = await page
+        .getByText(/Demo verification code/)
+        .locator("strong")
+        .textContent();
+      await page
+        .getByLabel("Verification code", { exact: true })
+        .fill(code ?? "");
+      const verified = page.waitForResponse((res) =>
+        new URL(res.url()).pathname.endsWith("/otp/verify"),
+      );
+      await page.getByRole("button", { name: "Verify code" }).click();
+      assert.equal((await verified).status(), 200);
+      assert(!("token" in (await (await verified).json())));
+      const checkIn = (target: typeof page) =>
+        target.getByRole("heading", { name: "Daily Check-In" });
+      await expect(checkIn(page)).toBeVisible();
+      const patientCookie = (await context.cookies(origin)).find(
+        (entry) => entry.name === "__Host-jeevika-patient",
+      );
+      assert(
+        patientCookie?.httpOnly &&
+          patientCookie.secure &&
+          patientCookie.sameSite === "Strict",
+      );
+      assert.equal(
+        await page.evaluate(() =>
+          sessionStorage.getItem("jeevika_patient_session_v1"),
+        ),
+        null,
+      );
+      await page.reload();
+      await expect(checkIn(page)).toBeVisible();
+      await second.goto(patientUrl);
+      await expect(checkIn(second)).toBeVisible();
+      const signedOut = await page.evaluate(
+        async () =>
+          (await fetch("/api/v1/auth/patient/logout", { method: "POST" }))
+            .status,
+      );
+      assert.equal(signedOut, 200);
+      await page.goto(patientUrl);
+      await expect(page).toHaveURL(/#\/home\/sign-in$/);
+      await expect(second).toHaveURL(/#\/home\/sign-in$/);
+      console.log(
+        "PASS: Chromium patient OTP cookie login, protected reload, and cross-tab revocation over local HTTPS",
       );
     } finally {
       await browser.close();

@@ -3,24 +3,51 @@ import { CLOUDFLARE_API_BASE } from "./api";
 import { closeDataSocket } from "./dataSocketSessions";
 
 const key = "jeevika_patient_session_v1";
+const cookieMode = import.meta.env.VITE_PATIENT_COOKIE_AUTH === "true";
+const markerKey = "jeevika_patient_browser_session";
+const cookieHeader = "patient-cookie";
 const sessionChanged = "jeevika-patient-session-changed";
 export type PatientSession = { patientId: string; expiresAt: string };
 
 export function patientToken() {
-  return sessionStorage.getItem(key);
+  if (!cookieMode) return sessionStorage.getItem(key);
+  sessionStorage.removeItem(key);
+  const marker = localStorage.getItem(markerKey);
+  return marker && /^[0-9a-f-]{36}$/.test(marker) ? marker : null;
+}
+
+export function acceptPatientLogin(result: { token?: string; sessionMode?: string }) {
+  if (cookieMode && result.sessionMode === "cookie" && result.token === undefined) {
+    setPatientToken(crypto.randomUUID());
+    return true;
+  }
+  if (!cookieMode && result.token) {
+    setPatientToken(result.token);
+    return true;
+  }
+  return false;
 }
 export function setPatientToken(token: string | null) {
   const previous = patientToken();
   if (previous === token) return;
   if (previous) closeDataSocket(previous);
-  if (token) sessionStorage.setItem(key, token);
-  else sessionStorage.removeItem(key);
+  const storage = cookieMode ? localStorage : sessionStorage;
+  const storageKey = cookieMode ? markerKey : key;
+  if (token) storage.setItem(storageKey, token);
+  else storage.removeItem(storageKey);
   window.dispatchEvent(new Event(sessionChanged));
 }
 
 function subscribeToPatientSession(listener: () => void) {
   window.addEventListener(sessionChanged, listener);
-  return () => window.removeEventListener(sessionChanged, listener);
+  const changed = (event: StorageEvent) => {
+    if (cookieMode && event.storageArea === localStorage && (event.key === markerKey || event.key === null)) listener();
+  };
+  window.addEventListener("storage", changed);
+  return () => {
+    window.removeEventListener(sessionChanged, listener);
+    window.removeEventListener("storage", changed);
+  };
 }
 
 export function usePatientSessionToken() {
@@ -46,15 +73,25 @@ export async function patientRequest<T>(
     idempotencyKey?: string;
   } = {},
 ): Promise<T> {
+  const mint = path === "/auth/patient/login" || path === "/auth/patient/signup" ||
+    (path === "/auth/patient/otp/verify" && typeof options.body === "object" && options.body !== null &&
+     "purpose" in options.body && options.body.purpose === "home");
+  const withCookie = cookieMode && (mint || Boolean(options.token));
+  if (withCookie && (window.location.protocol !== "https:" ||
+      new URL(CLOUDFLARE_API_BASE, window.location.href).origin !== window.location.origin)) {
+    throw new Error("Patient sign-in requires the same HTTPS origin as the portal.");
+  }
   const response = await fetch(`${CLOUDFLARE_API_BASE}${path}`, {
     method: options.method,
+    ...(cookieMode ? { credentials: withCookie ? "same-origin" : "omit" } : {}),
     signal: options.signal,
     cache: "no-store",
     headers: {
       ...(options.body !== undefined
         ? { "Content-Type": "application/json" }
         : {}),
-      ...(options.token ? { Authorization: `Bearer ${options.token}` } : {}),
+      ...(withCookie ? { "X-Jeevika-Session": cookieHeader } :
+        options.token ? { Authorization: `Bearer ${options.token}` } : {}),
       ...(options.idempotencyKey
         ? { "Idempotency-Key": options.idempotencyKey }
         : {}),
