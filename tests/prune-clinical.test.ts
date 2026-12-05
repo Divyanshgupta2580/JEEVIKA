@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { tokenHash } from "../backend/src/security";
 import { phase4Fixture } from "./phase4-fixture";
 
 let fixture: Awaited<ReturnType<typeof phase4Fixture>>;
@@ -144,6 +145,17 @@ it("rejects invented SOAP statements and a valid response after consent is withd
     ),
   };
   expect((await call("draft-soap", invented)).status).toBe(502);
+  const wrongSection = {
+    fetch: vi.fn(async () =>
+      completion({
+        subjective: ["intake"],
+        objective: ["intake"],
+        assessment: [],
+        plan: [],
+      }),
+    ),
+  };
+  expect((await call("draft-soap", wrongSection)).status).toBe(502);
   const revoked = {
     fetch: vi.fn(async () => {
       fixture.db.raw
@@ -210,16 +222,24 @@ it("records server-verified mock SOAP provenance only on clinician signing", asy
   expect(generated.status).toBe(200);
   const draft =
     (await generated.json()) as import("../packages/shared/prune-clinical").ClinicalSoap;
-  const sign = (proof: string) =>
+  const sign = (proof: string, version = draft.receipt.version) =>
     fixture.request(`/encounters/${encounterId}/review`, {
       token: doctor,
       method: "POST",
       body: {
         note: "Clinician edited and approved this note.",
-        mockSoapReceipt: { ...draft.receipt, proof },
+        mockSoapReceipt: { ...draft.receipt, proof, version },
       },
     });
   expect((await sign("0".repeat(64))).status).toBe(403);
+  expect(
+    (
+      await sign(
+        draft.receipt.proof,
+        draft.receipt.version.replace(/1000$/, "1001"),
+      )
+    ).status,
+  ).toBe(403);
   expect((await sign(draft.receipt.proof)).status).toBe(200);
   expect(
     await (
@@ -423,6 +443,36 @@ it("gates staging PRUNE clinical egress behind PRUNE_SANDBOX_ENABLED and rejects
       expect(staged.status).toBe(503);
     }
     expect(outbound).not.toHaveBeenCalled();
+    let wireBody = "";
+    expect(
+      (
+        await call("draft-soap", {
+          async fetch(request) {
+            wireBody = await request.text();
+            return completion({
+              subjective: ["intake"],
+              objective: [],
+              assessment: [],
+              plan: [],
+            });
+          },
+        })
+      ).status,
+    ).toBe(200);
+    expect(wireBody).toContain("draft-soap");
+    const approved = await call("draft-soap", undefined, {
+      environment: "staging",
+      bindings: {
+        DEMO_MODE: "true",
+        PRUNE_SANDBOX_ENABLED: "true",
+        PRUNE_API_KEY: "fixture-only",
+        PRUNE_BASE_URL: "https://api.withprune.com/v1",
+        PRUNE_MODEL: "gemini/gemini-3.5-flash-lite",
+        PRUNE_APPROVED_CLINICAL_PAYLOAD_SHA256: await tokenHash(wireBody),
+      },
+    });
+    expect(approved.status).toBe(200);
+    expect(outbound).toHaveBeenCalledTimes(1);
   } finally {
     vi.unstubAllGlobals();
   }

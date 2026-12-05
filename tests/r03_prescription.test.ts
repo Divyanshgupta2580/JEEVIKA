@@ -180,6 +180,21 @@ it("binds the exact reviewed draft and clinic to a signed handoff and dispenses 
       })
     ).status,
   ).toBe(409);
+  const legacyEvidence = crypto.randomUUID();
+  const legacyDate = new Date().toISOString();
+  fixture.db.raw
+    .prepare(
+      `INSERT INTO verified_medicine_substitutions
+      (org_id,id,original_sku_id,substitute_sku_id,source_reference,reviewed_by,reviewed_at,route,release_characteristics,excipients_json)
+      VALUES ('demo',?,'synthetic-original','synthetic-equivalent','SYNTHETIC: legacy evidence','doctor',?,'oral','immediate-release','[]')`,
+    )
+    .run(legacyEvidence, legacyDate);
+  expect((await quote(draft)).status).toBe(422);
+  fixture.db.raw
+    .prepare(
+      "UPDATE verified_medicine_substitutions SET revoked_at=? WHERE org_id='demo' AND id=?",
+    )
+    .run(legacyDate, legacyEvidence);
   const recorded = await post(
     `${pharmacy}/catalog/substitution-evidence`,
     doctor,

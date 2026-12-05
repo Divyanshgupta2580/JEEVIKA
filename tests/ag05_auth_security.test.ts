@@ -324,6 +324,7 @@ describe("AG-05 authentication & credential security controls", () => {
     const { sessions } = (await sessionsRes.json()) as {
       sessions: {
         id: string;
+        current: boolean;
         deviceLabel: string;
         amr: string[];
         stepUpActive: boolean;
@@ -357,6 +358,29 @@ describe("AG-05 authentication & credential security controls", () => {
         })
       ).status,
     ).toBe(403);
+
+    const otherSession = sessions.find(({ current }) => !current);
+    expect(otherSession).toBeDefined();
+    const currentTotpStep = Math.floor(Date.now() / 30_000);
+    db.raw
+      .prepare(
+        "UPDATE staff_mfa_factors SET last_step = ? WHERE org_id = 'demo' AND user_id = 'admin'",
+      )
+      .run(currentTotpStep - 1);
+    expect(
+      (
+        await req(`/auth/sessions/${otherSession?.id}/revoke`, {
+          token: mfaSession.token,
+          body: {
+            totpCode: await generateTotpForStep(
+              enrolled.secret,
+              currentTotpStep,
+            ),
+          },
+        })
+      ).status,
+    ).toBe(200);
+    expect((await req("/auth/me", { token: first.token })).status).toBe(401);
 
     // Single-use recovery code works for step-up, cannot be reused, and unblocks ledger lock.
     const recCode = enrolled.recoveryCodes[0] ?? "";

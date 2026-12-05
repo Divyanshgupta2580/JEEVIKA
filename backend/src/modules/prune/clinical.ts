@@ -144,7 +144,7 @@ async function readPharmacyPlanEvidence(c: ClinicalContext, encounterId: string)
      JOIN encounter_permissions p ON p.org_id=e.org_id AND p.encounter_id=e.id
        AND p.purpose='pharmacy' AND p.revoked_at IS NULL
      WHERE rx.org_id=:org AND rx.clinic_id=? AND e.id=? AND NOT ${kioskPurposeDenied("e", "pharmacy")}
-     ORDER BY rx.signed_at DESC LIMIT 10`,
+     ORDER BY rx.signed_at DESC, rx.id, l.sku_id, l.directions LIMIT 10`,
     principal.clinicId, encounterId,
   ).all<{ signedAt: string; brand: string; salt: string; directions: string }>();
   if (results.length === 0) return null;
@@ -468,23 +468,21 @@ async function generate(c: ClinicalContext, capability: Capability) {
       | Pick<ClinicalSoap, "subjective" | "objective" | "assessment" | "plan">
       | undefined;
     let translatedText: string | undefined;
+    let soapSelection = "";
     if (isSoap) {
       const parsedSoap = soap.parse(parsed);
-      const resolveSection = (ids: ReadonlyArray<SoapEvidenceItem["id"]>) => {
+      const resolveSection = (ids: ReadonlyArray<SoapEvidenceItem["id"]>, expectedId: SoapEvidenceItem["id"]) => {
+        soapSelection += ids.length ? "1" : "0";
         if (ids.length === 0) return null;
-        const resolved = ids.map((id) => {
-          const item = evidenceMap.get(id);
-          if (!item) throw new Error("Unverified SOAP evidence ID");
-          return item;
-        });
-        const first = resolved[0];
-        if (!first) return null;
+        const item = evidenceMap.get(expectedId);
+        if (!item || ids.length !== 1 || ids[0] !== expectedId)
+          throw new Error("Unverified SOAP evidence for section");
         return {
-          text: resolved.map((item) => item.text).join("; "),
+          text: item.text,
           source: {
             encounterId: input.encounterId,
-            field: first.field,
-            version: first.version,
+            field: item.field,
+            version: item.version,
           },
         };
       };
@@ -492,10 +490,10 @@ async function generate(c: ClinicalContext, capability: Capability) {
         throw new Error("Missing required intake evidence reference");
       }
       soapDraftResult = {
-        subjective: resolveSection(parsedSoap.subjective),
-        objective: resolveSection(parsedSoap.objective),
-        assessment: resolveSection(parsedSoap.assessment),
-        plan: resolveSection(parsedSoap.plan),
+        subjective: resolveSection(parsedSoap.subjective, "intake"),
+        objective: resolveSection(parsedSoap.objective, "vitals"),
+        assessment: resolveSection(parsedSoap.assessment, "assessment"),
+        plan: resolveSection(parsedSoap.plan, "signedPlan"),
       };
     } else {
       translatedText = protectedSource.restore(translation.parse(parsed).translation);
@@ -528,8 +526,8 @@ async function generate(c: ClinicalContext, capability: Capability) {
         receipt = { ...claims, proof };
     }
     if (capability === "draft-soap") {
-      const claims = { id: crypto.randomUUID(), version: reference.version, expiresAt: new Date(Date.now() + 600_000).toISOString() };
-      receipt = { ...claims, proof: await signReceipt(c, { encounterId: input.encounterId, capability, receipt: claims }, original, target.model) };
+      const claims = { id: crypto.randomUUID(), version: `${reference.version}/${soapSelection}`, expiresAt: new Date(Date.now() + 600_000).toISOString() };
+      receipt = { ...claims, proof: await signReceipt(c, { encounterId: input.encounterId, capability, receipt: claims }, JSON.stringify([source, evidenceItems]), target.model) };
     }
     await record(c, "clinical:validated", start);
 
@@ -541,6 +539,8 @@ async function generate(c: ClinicalContext, capability: Capability) {
     const latest = await readSource(c, input.encounterId);
     if (!latest || JSON.stringify(latest) !== JSON.stringify(source))
       throw new HTTPException(404, { message: "Source is no longer available" });
+    if (isSoap && JSON.stringify(await collectSoapEvidence(c, input.encounterId, latest)) !== JSON.stringify(evidenceItems))
+      throw new HTTPException(404, { message: "SOAP evidence is no longer available" });
     if (explanationInput) {
       const currentSigned = await signedSource(c, input.encounterId, explanationInput.skuId, isRecovery);
       if (!currentSigned || JSON.stringify(currentSigned) !== JSON.stringify(selected))
@@ -628,9 +628,11 @@ export async function verifyMockSoapReceipt(c: ClinicalContext, encounterId: str
   if (!policy || receipt.expiresAt <= new Date().toISOString())
     throw new HTTPException(409, { message: "Prepare a new SOAP draft" });
   const source = await readSource(c, encounterId);
-  if (!source || source.status !== "waiting" || source.createdAt !== receipt.version)
+  const [sourceVersion, selection] = receipt.version.split("/");
+  if (!source || source.status !== "waiting" || source.createdAt !== sourceVersion || !/^[01]{4}$/.test(selection ?? ""))
     throw new HTTPException(409, { message: "The SOAP source changed" });
-  if (!equalHash(receipt.proof, await signReceipt(c, { encounterId, capability: "draft-soap", receipt }, source.complaint, policy.model)))
+  const evidence = await collectSoapEvidence(c, encounterId, source);
+  if (!equalHash(receipt.proof, await signReceipt(c, { encounterId, capability: "draft-soap", receipt }, JSON.stringify([source, evidence]), policy.model)))
     throw new HTTPException(403, { message: "Invalid SOAP draft receipt" });
   return {
     details: { id: receipt.id, provider: policy.kind, model: policy.model, promptVersion: "draft-soap-v1", sourceVersion: source.createdAt },
@@ -731,6 +733,9 @@ clinicalPruneRouter.post("/publish-recovery", staffAccess("DOCTOR"), async (c) =
        (org_id,id,encounter_id,prescription_id,sku_id,language,explanation,approved_by,approved_at)
      SELECT e.org_id,?,e.id,rx.id,l.sku_id,?,?,?,?
      FROM encounters e
+     JOIN patients patient ON patient.org_id=e.org_id AND patient.id=e.patient_id AND patient.synthetic=1
+     JOIN consents care ON care.org_id=e.org_id AND care.encounter_id=e.id AND care.patient_id=e.patient_id
+        AND care.purpose='care' AND care.revoked_at IS NULL
      JOIN continuity_remote_encounters remote ON remote.org_id=e.org_id AND remote.encounter_id=e.id AND remote.clinic_id=e.clinic_id
      JOIN recovery_plans rp ON rp.org_id=e.org_id AND rp.encounter_id=e.id AND rp.clinic_id=e.clinic_id
         AND rp.approved_by=remote.reviewed_by AND rp.expires_on>=?

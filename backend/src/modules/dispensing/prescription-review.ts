@@ -171,7 +171,7 @@ export async function reviewPrescription(
     ) {
       throw new HTTPException(400, { message: "The selected substitution is not equivalent" });
     }
-    if (substituted && !activeEvidence) {
+    if (eligibility.reasonCode === "UNVERIFIED_PAIR" || eligibility.reasonCode === "EVIDENCE_REVOKED") {
       throw new HTTPException(422, { message: "A reviewed catalogue record is required for this substitution" });
     }
     const evidence = evidenceRow;

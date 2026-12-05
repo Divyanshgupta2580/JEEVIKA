@@ -264,17 +264,30 @@ deployment enabled until the replacement passes. If a promoted build fails,
 use a previous compatible Worker version or deploy a verified forward fix.
 Do not restore shared data while writes are active. [Cloudflare D1 commands](https://developers.cloudflare.com/workers/wrangler/commands/d1/) · [Time Travel](https://developers.cloudflare.com/d1/reference/time-travel/)
 
-Clinical PRUNE routes currently use an in-process mock transport on loopback
-in test mode. They have no live-provider path. The doctor workspace supports
-side-by-side symptom and note review, evidence-only SOAP draft completion, and
-mock explanations of eligible signed recovery directions and catalogue
-substitutions. Care consent and clinic scope are checked again before delivery.
+Clinical PRUNE routes use an in-process mock on loopback in test mode. Live
+clinical requests require the controls above and
+`PRUNE_APPROVED_CLINICAL_PAYLOAD_SHA256` on an isolated synthetic staging Worker.
+Set it to the lowercase SHA-256 of one reviewed synthetic request's exact
+serialized provider payload. A different payload requires separate review and
+approval. Keep the provider disabled until the release prerequisites pass.
+
+The doctor workspace supports side-by-side symptom and note review, evidence-only
+SOAP drafts, and explanations of eligible signed recovery directions and
+catalogue substitutions. The Worker rechecks care consent and clinic scope
+before delivery.
 Migration 0026 stores approved recovery explanations separately from original
 directions. Only the reviewing clinician can publish an unmodified issued
 draft, and the synthetic patient portal checks current care, pharmacy and
-remote consent before reading it. This publication path is limited to test
-mode on loopback. Source notes and signed prescriptions stay intact.
-Provider enablement remains a separate release gate.
+remote consent before reading it. Source notes and signed prescriptions stay intact.
+
+For staging staff MFA, provision a staging-only `AUTH_TOTP_ENCRYPTION_KEY`
+Worker Secret containing 32 random bytes encoded as unpadded base64url.
+Use a verified HTTPS `PUBLIC_ORIGIN` and set `WEBAUTHN_RP_ID` to its hostname.
+Verify staff enrollment, a second access method and account recovery before
+turning on `ENFORCE_PRIVILEGED_MFA` and `ENFORCE_STEP_UP`. Legacy plaintext
+TOTP enrollments require supervised re-enrollment. Preserve the encryption key
+with restricted recovery access because restoring the database alone cannot
+recover encrypted TOTP factors.
 
 ### Translation coverage
 
