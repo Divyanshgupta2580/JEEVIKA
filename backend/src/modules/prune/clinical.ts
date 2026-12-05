@@ -133,7 +133,24 @@ function parseReviewDetails(raw: string | null) {
   }
 }
 
-async function readPharmacyPlanEvidence(c: ClinicalContext, encounterId: string) {
+export const soapPharmacySnapshotSql = `COALESCE((
+  SELECT json_group_array(json_array(signedAt, brand, salt, directions))
+  FROM (
+    SELECT rx.signed_at AS signedAt, s.brand, s.salt, l.directions
+    FROM signed_prescriptions rx
+    JOIN prescription_lines l ON l.org_id=rx.org_id AND l.prescription_id=rx.id
+    JOIN sku s ON s.org_id=l.org_id AND s.id=l.sku_id
+    JOIN encounter_permissions ep ON ep.org_id=e.org_id AND ep.encounter_id=e.id
+      AND ep.purpose='pharmacy' AND ep.revoked_at IS NULL
+    WHERE rx.org_id=e.org_id AND rx.clinic_id=e.clinic_id AND rx.encounter_id=e.id
+      AND NOT ${kioskPurposeDenied("e", "pharmacy")}
+    ORDER BY rx.signed_at DESC, rx.id, l.sku_id, l.directions LIMIT 10
+  )
+), '[]')`;
+
+type PharmacyPlanRow = { signedAt: string; brand: string; salt: string; directions: string };
+
+async function readPharmacyPlanRows(c: ClinicalContext, encounterId: string): Promise<PharmacyPlanRow[]> {
   const principal = c.get("principal");
   const { results } = await dbFor(c).statement(
     `SELECT rx.signed_at AS signedAt, s.brand, s.salt, l.directions
@@ -146,7 +163,11 @@ async function readPharmacyPlanEvidence(c: ClinicalContext, encounterId: string)
      WHERE rx.org_id=:org AND rx.clinic_id=? AND e.id=? AND NOT ${kioskPurposeDenied("e", "pharmacy")}
      ORDER BY rx.signed_at DESC, rx.id, l.sku_id, l.directions LIMIT 10`,
     principal.clinicId, encounterId,
-  ).all<{ signedAt: string; brand: string; salt: string; directions: string }>();
+  ).all<PharmacyPlanRow>();
+  return results;
+}
+
+function buildPharmacyPlanEvidence(results: ReadonlyArray<PharmacyPlanRow>) {
   if (results.length === 0) return null;
   const text = results.map((line) => `${line.brand} (${line.directions})`).join("; ");
   const protectedNames = results.flatMap((line) => [line.brand, line.salt]);
@@ -159,7 +180,12 @@ async function readPharmacyPlanEvidence(c: ClinicalContext, encounterId: string)
   };
 }
 
-async function collectSoapEvidence(c: ClinicalContext, encounterId: string, source: EncounterSourceRow): Promise<SoapEvidenceItem[]> {
+async function collectSoapEvidence(
+  c: ClinicalContext,
+  encounterId: string,
+  source: EncounterSourceRow,
+  pharmacyRows?: ReadonlyArray<PharmacyPlanRow>,
+): Promise<SoapEvidenceItem[]> {
   const items: SoapEvidenceItem[] = [];
   if (source.complaint.trim()) {
     items.push({
@@ -210,7 +236,9 @@ async function collectSoapEvidence(c: ClinicalContext, encounterId: string, sour
       });
     }
   }
-  const signedPlan = await readPharmacyPlanEvidence(c, encounterId);
+  const signedPlan = buildPharmacyPlanEvidence(
+    pharmacyRows ?? (await readPharmacyPlanRows(c, encounterId)),
+  );
   if (signedPlan) items.push(signedPlan);
   return items;
 }
@@ -631,12 +659,17 @@ export async function verifyMockSoapReceipt(c: ClinicalContext, encounterId: str
   const [sourceVersion, selection] = receipt.version.split("/");
   if (!source || source.status !== "waiting" || source.createdAt !== sourceVersion || !/^[01]{4}$/.test(selection ?? ""))
     throw new HTTPException(409, { message: "The SOAP source changed" });
-  const evidence = await collectSoapEvidence(c, encounterId, source);
+  const pharmacyRows = await readPharmacyPlanRows(c, encounterId);
+  const evidence = await collectSoapEvidence(c, encounterId, source, pharmacyRows);
   if (!equalHash(receipt.proof, await signReceipt(c, { encounterId, capability: "draft-soap", receipt }, JSON.stringify([source, evidence]), policy.model)))
     throw new HTTPException(403, { message: "Invalid SOAP draft receipt" });
   return {
     details: { id: receipt.id, provider: policy.kind, model: policy.model, promptVersion: "draft-soap-v1", sourceVersion: source.createdAt },
     complaint: source.complaint,
+    sourceLanguage: source.language,
+    pharmacySnapshotJson: JSON.stringify(
+      pharmacyRows.map((row) => [row.signedAt, row.brand, row.salt, row.directions]),
+    ),
   } as const;
 }
 

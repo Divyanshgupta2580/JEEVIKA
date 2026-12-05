@@ -30,7 +30,7 @@ import { patientAuthRouter, patientProfileRouter } from "./modules/patient_auth/
 import { cbcRouter, clinicalAccessEnabled } from "./modules/cbc/routes";
 import { pruneCbcSources } from "./modules/cbc/maintenance";
 import { maritimeRouter } from "./modules/maritime";
-import { verifyMockSoapReceipt } from "./modules/prune/clinical";
+import { soapPharmacySnapshotSql, verifyMockSoapReceipt } from "./modules/prune/clinical";
 import { staffSessionRouter } from "./modules/staff-sessions";
 import { pruneRouter } from "./modules/prune";
 import { procurementHandoffs } from "./modules/dispensing/procurement";
@@ -817,13 +817,20 @@ export function createIntegrationApp() {
         `INSERT INTO clinical_reviews(org_id,encounter_id,revision,actor_id,reviewed_at,note,details_json)
       SELECT e.org_id,e.id,?,?,?, ?,COALESCE(?,last.details_json,'{}')
       FROM encounters e
+      JOIN patients pat ON pat.org_id=e.org_id AND pat.id=e.patient_id
       JOIN consents c ON c.org_id=e.org_id AND c.encounter_id=e.id AND c.purpose='care' AND c.revoked_at IS NULL
       LEFT JOIN clinical_reviews last ON last.org_id=e.org_id AND last.encounter_id=e.id
         AND last.revision=(SELECT MAX(r.revision) FROM clinical_reviews r WHERE r.org_id=e.org_id AND r.encounter_id=e.id)
       WHERE e.org_id=:org AND e.clinic_id=? AND e.id=?
         AND ((e.status='waiting' AND last.revision IS NULL) OR e.status='reviewed')
         AND last.revision IS ?
-        AND (? IS NULL OR (e.created_at=? AND e.chief_complaint=? AND last.revision IS NULL))
+        AND (? = 0 OR (
+          e.status='waiting' AND last.revision IS NULL
+          AND (e.reviewed_by IS NULL OR e.reviewed_by=?)
+          AND e.created_at=? AND e.chief_complaint=?
+          AND pat.synthetic=1 AND pat.language=?
+          AND ${soapPharmacySnapshotSql} = json(?)
+        ))
       RETURNING revision,details_json`,
         (input.expectedRevision ?? 0) + 1,
         p.userId,
@@ -833,9 +840,12 @@ export function createIntegrationApp() {
         p.clinicId,
         id,
         input.expectedRevision ?? null,
-        mockDraft?.details.sourceVersion ?? null,
-        mockDraft?.details.sourceVersion ?? null,
-        mockDraft?.complaint ?? null,
+        mockDraft ? 1 : 0,
+        p.userId,
+        mockDraft?.details.sourceVersion ?? "",
+        mockDraft?.complaint ?? "",
+        mockDraft?.sourceLanguage ?? "",
+        mockDraft?.pharmacySnapshotJson ?? "[]",
       )
       .first<{ revision: number; details_json: string }>();
     if (!result)

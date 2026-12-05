@@ -5,6 +5,7 @@ import { principalRoles } from "../../../packages/shared/roles";
 import {
   deriveDeviceMetadata,
   parseAmr,
+  PRIVILEGED_STAFF_ROLES,
   resolveWebAuthnPolicy,
   STEP_UP_TTL_MS,
   toBase64Url,
@@ -750,6 +751,29 @@ webAuthnRouter.post("/credentials/:id/revoke", staffAccess(...allStaffRoles), as
     throw new HTTPException(403, { message: "Complete step-up authentication before revoking a passkey" });
   }
   const db = tenantDb({ db: c.env.DB, orgId: principal.orgId });
+  if (c.env.ENFORCE_PRIVILEGED_MFA === "true" && PRIVILEGED_STAFF_ROLES.has(principal.role)) {
+    const [otherPasskeys, totpFactor] = await Promise.all([
+      db
+        .statement(
+          `SELECT COUNT(*) AS count FROM webauthn_credentials
+           WHERE org_id = :org AND account_kind = 'staff' AND account_id = ? AND id <> ? AND revoked_at IS NULL`,
+          principal.userId,
+          credentialId,
+        )
+        .first<{ count: number }>(),
+      db
+        .statement(
+          "SELECT verified FROM staff_mfa_factors WHERE org_id = :org AND user_id = ?",
+          principal.userId,
+        )
+        .first<{ verified: number }>(),
+    ]);
+    if ((otherPasskeys?.count ?? 0) === 0 && totpFactor?.verified !== 1) {
+      throw new HTTPException(403, {
+        message: "Privileged accounts cannot revoke their sole MFA factor while privileged MFA is enforced",
+      });
+    }
+  }
   const nowIso = new Date().toISOString();
   const res = await db
     .statement(

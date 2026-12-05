@@ -10,7 +10,7 @@ import { equalHash, passwordHash, tokenHash } from "../security";
 import { staffAccess, staffBody } from "../staff-access";
 import { staffCookieOriginAllowed, writeStaffCookie } from "../staff-cookie";
 import { hasActiveStepUp } from "../staff-session";
-import { openTotpSecret } from "../totp-storage";
+import { openTotpSecretWithStatus, sealTotpSecret } from "../totp-storage";
 
 const roles = principalRoles.filter((role) => role !== "PATIENT");
 const referencePattern = /^[0-9a-f]{64}$/;
@@ -98,16 +98,20 @@ async function authorizeSessionDestruction(
     if (!body.totpCode) {
       throw new HTTPException(403, { message: "MFA or step-up verification required" });
     }
-    const secret = await openTotpSecret(c.env, principal.orgId, principal.userId, mfa.secret_b32);
-    const check = await verifyTotpCode(secret, body.totpCode, Date.now(), mfa.last_step);
+    const opened = await openTotpSecretWithStatus(c.env, principal.orgId, principal.userId, mfa.secret_b32);
+    const check = await verifyTotpCode(opened.secret, body.totpCode, Date.now(), mfa.last_step);
     if (!check.valid || check.matchedStep === null) {
       throw new HTTPException(403, { message: "Invalid or replayed authenticator code" });
     }
+    const nextSecret = opened.needsReseal
+      ? await sealTotpSecret(c.env, principal.orgId, principal.userId, opened.secret)
+      : mfa.secret_b32;
     const bumped = await db
       .statement(
-        `UPDATE staff_mfa_factors SET last_step = ?
+        `UPDATE staff_mfa_factors SET last_step = ?, secret_b32 = ?
          WHERE org_id = :org AND user_id = ? AND verified = 1 AND secret_b32 = ? AND last_step < ?`,
         check.matchedStep,
+        nextSecret,
         principal.userId,
         mfa.secret_b32,
         check.matchedStep,

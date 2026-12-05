@@ -1,4 +1,4 @@
-import { openTotpSecret, sealTotpSecret } from "../totp-storage";
+import { openTotpSecret, openTotpSecretWithStatus, sealTotpSecret } from "../totp-storage";
 import { Hono, type Context } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
@@ -214,22 +214,27 @@ staffMfaRouter.post("/mfa/totp/confirm", staffAccess(...allStaffRoles), async (c
   if (!factor || factor.verified === 1) {
     throw new HTTPException(409, { message: "No pending MFA enrollment to confirm" });
   }
-  const check = await verifyTotpCode(await openTotpSecret(c.env, principal.orgId, principal.userId, factor.secret_b32), code, Date.now(), factor.last_step);
+  const opened = await openTotpSecretWithStatus(c.env, principal.orgId, principal.userId, factor.secret_b32);
+  const check = await verifyTotpCode(opened.secret, code, Date.now(), factor.last_step);
   if (!check.valid || check.matchedStep === null) {
     throw new HTTPException(403, { message: "Invalid or replayed authenticator code" });
   }
+  const activeSecret = opened.needsReseal
+    ? await sealTotpSecret(c.env, principal.orgId, principal.userId, opened.secret)
+    : factor.secret_b32;
   const now = new Date();
   const stepUpUntil = new Date(now.getTime() + STEP_UP_TTL_MS).toISOString();
   const currentHash = sessionAuth?.tokenHash ?? "";
   const writes = await db.batch([
     db.statement(
-      `UPDATE staff_mfa_factors SET verified = 1, last_step = ?, verified_at = ?
+      `UPDATE staff_mfa_factors SET verified = 1, last_step = ?, verified_at = ?, secret_b32 = ?
        WHERE org_id = :org AND user_id = ? AND verified = 0 AND secret_b32 = ?
          AND EXISTS (SELECT 1 FROM sessions
            WHERE sessions.org_id = staff_mfa_factors.org_id
              AND sessions.user_id = staff_mfa_factors.user_id AND token_hash = ? AND expires_at > ?)`,
       check.matchedStep,
       now.toISOString(),
+      activeSecret,
       principal.userId,
       factor.secret_b32,
       currentHash,
@@ -302,20 +307,29 @@ staffMfaRouter.post("/mfa/verify", async (c) => {
   }
 
   let usedMethod: "totp" | "recovery" | null = null;
+  let activeFactorValue = factor.secret_b32;
   if (/^\d{6}$/.test(input.code)) {
-    const totp = await verifyTotpCode(await openTotpSecret(c.env, input.orgId, challenge.account_id, factor.secret_b32), input.code, now.getTime(), factor.last_step);
+    const opened = await openTotpSecretWithStatus(c.env, input.orgId, challenge.account_id, factor.secret_b32);
+    const totp = await verifyTotpCode(opened.secret, input.code, now.getTime(), factor.last_step);
     if (totp.valid && totp.matchedStep !== null) {
+      const nextSecret = opened.needsReseal
+        ? await sealTotpSecret(c.env, input.orgId, challenge.account_id, opened.secret)
+        : factor.secret_b32;
       const updated = await db
         .statement(
-          `UPDATE staff_mfa_factors SET last_step = ?
+          `UPDATE staff_mfa_factors SET last_step = ?, secret_b32 = ?
            WHERE org_id = :org AND user_id = ? AND verified = 1 AND secret_b32 = ? AND last_step < ?`,
           totp.matchedStep,
+          nextSecret,
           challenge.account_id,
           factor.secret_b32,
           totp.matchedStep,
         )
         .run();
-      if (updated.meta.changes === 1) usedMethod = "totp";
+      if (updated.meta.changes === 1) {
+        usedMethod = "totp";
+        activeFactorValue = nextSecret;
+      }
     }
   } else if (await consumeRecoveryCode(db, challenge.account_id, factor, input.code)) {
     usedMethod = "recovery";
@@ -368,7 +382,7 @@ staffMfaRouter.post("/mfa/verify", async (c) => {
       JSON.stringify(amr),
       stepUpUntil,
       user.id,
-      factor.secret_b32,
+      activeFactorValue,
     )
     .run();
   if (issued.meta.changes !== 1) {
@@ -406,6 +420,21 @@ staffMfaRouter.post("/mfa/disable", staffAccess(...allStaffRoles), async (c: Sta
     )
     .first<MfaFactorRow>();
   if (!factor) throw new HTTPException(404, { message: "MFA is not configured" });
+
+  if (c.env.ENFORCE_PRIVILEGED_MFA === "true" && PRIVILEGED_STAFF_ROLES.has(principal.role)) {
+    const passkeys = await db
+      .statement(
+        `SELECT COUNT(*) AS count FROM webauthn_credentials
+         WHERE org_id = :org AND account_kind = 'staff' AND account_id = ? AND revoked_at IS NULL`,
+        principal.userId,
+      )
+      .first<{ count: number }>();
+    if ((passkeys?.count ?? 0) === 0) {
+      throw new HTTPException(403, {
+        message: "Privileged accounts cannot disable MFA without an active passkey while privileged MFA is enforced",
+      });
+    }
+  }
 
   if (!hasActiveStepUp(sessionAuth)) {
     if (!body.totpCode) {
@@ -466,15 +495,20 @@ staffMfaRouter.post("/step-up", staffAccess(...allStaffRoles), async (c: StaffCo
     if (!factor || factor.verified !== 1) {
       throw new HTTPException(403, { message: "TOTP factor is not active on this account" });
     }
-    const check = await verifyTotpCode(await openTotpSecret(c.env, principal.orgId, principal.userId, factor.secret_b32), input.code, Date.now(), factor.last_step);
+    const opened = await openTotpSecretWithStatus(c.env, principal.orgId, principal.userId, factor.secret_b32);
+    const check = await verifyTotpCode(opened.secret, input.code, Date.now(), factor.last_step);
     if (!check.valid || check.matchedStep === null) {
       throw new HTTPException(403, { message: "Invalid or replayed authenticator code" });
     }
+    const nextSecret = opened.needsReseal
+      ? await sealTotpSecret(c.env, principal.orgId, principal.userId, opened.secret)
+      : factor.secret_b32;
     const updated = await db
       .statement(
-        `UPDATE staff_mfa_factors SET last_step = ?
+        `UPDATE staff_mfa_factors SET last_step = ?, secret_b32 = ?
          WHERE org_id = :org AND user_id = ? AND verified = 1 AND secret_b32 = ? AND last_step < ?`,
         check.matchedStep,
+        nextSecret,
         principal.userId,
         factor.secret_b32,
         check.matchedStep,

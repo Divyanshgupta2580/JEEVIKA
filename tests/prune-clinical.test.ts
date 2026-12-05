@@ -757,3 +757,164 @@ it("serves clinician-reviewed multilingual recovery template fallback when AI is
     explanations: [{ explanation: fallback.translation }],
   });
 });
+
+it("rejects stale SOAP draft receipts when preloaded waiting pharmacy evidence changes before or during review write", async () => {
+  const now = new Date().toISOString();
+  const encounterRow = fixture.db.raw
+    .prepare(
+      "SELECT clinic_id FROM encounters WHERE org_id = 'demo' AND id = ?",
+    )
+    .get(encounterId) as { clinic_id: string };
+  fixture.db.raw
+    .prepare(
+      `INSERT INTO sku (org_id, id, brand, salt, strength_mg, form, nti, schedule_h, gst_bps)
+       VALUES ('demo', 'sku-wait-rx', 'AmoxyDemo 500', 'Amoxicillin', 500, 'tablet', 0, 0, 500)`,
+    )
+    .run();
+  fixture.db.raw
+    .prepare(
+      `INSERT INTO encounter_permissions (org_id, encounter_id, purpose, granted_at, actor_id)
+       VALUES ('demo', ?, 'pharmacy', ?, 'doctor')`,
+    )
+    .run(encounterId, now);
+  // Simulate an unusual preloaded waiting encounter that already holds signed pharmacy evidence.
+  fixture.db.raw
+    .prepare(
+      "UPDATE encounters SET status = 'reviewed' WHERE org_id = 'demo' AND id = ?",
+    )
+    .run(encounterId);
+  fixture.db.raw
+    .prepare(
+      `INSERT INTO signed_prescriptions
+         (org_id, id, encounter_id, clinic_id, signed_by, signed_at, signature_hash, note, allergies_json, clinical_snapshot_json)
+       VALUES ('demo', 'rx-wait-1', ?, ?, 'doctor', ?, 'hash-wait-1', 'Preloaded waiting Rx', '[]', NULL)`,
+    )
+    .run(encounterId, encounterRow.clinic_id, now);
+  fixture.db.raw
+    .prepare(
+      "UPDATE encounters SET status = 'waiting' WHERE org_id = 'demo' AND id = ?",
+    )
+    .run(encounterId);
+  fixture.db.raw
+    .prepare(
+      `INSERT INTO prescription_lines
+         (org_id, id, prescription_id, sku_id, units, course_end, directions, allow_equivalent)
+       VALUES ('demo', 'line-wait-1', 'rx-wait-1', 'sku-wait-rx', 10, '2099-12-31', '1 tab BD x 5 days', 1)`,
+    )
+    .run();
+
+  const transport = {
+    fetch: vi.fn(async (request: Request) => {
+      const payload = await request.text();
+      expect(payload).toContain("signedPlan");
+      expect(payload).not.toContain("AmoxyDemo 500");
+      return completion({
+        subjective: ["intake"],
+        objective: [],
+        assessment: [],
+        plan: ["signedPlan"],
+      });
+    }),
+  };
+
+  const drafted = await call("draft-soap", transport);
+  expect(drafted.status).toBe(200);
+  const soap =
+    (await drafted.json()) as import("../packages/shared/prune-clinical").ClinicalSoap;
+  expect(soap.plan).toMatchObject({
+    text: "AmoxyDemo 500 (1 tab BD x 5 days)",
+    source: {
+      encounterId,
+      field: "signedDirections",
+      version: now,
+    },
+  });
+
+  // Case 1: Concurrent pharmacy withdrawal right before atomic INSERT INTO clinical_reviews
+  // passes verifyMockSoapReceipt() and must still be rejected atomically inside the SQL write.
+  const originalPrepare = fixture.db.prepare.bind(fixture.db);
+  let injectedWithdrawal = false;
+  vi.spyOn(fixture.db, "prepare").mockImplementation((sql: string) => {
+    if (!injectedWithdrawal && sql.includes("INSERT INTO clinical_reviews")) {
+      injectedWithdrawal = true;
+      fixture.db.raw
+        .prepare(
+          `UPDATE encounter_permissions SET revoked_at = ?
+           WHERE org_id = 'demo' AND encounter_id = ? AND purpose = 'pharmacy'`,
+        )
+        .run(new Date().toISOString(), encounterId);
+    }
+    return originalPrepare(sql);
+  });
+
+  const racedReview = await fixture.request(
+    `/encounters/${encounterId}/review`,
+    {
+      token: doctor,
+      method: "POST",
+      body: {
+        note: "Clinician review submitted while pharmacy consent just withdrew.",
+        mockSoapReceipt: soap.receipt,
+      },
+    },
+  );
+  vi.restoreAllMocks();
+  expect(injectedWithdrawal).toBe(true);
+  expect(racedReview.status).toBe(409);
+  expect(
+    fixture.db.raw
+      .prepare(
+        "SELECT COUNT(*) AS n FROM clinical_reviews WHERE org_id = 'demo' AND encounter_id = ?",
+      )
+      .get(encounterId),
+  ).toEqual({ n: 0 });
+
+  // Case 2: Re-using a stale draft receipt after pharmacy evidence changed earlier is also rejected cleanly.
+  const staleReview = await fixture.request(
+    `/encounters/${encounterId}/review`,
+    {
+      token: doctor,
+      method: "POST",
+      body: {
+        note: "Clinician review with stale pharmacy receipt.",
+        mockSoapReceipt: soap.receipt,
+      },
+    },
+  );
+  expect([403, 409]).toContain(staleReview.status);
+  expect(
+    fixture.db.raw
+      .prepare(
+        "SELECT COUNT(*) AS n FROM clinical_reviews WHERE org_id = 'demo' AND encounter_id = ?",
+      )
+      .get(encounterId),
+  ).toEqual({ n: 0 });
+
+  // Re-drafting after pharmacy withdrawal excludes signedPlan and commits cleanly on sign-off.
+  const redrafted = await call("draft-soap", {
+    fetch: vi.fn(async () =>
+      completion({
+        subjective: ["intake"],
+        objective: [],
+        assessment: [],
+        plan: [],
+      }),
+    ),
+  });
+  expect(redrafted.status).toBe(200);
+  const freshSoap =
+    (await redrafted.json()) as import("../packages/shared/prune-clinical").ClinicalSoap;
+  expect(freshSoap.plan).toBeNull();
+  expect(
+    (
+      await fixture.request(`/encounters/${encounterId}/review`, {
+        token: doctor,
+        method: "POST",
+        body: {
+          note: "Clinician review with refreshed grounded SOAP snapshot.",
+          mockSoapReceipt: freshSoap.receipt,
+        },
+      })
+    ).status,
+  ).toBe(200);
+});

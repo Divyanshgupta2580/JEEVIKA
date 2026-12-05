@@ -49,7 +49,10 @@ function base64UrlToBytes(input: string): Uint8Array {
   return Uint8Array.from(bin, (ch) => ch.charCodeAt(0));
 }
 
-async function createSyntheticPasskey(rpId: string) {
+async function createSyntheticPasskey(
+  rpId: string,
+  options: { flags?: number; signCount?: number } = {},
+) {
   const pair = await crypto.subtle.generateKey(
     { name: "ECDSA", namedCurve: "P-256" },
     true,
@@ -76,7 +79,15 @@ async function createSyntheticPasskey(rpId: string) {
   const rpHash = new Uint8Array(
     await crypto.subtle.digest("SHA-256", encoder.encode(rpId)),
   );
-  const flagsAndCount = Uint8Array.from([0x45, 0, 0, 0, 1]); // UP | UV | AT, signCount=1
+  const initialFlags = options.flags ?? 0x45; // UP | UV | AT by default
+  const initialCount = options.signCount ?? 1;
+  const flagsAndCount = Uint8Array.from([
+    initialFlags,
+    (initialCount >>> 24) & 0xff,
+    (initialCount >>> 16) & 0xff,
+    (initialCount >>> 8) & 0xff,
+    initialCount & 0xff,
+  ]);
   const aaguid = new Uint8Array(16);
   const lenBytes = Uint8Array.from([
     (credentialBytes.length >> 8) & 0xff,
@@ -107,6 +118,7 @@ async function createSyntheticPasskey(rpId: string) {
       origin: string,
       signCount: number,
       uv = true,
+      flagsOverride?: number,
     ) {
       const clientDataJSON = toBase64Url(
         encoder.encode(
@@ -118,7 +130,7 @@ async function createSyntheticPasskey(rpId: string) {
           }),
         ),
       );
-      const flag = uv ? 0x05 : 0x01;
+      const flag = flagsOverride ?? (uv ? 0x05 : 0x01);
       const counter = new Uint8Array(4);
       new DataView(counter.buffer).setUint32(0, signCount, false);
       const authenticatorData = concatBytes(
@@ -801,5 +813,279 @@ describe("AG-05 authentication & credential security controls", () => {
       env,
     );
     expect(socketCheck.status).not.toBe(101);
+  });
+
+  it("supports TOTP encryption-key rotation, synchronized passkeys (BE/BS + signCount=0), and privileged MFA sole-factor retention", async () => {
+    const key1 = toBase64Url(crypto.getRandomValues(new Uint8Array(32)));
+    const key2 = toBase64Url(crypto.getRandomValues(new Uint8Array(32)));
+    const adminLogin = loginResponseSchema.parse(
+      await (
+        await req("/auth/login", {
+          body: {
+            orgId: "demo",
+            email: "admin@demo.test",
+            password: demoPassword,
+          },
+          envOverrides: { AUTH_TOTP_ENCRYPTION_KEY: key1 },
+        })
+      ).json(),
+    );
+
+    const enrolled = (await (
+      await req("/auth/mfa/totp/enroll", {
+        token: adminLogin.token,
+        body: { password: demoPassword },
+        envOverrides: { AUTH_TOTP_ENCRYPTION_KEY: key1 },
+      })
+    ).json()) as { secret: string };
+    const step0 = Math.floor(Date.now() / 30_000);
+    expect(
+      (
+        await req("/auth/mfa/totp/confirm", {
+          token: adminLogin.token,
+          body: { code: await generateTotpForStep(enrolled.secret, step0) },
+          envOverrides: { AUTH_TOTP_ENCRYPTION_KEY: key1 },
+        })
+      ).status,
+    ).toBe(200);
+    const beforeRotation = db.raw
+      .prepare(
+        "SELECT secret_b32 FROM staff_mfa_factors WHERE org_id = 'demo' AND user_id = 'admin'",
+      )
+      .get() as { secret_b32: string };
+
+    // Privileged admin cannot disable sole MFA factor when ENFORCE_PRIVILEGED_MFA="true".
+    expect(
+      (
+        await req("/auth/mfa/disable", {
+          token: adminLogin.token,
+          body: {},
+          envOverrides: {
+            AUTH_TOTP_ENCRYPTION_KEY: key1,
+            ENFORCE_PRIVILEGED_MFA: "true",
+          },
+        })
+      ).status,
+    ).toBe(403);
+
+    // Without previous key, rotated key2 alone rejects old v1 ciphertext (fail-closed 503).
+    const mfaChal = mfaChallengeResponseSchema.parse(
+      await (
+        await req("/auth/login", {
+          body: {
+            orgId: "demo",
+            email: "admin@demo.test",
+            password: demoPassword,
+          },
+          envOverrides: { AUTH_TOTP_ENCRYPTION_KEY: key2 },
+        })
+      ).json(),
+    );
+    const step1 = step0 + 1;
+    db.raw
+      .prepare(
+        "UPDATE staff_mfa_factors SET last_step = ? WHERE org_id = 'demo' AND user_id = 'admin'",
+      )
+      .run(step0 - 1);
+    expect(
+      (
+        await req("/auth/mfa/verify", {
+          body: {
+            orgId: "demo",
+            challengeId: mfaChal.challengeId,
+            code: await generateTotpForStep(enrolled.secret, step0),
+          },
+          envOverrides: { AUTH_TOTP_ENCRYPTION_KEY: key2 },
+        })
+      ).status,
+    ).toBe(503);
+
+    // With AUTH_TOTP_ENCRYPTION_KEY_PREVIOUS=key1, verification succeeds and re-seals under key2.
+    const rotatedLogin = await req("/auth/mfa/verify", {
+      body: {
+        orgId: "demo",
+        challengeId: mfaChal.challengeId,
+        code: await generateTotpForStep(enrolled.secret, step0),
+      },
+      envOverrides: {
+        AUTH_TOTP_ENCRYPTION_KEY: key2,
+        AUTH_TOTP_ENCRYPTION_KEY_PREVIOUS: key1,
+      },
+    });
+    expect(rotatedLogin.status).toBe(200);
+    const rotatedSession = loginResponseSchema.parse(await rotatedLogin.json());
+    const afterRotation = db.raw
+      .prepare(
+        "SELECT secret_b32 FROM staff_mfa_factors WHERE org_id = 'demo' AND user_id = 'admin'",
+      )
+      .get() as { secret_b32: string };
+    expect(afterRotation.secret_b32).toMatch(/^v1\./);
+    expect(afterRotation.secret_b32).not.toBe(beforeRotation.secret_b32);
+
+    // Subsequent step-up works using key2 alone once key1 is retired.
+    db.raw
+      .prepare(
+        "UPDATE staff_mfa_factors SET last_step = ? WHERE org_id = 'demo' AND user_id = 'admin'",
+      )
+      .run(step0);
+    expect(
+      (
+        await req("/auth/step-up", {
+          token: rotatedSession.token,
+          body: {
+            method: "totp",
+            code: await generateTotpForStep(enrolled.secret, step1),
+          },
+          envOverrides: { AUTH_TOTP_ENCRYPTION_KEY: key2 },
+        })
+      ).status,
+    ).toBe(200);
+
+    // Synchronized passkey compatibility: BE=1, BS=1, signCount=0 register/login/step-up; invalid BS=1, BE=0 rejected.
+    const syncedRegOpts = (await (
+      await req("/auth/webauthn/register/options", {
+        token: rotatedSession.token,
+        body: { deviceLabel: "iCloud Synced Passkey" },
+      })
+    ).json()) as {
+      challengeId: string;
+      options: { challenge: string; rp: { id: string } };
+    };
+
+    const invalidBackupFlags = await createSyntheticPasskey(
+      syncedRegOpts.options.rp.id,
+      {
+        flags: 0x55, // UP|UV|BS|AT without BE (invalid per W3C WebAuthn)
+        signCount: 0,
+      },
+    );
+    expect(
+      (
+        await req("/auth/webauthn/register/verify", {
+          token: rotatedSession.token,
+          body: {
+            challengeId: syncedRegOpts.challengeId,
+            credentialId: invalidBackupFlags.credentialId,
+            clientDataJSON: toBase64Url(
+              encoder.encode(
+                JSON.stringify({
+                  type: "webauthn.create",
+                  challenge: syncedRegOpts.options.challenge,
+                  origin,
+                  crossOrigin: false,
+                }),
+              ),
+            ),
+            attestationObject: invalidBackupFlags.attestationObject,
+            deviceLabel: "Invalid Synced Key",
+          },
+        })
+      ).status,
+    ).toBe(400);
+
+    const syncedKey = await createSyntheticPasskey(
+      syncedRegOpts.options.rp.id,
+      {
+        flags: 0x5d, // UP | UV | BE | BS | AT, constant signCount = 0
+        signCount: 0,
+      },
+    );
+    expect(
+      (
+        await req("/auth/webauthn/register/verify", {
+          token: rotatedSession.token,
+          body: {
+            challengeId: syncedRegOpts.challengeId,
+            credentialId: syncedKey.credentialId,
+            clientDataJSON: toBase64Url(
+              encoder.encode(
+                JSON.stringify({
+                  type: "webauthn.create",
+                  challenge: syncedRegOpts.options.challenge,
+                  origin,
+                  crossOrigin: false,
+                }),
+              ),
+            ),
+            attestationObject: syncedKey.attestationObject,
+            deviceLabel: "iCloud Synced Passkey",
+            transports: ["internal", "hybrid"],
+          },
+        })
+      ).status,
+    ).toBe(201);
+
+    const syncedAuthOpts = (await (
+      await req("/auth/webauthn/authenticate/options", {
+        body: { orgId: "demo", email: "admin@demo.test" },
+      })
+    ).json()) as { challengeId: string; options: { challenge: string } };
+    const syncedLogin = await req("/auth/webauthn/authenticate/verify", {
+      body: {
+        orgId: "demo",
+        challengeId: syncedAuthOpts.challengeId,
+        ...(await syncedKey.signAssertion(
+          syncedAuthOpts.options.challenge,
+          origin,
+          0,
+          true,
+          0x1d, // UP | UV | BE | BS, signCount = 0
+        )),
+      },
+    });
+    expect(syncedLogin.status).toBe(200);
+    const syncedSession = loginResponseSchema.parse(await syncedLogin.json());
+
+    // Now disable TOTP (allowed because active passkey remains); trigger revokes existing sessions cleanly.
+    expect(
+      (
+        await req("/auth/mfa/disable", {
+          token: syncedSession.token,
+          body: {},
+          envOverrides: {
+            AUTH_TOTP_ENCRYPTION_KEY: key2,
+            ENFORCE_PRIVILEGED_MFA: "true",
+          },
+        })
+      ).status,
+    ).toBe(200);
+    expect((await req("/auth/me", { token: syncedSession.token })).status).toBe(
+      401,
+    );
+
+    // Re-authenticate with synced passkey, then verify sole remaining passkey cannot be revoked under ENFORCE_PRIVILEGED_MFA.
+    const syncedAuthOpts2 = (await (
+      await req("/auth/webauthn/authenticate/options", {
+        body: { orgId: "demo", email: "admin@demo.test" },
+      })
+    ).json()) as { challengeId: string; options: { challenge: string } };
+    const syncedLogin2 = await req("/auth/webauthn/authenticate/verify", {
+      body: {
+        orgId: "demo",
+        challengeId: syncedAuthOpts2.challengeId,
+        ...(await syncedKey.signAssertion(
+          syncedAuthOpts2.options.challenge,
+          origin,
+          0,
+          true,
+          0x1d,
+        )),
+      },
+      envOverrides: { ENFORCE_PRIVILEGED_MFA: "true" },
+    });
+    expect(syncedLogin2.status).toBe(200);
+    const syncedSession2 = loginResponseSchema.parse(await syncedLogin2.json());
+    expect(
+      (
+        await req(
+          `/auth/webauthn/credentials/${encodeURIComponent(syncedKey.credentialId)}/revoke`,
+          {
+            token: syncedSession2.token,
+            body: {},
+            envOverrides: { ENFORCE_PRIVILEGED_MFA: "true" },
+          },
+        )
+      ).status,
+    ).toBe(403);
   });
 });

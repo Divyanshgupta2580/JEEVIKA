@@ -282,6 +282,19 @@ remote consent before reading it. Source notes and signed prescriptions stay int
 
 For staging staff MFA, provision a staging-only `AUTH_TOTP_ENCRYPTION_KEY`
 Worker Secret containing 32 random bytes encoded as unpadded base64url.
+When rotating the primary secret without interrupting enrolled staff, set
+`AUTH_TOTP_ENCRYPTION_KEY_PREVIOUS` to the retired key(s) (comma-separated
+32-byte base64url secrets); verified TOTP checks automatically re-seal older
+factors under the current primary key. Retain `AUTH_TOTP_ENCRYPTION_KEY_PREVIOUS`
+until all active factors have rotated or undergone supervised re-enrollment.
+Password hashing retains `100,000`-iteration PBKDF2-HMAC-SHA256 with per-account
+random 128-bit salts because Cloudflare Workers WebCrypto caps native PBKDF2
+iterations at `100,000` (while Argon2id/JS 600k exceeds the free Worker `10 ms` CPU
+limit), layered with DB rate-limiting, 12–128 character patient passwords, TOTP
+MFA, and WebAuthn passkeys. Synchronized passkeys (`BE`/`BS` flags and `signCount = 0`)
+are validated in W3C WebAuthn crypto paths locally; physical Apple iCloud Keychain /
+Google Password Manager verification stays deferred until hosted HTTPS staging and
+real device checks.
 Use a verified HTTPS `PUBLIC_ORIGIN` and set `WEBAUTHN_RP_ID` to its hostname.
 Verify staff enrollment, a second access method and account recovery before
 turning on `ENFORCE_PRIVILEGED_MFA` and `ENFORCE_STEP_UP`. Legacy plaintext

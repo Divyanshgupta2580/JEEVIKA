@@ -26,6 +26,7 @@ export type Env = {
   ENFORCE_PRIVILEGED_MFA?: string;
   ENFORCE_STEP_UP?: string;
   AUTH_TOTP_ENCRYPTION_KEY?: string;
+  AUTH_TOTP_ENCRYPTION_KEY_PREVIOUS?: string;
   PLATFORM_SUPER_ADMINS?: string;
   ORGANIZATION_OWNERS?: string;
   PRUNE_API_KEY?: string;
