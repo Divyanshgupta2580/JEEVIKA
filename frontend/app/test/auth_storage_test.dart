@@ -1,4 +1,6 @@
+import "dart:async";
 import "dart:convert";
+import "package:flutter_riverpod/flutter_riverpod.dart";
 import "package:flutter_secure_storage/flutter_secure_storage.dart";
 import "package:flutter_test/flutter_test.dart";
 import "package:http/http.dart" as http;
@@ -6,9 +8,54 @@ import "package:http/testing.dart";
 import "package:shared_preferences/shared_preferences.dart";
 import "package:kiosk_app/features/auth/data/models/auth_models.dart";
 import "package:kiosk_app/features/auth/data/repositories/auth_repository.dart";
+import "package:kiosk_app/features/auth/presentation/providers/auth_provider.dart";
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  test("schedules long patient sessions within browser timer limits", () async {
+    SharedPreferences.setMockInitialValues({});
+    final expiry = DateTime.now().add(const Duration(days: 30));
+    final timers = <Duration>[];
+    await runZoned(
+      () => http.runWithClient(
+        () async {
+          final container = ProviderContainer();
+          try {
+            final auth = container.read(authProvider.notifier);
+            expect(await auth.login("synthetic-account", "fixture"), isTrue);
+            final state = container.read(authProvider);
+            expect(state.session?.expiresAt, expiry);
+            expect(state.isAuthenticated, isTrue);
+            expect(
+              timers.where((duration) => duration > const Duration(hours: 23)),
+              [const Duration(days: 1)],
+            );
+          } finally {
+            container.dispose();
+          }
+        },
+        () => MockClient(
+          (_) async => http.Response(
+            jsonEncode({
+              "success": true,
+              "token": "synthetic-session",
+              "patientId": "synthetic-patient",
+              "expiresAt": expiry.toIso8601String(),
+              "patient": {"id": "synthetic-patient"},
+            }),
+            200,
+          ),
+        ),
+      ),
+      zoneSpecification: ZoneSpecification(
+        createTimer: (self, parent, zone, duration, callback) {
+          timers.add(duration);
+          return parent.createTimer(zone, duration, callback);
+        },
+      ),
+    );
+  });
 
   test(
     "removes obsolete session data and keeps new credentials out of preferences",

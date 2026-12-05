@@ -66,12 +66,21 @@ class AuthNotifier extends StateNotifier<AuthState> {
     _expiry?.cancel();
     state = AuthState(session: session);
     final expiry = session?.expiresAt;
-    if (expiry != null) {
-      _expiry = Timer(
-        expiry.difference(DateTime.now()),
-        () => unawaited(logout()),
-      );
+    if (expiry != null) _scheduleExpiry(expiry);
+  }
+
+  void _scheduleExpiry(DateTime expiry) {
+    final remaining = expiry.difference(DateTime.now());
+    if (remaining <= Duration.zero) {
+      unawaited(logout());
+      return;
     }
+    // Browser timers cannot represent a full 30-day patient session.
+    const maxDelay = Duration(days: 1);
+    _expiry = Timer(
+      remaining > maxDelay ? maxDelay : remaining,
+      () => _scheduleExpiry(expiry),
+    );
   }
 
   Future<bool> login(String identifier, String password) async {
