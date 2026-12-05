@@ -325,14 +325,6 @@ class _LoginScreenState extends ConsumerState<LoginScreen> with SingleTickerProv
                         ],
                       ),
                     ),
-                    TextButton(
-                      onPressed: () => _handleLogin(identifier: "pat-048291", password: "demo"),
-                      style: TextButton.styleFrom(
-                        foregroundColor: AppColors.primary,
-                        visualDensity: VisualDensity.compact,
-                      ),
-                      child: Text(l10n.t("Launch"), style: const TextStyle(fontWeight: FontWeight.w800)),
-                    ),
                   ],
                 ),
               ),

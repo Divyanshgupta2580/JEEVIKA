@@ -242,6 +242,7 @@ void main() {
       await testScreen(tester, const LoginScreen());
       expect(find.text("Integrated Ayush & Modern Care · Patient Portal"), findsOneWidget);
       expect(find.text("Instant Demo Patient"), findsOneWidget);
+      expect(find.text("Launch"), findsNothing);
     });
 
     testWidgets("SignupScreen renders on 360px width with no overflow", (tester) async {
