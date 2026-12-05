@@ -1,4 +1,4 @@
-import jeevikaLogo from "@/assets/jeevika-logo-480.webp";
+import jeevikaLogo from "@/assets/jeevika-logo.webp";
 import { Link } from "react-router-dom";
 import { useScrollToPublicSection } from "./shared";
 

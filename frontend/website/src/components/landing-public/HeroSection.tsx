@@ -1,7 +1,4 @@
 import { ArrowRight } from "lucide-react";
-import hero480 from "@/assets/care-continuum-480.webp";
-import hero864 from "@/assets/care-continuum-864.webp";
-import hero1400 from "@/assets/care-continuum-1400.webp";
 import { PatientAccessNotice } from "./PatientAccessNotice";
 import { PlatformStatistics } from "./PlatformStatistics";
 import {
@@ -12,8 +9,6 @@ import {
 } from "./shared";
 
 const heroSource = "/assets/design/care-continuum.jpg";
-const heroSourceSet = `${hero480} 480w, ${hero864} 864w, ${hero1400} 1400w`;
-const heroSizes = "(min-width: 1280px) 794px, (min-width: 1024px) 62vw, (min-width: 640px) 576px, calc(100vw - 32px)";
 
 export function HeroSection() {
   const scrollToSection = useScrollToPublicSection();
@@ -35,8 +30,6 @@ export function HeroSection() {
         >
           <img
             src={heroSource}
-            srcSet={heroSourceSet}
-            sizes={heroSizes}
             alt=""
             width={1400}
             height={933}
@@ -113,8 +106,6 @@ export function HeroSection() {
           <div data-jvk-entrance="right" className="lg:hidden">
             <img
               src={heroSource}
-              srcSet={heroSourceSet}
-              sizes={heroSizes}
               fetchPriority="high"
               alt="Doctor sharing a reassuring consultation moment with a smiling child and her mother"
               width={1400}

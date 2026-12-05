@@ -1,4 +1,4 @@
-import jeevikaLogo from "@/assets/jeevika-logo-480.webp";
+import jeevikaLogo from "@/assets/jeevika-logo.webp";
 import { confirmCbcNavigation } from "../../features/cbc/navigation";
 import { SymbolIcon } from "@/components/ui/SymbolIcon";
 import React, { useState, useEffect, useRef, cloneElement, isValidElement } from 'react'

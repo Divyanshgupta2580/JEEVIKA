@@ -1,4 +1,4 @@
-import jeevikaLogo from "@/assets/jeevika-logo-480.webp";
+import jeevikaLogo from "@/assets/jeevika-logo.webp";
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import type { z } from "zod";
@@ -470,7 +470,7 @@ export function KioskIntake() {
                       >
                         <KioskLanguageGlyph selected={selected} />
                         <span
-                          className={`min-w-0 flex-1 leading-snug ${
+                          className={`min-w-0 flex-1 text-[16px] leading-snug ${
                             selected ? "font-semibold text-white" : "font-medium text-[#132924]"
                           }`}
                         >

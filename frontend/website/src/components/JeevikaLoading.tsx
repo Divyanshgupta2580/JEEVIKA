@@ -1,4 +1,4 @@
-import jeevikaLogo from "@/assets/jeevika-logo-480.webp";
+import jeevikaLogo from "@/assets/jeevika-logo.webp";
 import { createContext, useCallback, useContext, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { Pause, Play } from "lucide-react";
 

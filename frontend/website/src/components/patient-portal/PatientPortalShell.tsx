@@ -1,4 +1,4 @@
-import jeevikaLogo from "@/assets/jeevika-logo-480.webp";
+import jeevikaLogo from "@/assets/jeevika-logo.webp";
 import type { ReactNode } from "react";
 import { useRouteEntrance } from "@/lib/transitions";
 import { useScrollReveal } from "@/lib/useScrollReveal";

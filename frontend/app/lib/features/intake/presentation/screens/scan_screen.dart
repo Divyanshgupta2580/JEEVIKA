@@ -55,7 +55,7 @@ class ScanScreen extends ConsumerWidget {
                           const SizedBox(height: 12),
                           Text(
                             l10n.t("Document scanning unavailable"),
-                            style: const TextStyle(color: AppColors.textPrimary, fontSize: 14, fontWeight: FontWeight.bold),
+                            style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
                             textAlign: TextAlign.center,
                           ),
                           const SizedBox(height: 4),
@@ -63,7 +63,7 @@ class ScanScreen extends ConsumerWidget {
                             padding: const EdgeInsets.symmetric(horizontal: 16),
                             child: Text(
                               l10n.t("Please show your document to clinic staff for review."),
-                              style: const TextStyle(fontSize: 11, color: AppColors.textSecondary),
+                              style: const TextStyle(fontSize: 11, color: AppColors.textMuted),
                               textAlign: TextAlign.center,
                             ),
                           ),
@@ -105,7 +105,7 @@ class ScanScreen extends ConsumerWidget {
                         SizedBox(height: 12),
                         Text(
                           "No document was captured or extracted.",
-                          style: TextStyle(fontSize: 13),
+                          style: TextStyle(color: AppColors.textSecondary, fontSize: 13),
                           textAlign: TextAlign.center,
                         ),
                       ],

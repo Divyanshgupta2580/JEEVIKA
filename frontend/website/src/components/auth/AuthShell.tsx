@@ -1,4 +1,4 @@
-import jeevikaLogo from "@/assets/jeevika-logo-480.webp";
+import jeevikaLogo from "@/assets/jeevika-logo.webp";
 import * as React from "react";
 import { Link, useLocation } from "react-router-dom";
 import { CheckCircle2, ExternalLink, Eye, EyeOff, Loader2, type LucideIcon } from "lucide-react";
