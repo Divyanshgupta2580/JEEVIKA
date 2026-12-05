@@ -51,24 +51,18 @@ export function normalizeComposition(salt: string): string {
 /**
  * Infers dosage release class from brand suffixes or explicit catalogue release strings.
  */
-export function inferReleaseProfile(label: string): string {
-  const text = label.trim();
-  if (/\b(?:SR|sustained[\s-]?release|prolonged[\s-]?release)\b/i.test(text)) {
-    return "sustained";
-  }
-  if (/\b(?:ER|XR|XL|extended[\s-]?release)\b/i.test(text)) {
-    return "extended";
-  }
-  if (/\b(?:CR|controlled[\s-]?release)\b/i.test(text)) {
-    return "controlled";
-  }
-  if (/\b(?:MR|modified[\s-]?release)\b/i.test(text)) {
-    return "modified";
-  }
-  if (/\b(?:DR|EC|enteric[\s-]?coated|delayed[\s-]?release)\b/i.test(text)) {
-    return "delayed";
-  }
-  return "immediate";
+export function inferReleaseProfile(label: string): string | null {
+  const releaseLabels = [
+    ["immediate", /\b(?:IR|immediate[\s-]?release)\b/i],
+    ["sustained", /\b(?:SR|sustained[\s-]?release|prolonged[\s-]?release)\b/i],
+    ["extended", /\b(?:ER|XR|XL|extended[\s-]?release)\b/i],
+    ["controlled", /\b(?:CR|controlled[\s-]?release)\b/i],
+    ["modified", /\b(?:MR|modified[\s-]?release)\b/i],
+    ["delayed", /\b(?:DR|EC|enteric[\s-]?coated|delayed[\s-]?release)\b/i],
+  ] as const;
+  const matches = releaseLabels.filter(([, pattern]) => pattern.test(label));
+  if (matches.length > 1) return null;
+  return matches[0]?.[0] ?? "immediate";
 }
 
 /**
@@ -95,9 +89,8 @@ export function assessSubstitutionEligibility(params: {
   if (original.nti || candidate.nti) {
     return { eligible: false, reasonCode: "NTI_RESTRICTED" };
   }
-  if (
-    normalizeComposition(original.salt) !== normalizeComposition(candidate.salt)
-  ) {
+  const composition = normalizeComposition(original.salt);
+  if (composition !== normalizeComposition(candidate.salt)) {
     return { eligible: false, reasonCode: "DIFFERENT_COMPOSITION" };
   }
   if (original.strengthMg !== candidate.strengthMg) {
@@ -112,7 +105,7 @@ export function assessSubstitutionEligibility(params: {
 
   const originalRelease = inferReleaseProfile(original.brand);
   const candidateRelease = inferReleaseProfile(candidate.brand);
-  if (originalRelease !== candidateRelease) {
+  if (!originalRelease || originalRelease !== candidateRelease) {
     return { eligible: false, reasonCode: "RELEASE_MISMATCH" };
   }
   if (!activeEvidence) {
@@ -124,13 +117,29 @@ export function assessSubstitutionEligibility(params: {
     };
   }
   if (
+    !composition ||
+    composition.includes(" + ") ||
     activeEvidence.originalSkuId !== original.id ||
     activeEvidence.substituteSkuId !== candidate.id ||
-    !["oral", "po"].includes(activeEvidence.route.trim().toLowerCase())
+    !["oral", "po"].includes(activeEvidence.route.trim().toLowerCase()) ||
+    !activeEvidence.sourceReference.trim() ||
+    !Number.isFinite(Date.parse(activeEvidence.reviewedAt)) ||
+    activeEvidence.excipients.length === 0 ||
+    activeEvidence.excipients.some((name) =>
+      /^(?:unknown|unspecified|incomplete|not listed|not available|n\/?a|none)?$/i.test(
+        name.trim(),
+      ),
+    )
   ) {
     return { eligible: false, reasonCode: "UNVERIFIED_PAIR" };
   }
-  const declaredRelease = activeEvidence.release.trim().toLowerCase().replace(/[ -]release$/, "");
+  if (activeEvidence.revokedAt) {
+    return { eligible: false, reasonCode: "EVIDENCE_REVOKED" };
+  }
+  const declaredRelease = activeEvidence.release
+    .trim()
+    .toLowerCase()
+    .replace(/[ -]release$/, "");
   if (declaredRelease !== originalRelease) {
     return { eligible: false, reasonCode: "RELEASE_MISMATCH" };
   }

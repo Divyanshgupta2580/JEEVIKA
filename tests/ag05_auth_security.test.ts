@@ -160,7 +160,9 @@ beforeEach(async () => {
   env = {
     DB: db,
     ENVIRONMENT: "staging",
-    AUTH_TOTP_ENCRYPTION_KEY: toBase64Url(crypto.getRandomValues(new Uint8Array(32))),
+    AUTH_TOTP_ENCRYPTION_KEY: toBase64Url(
+      crypto.getRandomValues(new Uint8Array(32)),
+    ),
     DEMO_MODE: "true",
     PUBLIC_ORIGIN: origin,
     WEBAUTHN_RP_ID: "clinical.jeevika.test",
@@ -245,9 +247,11 @@ describe("AG-05 authentication & credential security controls", () => {
     };
     expect(enrolled.recoveryCodes).toHaveLength(8);
     expect(enrolled.otpauthUri).toContain("otpauth://totp/");
-    const storedFactor = db.raw.prepare(
-      "SELECT secret_b32 FROM staff_mfa_factors WHERE org_id = 'demo' AND user_id = 'admin'",
-    ).get();
+    const storedFactor = db.raw
+      .prepare(
+        "SELECT secret_b32 FROM staff_mfa_factors WHERE org_id = 'demo' AND user_id = 'admin'",
+      )
+      .get();
     expect(storedFactor?.secret_b32).toMatch(/^v1\./);
     expect(storedFactor?.secret_b32).not.toContain(enrolled.secret);
 

@@ -688,16 +688,25 @@ it("verifies release-form/combination safety, deterministic generic candidates, 
   );
   expect(badRelease.status).toBe(409);
 
-  for (const [route, release] of [["oral", "unknown"], ["unspecified", "sustained-release"]]) {
-    expect((await post(`${pharmacy}/catalog/substitution-evidence`, doctor, {
-      originalSkuId: "metformin-sr-500",
-      substituteSkuId: "metformin-sr-alt",
-      sourceReference: "SYNTHETIC: incomplete formulation evidence",
-      route,
-      release,
-      excipients: ["lactose"],
-      independentlyVerified: true,
-    })).status).toBe(409);
+  for (const [route, release, excipients] of [
+    ["oral", "unknown", ["lactose"]],
+    ["unspecified", "sustained-release", ["lactose"]],
+    ["oral", "sustained-release", []],
+    ["oral", "sustained-release", ["unknown"]],
+  ] as const) {
+    expect(
+      (
+        await post(`${pharmacy}/catalog/substitution-evidence`, doctor, {
+          originalSkuId: "metformin-sr-500",
+          substituteSkuId: "metformin-sr-alt",
+          sourceReference: "SYNTHETIC: incomplete formulation evidence",
+          route,
+          release,
+          excipients,
+          independentlyVerified: true,
+        })
+      ).status,
+    ).toBe(409);
   }
 
   // Valid sustained-release pair verification succeeds
