@@ -25,9 +25,11 @@ export type Env = {
   WEBAUTHN_RP_NAME?: string;
   ENFORCE_PRIVILEGED_MFA?: string;
   ENFORCE_STEP_UP?: string;
+  AUTH_TOTP_ENCRYPTION_KEY?: string;
   PLATFORM_SUPER_ADMINS?: string;
   ORGANIZATION_OWNERS?: string;
   PRUNE_API_KEY?: string;
+  PRUNE_APPROVED_CLINICAL_PAYLOAD_SHA256?: string;
   PRUNE_CLINICAL_FIXTURE?: { fetch(request: Request): Promise<Response> };
   PRUNE_SANDBOX_ENABLED?: string;
   PRUNE_COPY_DAILY_LIMIT?: string;

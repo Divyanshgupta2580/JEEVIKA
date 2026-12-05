@@ -135,6 +135,7 @@ webAuthnRouter.post("/register/options", staffAccess(...allStaffRoles), async (c
   }
   const principal = c.get("principal");
   const sessionAuth = c.get("staffSessionAuth");
+  if (!sessionAuth) throw new HTTPException(401, { message: "Staff session required" });
   const input = await staffBody(c.req.raw, registerOptionsInput);
   const db = tenantDb({ db: c.env.DB, orgId: principal.orgId });
   if (!(await incrementAuthLimit(db, "webauthn-reg-opt", principal.userId, 5, 60_000))) {
@@ -183,7 +184,7 @@ webAuthnRouter.post("/register/options", staffAccess(...allStaffRoles), async (c
        VALUES (:org, ?, 'webauthn_register', 'staff', ?, ?, ?, ?, ?, ?)`,
       challengeId,
       principal.userId,
-      challenge,
+      `${sessionAuth.tokenHash}:${challenge}`,
       policy.rpId,
       policy.expectedOrigin,
       expiresAt,
@@ -227,6 +228,8 @@ webAuthnRouter.post("/register/verify", staffAccess(...allStaffRoles), async (c:
   }
   const principal = c.get("principal");
   const sessionAuth = c.get("staffSessionAuth");
+  if (!sessionAuth) throw new HTTPException(401, { message: "Staff session required" });
+  const binding = `${sessionAuth.tokenHash}:`;
   const body = await staffBody(c.req.raw, registerVerifyInput);
   const db = tenantDb({ db: c.env.DB, orgId: principal.orgId });
 
@@ -248,6 +251,7 @@ webAuthnRouter.post("/register/verify", staffAccess(...allStaffRoles), async (c:
     }>();
   if (
     !challengeRow ||
+    !challengeRow.challenge.startsWith(binding) ||
     challengeRow.consumed_at !== null ||
     !(Date.parse(challengeRow.expires_at) > now.getTime()) ||
     challengeRow.rp_id !== policy.rpId ||
@@ -262,7 +266,7 @@ webAuthnRouter.post("/register/verify", staffAccess(...allStaffRoles), async (c:
       rawId: body.credentialId,
       clientDataJSON: body.clientDataJSON,
       attestationObject: body.attestationObject,
-      expectedChallenge: challengeRow.challenge,
+      expectedChallenge: challengeRow.challenge.slice(binding.length),
       expectedOrigin: policy.expectedOrigin,
       expectedRpId: policy.rpId,
       requireUserVerification: true,
@@ -568,6 +572,8 @@ webAuthnRouter.post("/stepup/options", staffAccess(...allStaffRoles), async (c: 
     });
   }
   const principal = c.get("principal");
+  const sessionAuth = c.get("staffSessionAuth");
+  if (!sessionAuth) throw new HTTPException(401, { message: "Staff session required" });
   const db = tenantDb({ db: c.env.DB, orgId: principal.orgId });
   const creds = await db
     .statement(
@@ -591,7 +597,7 @@ webAuthnRouter.post("/stepup/options", staffAccess(...allStaffRoles), async (c: 
        VALUES (:org, ?, 'webauthn_stepup', 'staff', ?, ?, ?, ?, ?, ?)`,
       challengeId,
       principal.userId,
-      challenge,
+      `${sessionAuth.tokenHash}:${challenge}`,
       policy.rpId,
       policy.expectedOrigin,
       expiresAt,
@@ -625,6 +631,8 @@ webAuthnRouter.post("/stepup/verify", staffAccess(...allStaffRoles), async (c: S
   }
   const principal = c.get("principal");
   const sessionAuth = c.get("staffSessionAuth");
+  if (!sessionAuth) throw new HTTPException(401, { message: "Staff session required" });
+  const binding = `${sessionAuth.tokenHash}:`;
   const input = await staffBody(c.req.raw, stepUpVerifyInput);
   const db = tenantDb({ db: c.env.DB, orgId: principal.orgId });
 
@@ -646,6 +654,7 @@ webAuthnRouter.post("/stepup/verify", staffAccess(...allStaffRoles), async (c: S
     }>();
   if (
     !challengeRow ||
+    !challengeRow.challenge.startsWith(binding) ||
     challengeRow.consumed_at !== null ||
     !(Date.parse(challengeRow.expires_at) > now.getTime()) ||
     challengeRow.rp_id !== policy.rpId ||
@@ -677,7 +686,7 @@ webAuthnRouter.post("/stepup/verify", staffAccess(...allStaffRoles), async (c: S
       clientDataJSON: input.clientDataJSON,
       authenticatorData: input.authenticatorData,
       signature: input.signature,
-      expectedChallenge: challengeRow.challenge,
+      expectedChallenge: challengeRow.challenge.slice(binding.length),
       expectedOrigin: policy.expectedOrigin,
       expectedRpId: policy.rpId,
       requireUserVerification: true,
@@ -690,36 +699,29 @@ webAuthnRouter.post("/stepup/verify", staffAccess(...allStaffRoles), async (c: S
 
   const stepUpUntil = new Date(now.getTime() + STEP_UP_TTL_MS).toISOString();
   const nextAmr = [...new Set([...(sessionAuth?.amr ?? ["pwd"]), "passkey", "uv"])];
-  const writes = await db.batch([
-    db.statement(
-      `UPDATE auth_challenges SET consumed_at = ?
-       WHERE org_id = :org AND id = ? AND consumed_at IS NULL AND expires_at > ?`,
-      nowIso,
-      input.challengeId,
-      nowIso,
-    ),
-    db.statement(
-      `UPDATE webauthn_credentials SET sign_count = ?, last_used_at = ?
-       WHERE org_id = :org AND id = ? AND revoked_at IS NULL AND sign_count = ?`,
-      authResult.newSignCount,
-      nowIso,
-      cred.id,
-      cred.sign_count,
-    ),
-    db.statement(
-      `UPDATE sessions SET step_up_until = ?, last_seen_at = ?, amr_json = ?
-       WHERE org_id = :org AND user_id = ? AND token_hash = ? AND expires_at > ?`,
-      stepUpUntil,
-      nowIso,
-      JSON.stringify(nextAmr),
-      principal.userId,
-      sessionAuth?.tokenHash ?? "",
-      nowIso,
-    ),
-  ]);
-  if (writes[0]?.meta.changes !== 1 || writes[1]?.meta.changes !== 1) {
-    throw new HTTPException(401, { message: "Step-up verification replay rejected" });
-  }
+  const consumed = await db.statement(
+    `UPDATE auth_challenges SET consumed_at = ?
+     WHERE org_id=:org AND id=? AND consumed_at IS NULL AND expires_at>?`,
+    nowIso, input.challengeId, nowIso,
+  ).run();
+  if (consumed.meta.changes !== 1)
+    throw new HTTPException(401, { message: "Step-up challenge already used" });
+  const credential = await db.statement(
+    `UPDATE webauthn_credentials SET sign_count=?,last_used_at=?
+     WHERE org_id=:org AND id=? AND revoked_at IS NULL AND sign_count=?`,
+    authResult.newSignCount, nowIso, cred.id, cred.sign_count,
+  ).run();
+  if (credential.meta.changes !== 1)
+    throw new HTTPException(401, { message: "Step-up credential changed" });
+  const activated = await db.statement(
+    `UPDATE sessions SET step_up_until=?,last_seen_at=?,amr_json=?
+     WHERE org_id=:org AND user_id=? AND token_hash=? AND expires_at>?
+       AND EXISTS (SELECT 1 FROM webauthn_credentials w WHERE w.org_id=sessions.org_id
+         AND w.id=? AND w.account_kind='staff' AND w.account_id=sessions.user_id AND w.revoked_at IS NULL)`,
+    stepUpUntil, nowIso, JSON.stringify(nextAmr), principal.userId, sessionAuth.tokenHash, nowIso, cred.id,
+  ).run();
+  if (activated.meta.changes !== 1)
+    throw new HTTPException(401, { message: "Step-up session or credential changed" });
 
   return c.json({ stepUpUntil, amr: parseAmr(JSON.stringify(nextAmr)) });
 });

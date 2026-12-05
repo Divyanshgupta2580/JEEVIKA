@@ -158,8 +158,8 @@ it("binds the exact reviewed draft and clinic to a signed handoff and dispenses 
     originalSkuId: "synthetic-original",
     substituteSkuId: "synthetic-equivalent",
     sourceReference: "SYNTHETIC: reviewed catalogue record",
-    route: "synthetic route",
-    release: "synthetic release",
+    route: "oral",
+    release: "immediate-release",
     excipients: ["synthetic excipient"],
     independentlyVerified: true,
   };
@@ -687,6 +687,18 @@ it("verifies release-form/combination safety, deterministic generic candidates, 
     },
   );
   expect(badRelease.status).toBe(409);
+
+  for (const [route, release] of [["oral", "unknown"], ["unspecified", "sustained-release"]]) {
+    expect((await post(`${pharmacy}/catalog/substitution-evidence`, doctor, {
+      originalSkuId: "metformin-sr-500",
+      substituteSkuId: "metformin-sr-alt",
+      sourceReference: "SYNTHETIC: incomplete formulation evidence",
+      route,
+      release,
+      excipients: ["lactose"],
+      independentlyVerified: true,
+    })).status).toBe(409);
+  }
 
   // Valid sustained-release pair verification succeeds
   const validEvidence = await post(

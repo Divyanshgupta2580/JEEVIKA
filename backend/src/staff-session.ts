@@ -1,7 +1,7 @@
 import type { Context } from "hono";
 import { HTTPException } from "hono/http-exception";
 import type { Principal } from "../../packages/shared/integration";
-import { parseAmr } from "./auth-crypto";
+import { parseAmr, PRIVILEGED_STAFF_ROLES } from "./auth-crypto";
 import type { Env, IntegrationContext, StaffSessionAuth } from "./context";
 import { tenantDb } from "./database";
 import { sessionOrgId, tokenHash } from "./security";
@@ -73,13 +73,18 @@ export async function validateStaffSession(env: Env, token: string): Promise<{
     clinicId: row.clinic_id,
     role: effectiveStaffRole(env, orgId, row.id, row.role),
   };
+  const amr = parseAmr(row.amr_json);
+  const verifiedFactor = (amr.includes("pwd") && (amr.includes("totp") || amr.includes("recovery"))) ||
+    (amr.includes("passkey") && amr.includes("uv"));
+  if (env.ENFORCE_PRIVILEGED_MFA === "true" && PRIVILEGED_STAFF_ROLES.has(principal.role) && !verifiedFactor)
+    return null;
   return {
     principal,
     expiresAt: row.expires_at,
     sessionAuth: {
       tokenHash: digest,
       expiresAt: row.expires_at,
-      amr: parseAmr(row.amr_json),
+      amr,
       stepUpUntil: row.step_up_until,
       mfaVerified: row.mfa_verified === 1,
       deviceId: row.device_id,

@@ -115,23 +115,6 @@ export function assessSubstitutionEligibility(params: {
   if (originalRelease !== candidateRelease) {
     return { eligible: false, reasonCode: "RELEASE_MISMATCH" };
   }
-  if (activeEvidence) {
-    const evidenceRelease = inferReleaseProfile(activeEvidence.release);
-    if (
-      evidenceRelease !== "immediate" &&
-      originalRelease !== "immediate" &&
-      evidenceRelease !== originalRelease
-    ) {
-      return { eligible: false, reasonCode: "RELEASE_MISMATCH" };
-    }
-    if (
-      /\bimmediate[\s-]?release\b/i.test(activeEvidence.release) &&
-      (originalRelease !== "immediate" || candidateRelease !== "immediate")
-    ) {
-      return { eligible: false, reasonCode: "RELEASE_MISMATCH" };
-    }
-  }
-
   if (!activeEvidence) {
     return {
       eligible: false,
@@ -139,6 +122,17 @@ export function assessSubstitutionEligibility(params: {
         ? "EVIDENCE_REVOKED"
         : "UNVERIFIED_PAIR",
     };
+  }
+  if (
+    activeEvidence.originalSkuId !== original.id ||
+    activeEvidence.substituteSkuId !== candidate.id ||
+    !["oral", "po"].includes(activeEvidence.route.trim().toLowerCase())
+  ) {
+    return { eligible: false, reasonCode: "UNVERIFIED_PAIR" };
+  }
+  const declaredRelease = activeEvidence.release.trim().toLowerCase().replace(/[ -]release$/, "");
+  if (declaredRelease !== originalRelease) {
+    return { eligible: false, reasonCode: "RELEASE_MISMATCH" };
   }
 
   if (hasRecordedMedicineAllergy(allergies, candidate)) {

@@ -408,25 +408,21 @@ it("gates staging PRUNE clinical egress behind PRUNE_SANDBOX_ENABLED and rejects
     expect(productionBlocked.status).toBe(503);
     expect(outbound).not.toHaveBeenCalled();
 
-    const stagingReady = await call("draft-soap", undefined, {
-      environment: "staging",
-      bindings: {
-        DEMO_MODE: "true",
-        PRUNE_SANDBOX_ENABLED: "true",
-        PRUNE_API_KEY: "staging-secret",
-        PRUNE_BASE_URL: "https://api.withprune.com/v1",
-        PRUNE_MODEL: "gemini/gemini-3.5-flash-lite",
-      },
-    });
-    expect(stagingReady.status).toBe(200);
-    expect(await stagingReady.json()).toMatchObject({
-      provenance: {
-        provider: "prune",
-        model: "gemini-3.5-flash-lite",
-        usage: { promptTokens: 21, completionTokens: 14, totalTokens: 35 },
-      },
-    });
-    expect(outbound).toHaveBeenCalledTimes(1);
+    for (const digest of [undefined, "0".repeat(64)]) {
+      const staged = await call("draft-soap", undefined, {
+        environment: "staging",
+        bindings: {
+          DEMO_MODE: "true",
+          PRUNE_SANDBOX_ENABLED: "true",
+          PRUNE_API_KEY: "fixture-only",
+          PRUNE_BASE_URL: "https://api.withprune.com/v1",
+          PRUNE_MODEL: "gemini/gemini-3.5-flash-lite",
+          PRUNE_APPROVED_CLINICAL_PAYLOAD_SHA256: digest,
+        },
+      });
+      expect(staged.status).toBe(503);
+    }
+    expect(outbound).not.toHaveBeenCalled();
   } finally {
     vi.unstubAllGlobals();
   }

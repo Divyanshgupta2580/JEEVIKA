@@ -23,7 +23,7 @@ import { incrementAuthLimit } from "../../auth-rate";
 import type { IntegrationContext } from "../../context";
 import { tenantDb } from "../../database";
 import { readProviderJson } from "../../http";
-import { equalHash } from "../../security";
+import { equalHash, tokenHash } from "../../security";
 import { staffAccess, staffBody } from "../../staff-access";
 import { staffCredential } from "../../staff-cookie";
 import { validateStaffSession } from "../../staff-session";
@@ -341,17 +341,19 @@ export function usesClinicalFixture(c: { env: { ENVIRONMENT: string }; req: { ur
 function stagingClinicalTarget(c: ClinicalContext) {
   const model = resolvePruneModel(c.env.PRUNE_MODEL, false);
   const apiKey = c.env.PRUNE_API_KEY?.trim();
+  const approvedDigest = c.env.PRUNE_APPROVED_CLINICAL_PAYLOAD_SHA256;
   if (
     c.env.ENVIRONMENT !== "staging" ||
     c.env.DEMO_MODE !== "true" ||
     c.env.PRUNE_SANDBOX_ENABLED !== "true" ||
     !apiKey ||
+    !approvedDigest || !/^[a-f0-9]{64}$/.test(approvedDigest) ||
     !model ||
     !isApprovedProviderBase(c.env.PRUNE_BASE_URL)
   ) {
     return null;
   }
-  return { kind: "prune" as const, model, apiKey };
+  return { kind: "prune" as const, model, apiKey, approvedDigest };
 }
 
 function clinicalReceiptPolicy(c: ClinicalContext): { kind: "mock" | "prune"; model: ApprovedPruneModel } | null {
@@ -380,8 +382,13 @@ function clinicalProvider(c: ClinicalContext, capability: Capability) {
   return {
     kind: "prune" as const,
     model: staging.model,
-    send: (body: string, signal: AbortSignal) =>
-      requestProvider(staging.apiKey, body, signal, { uncached: true, featureId: capability }),
+    send: async (body: string, signal: AbortSignal) => {
+      // Approval is for the exact wire payload, including source and model, rather than the record's synthetic label.
+      if (!equalHash(await tokenHash(body), staging.approvedDigest))
+        throw new HTTPException(503, { message: "Clinical AI payload is outside the approved synthetic fixture" });
+      signal.throwIfAborted();
+      return requestProvider(staging.apiKey, body, signal, { uncached: true, featureId: capability });
+    },
   };
 }
 
@@ -946,7 +953,7 @@ clinicalPruneRouter.post(
         },
         reviewStatus: "pending" as const,
         warnings: [
-          "Deterministic Rx-to-Shelf rejection code verified from clinic rules; template explanation requires clinician confirmation.",
+          "This explains the selected rejection code. A clinician must confirm that the reason applies.",
         ],
       });
     }
@@ -1006,7 +1013,7 @@ clinicalPruneRouter.post(
         },
         reviewStatus: "pending" as const,
         warnings: [
-          "Deterministic Rx-to-Shelf rejection code verified from clinic rules; clinician review required.",
+          "This explains the selected rejection code. A clinician must confirm that the reason applies.",
         ],
       });
     } catch (error) {

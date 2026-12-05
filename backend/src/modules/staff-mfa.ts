@@ -1,3 +1,4 @@
+import { openTotpSecret, sealTotpSecret } from "../totp-storage";
 import { Hono, type Context } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
@@ -159,12 +160,13 @@ staffMfaRouter.post("/mfa/totp/enroll", staffAccess(...allStaffRoles), async (c:
     }
   }
   const secret = generateTotpSecret();
+  const storedSecret = await sealTotpSecret(c.env, principal.orgId, principal.userId, secret);
   const recoveryCodes = generateRecoveryCodes(8);
   const recoveryHashes = await Promise.all(
     recoveryCodes.map((code) => tokenHash(`mfa-recovery:${normalizeRecoveryCode(code)}`)),
   );
   const now = new Date().toISOString();
-  await db
+  const enrolled = await db
     .statement(
       `INSERT INTO staff_mfa_factors
          (org_id, user_id, method, secret_b32, verified, last_step, recovery_hashes_json, created_at, verified_at)
@@ -175,13 +177,15 @@ staffMfaRouter.post("/mfa/totp/enroll", staffAccess(...allStaffRoles), async (c:
          last_step = -1,
          recovery_hashes_json = excluded.recovery_hashes_json,
          created_at = excluded.created_at,
-         verified_at = NULL`,
+         verified_at = NULL
+       WHERE staff_mfa_factors.verified = 0`,
       principal.userId,
-      secret,
+      storedSecret,
       JSON.stringify(recoveryHashes),
       now,
     )
     .run();
+  if (enrolled.meta.changes !== 1) throw new HTTPException(409, { message: "MFA enrollment changed" });
 
   return c.json({
     method: "totp",
@@ -209,7 +213,7 @@ staffMfaRouter.post("/mfa/totp/confirm", staffAccess(...allStaffRoles), async (c
   if (!factor || factor.verified === 1) {
     throw new HTTPException(409, { message: "No pending MFA enrollment to confirm" });
   }
-  const check = await verifyTotpCode(factor.secret_b32, code, Date.now(), factor.last_step);
+  const check = await verifyTotpCode(await openTotpSecret(c.env, principal.orgId, principal.userId, factor.secret_b32), code, Date.now(), factor.last_step);
   if (!check.valid || check.matchedStep === null) {
     throw new HTTPException(403, { message: "Invalid or replayed authenticator code" });
   }
@@ -219,14 +223,21 @@ staffMfaRouter.post("/mfa/totp/confirm", staffAccess(...allStaffRoles), async (c
   const writes = await db.batch([
     db.statement(
       `UPDATE staff_mfa_factors SET verified = 1, last_step = ?, verified_at = ?
-       WHERE org_id = :org AND user_id = ? AND verified = 0`,
+       WHERE org_id = :org AND user_id = ? AND verified = 0 AND secret_b32 = ?
+         AND EXISTS (SELECT 1 FROM sessions
+           WHERE sessions.org_id = staff_mfa_factors.org_id
+             AND sessions.user_id = staff_mfa_factors.user_id AND token_hash = ? AND expires_at > ?)`,
       check.matchedStep,
       now.toISOString(),
       principal.userId,
+      factor.secret_b32,
+      currentHash,
+      now.toISOString(),
     ),
     db.statement(
       `UPDATE sessions SET amr_json = '["pwd","totp"]', step_up_until = ?, last_seen_at = ?
-       WHERE org_id = :org AND user_id = ? AND token_hash = ? AND expires_at > ?`,
+       WHERE org_id = :org AND user_id = ? AND token_hash = ? AND expires_at > ?
+         AND changes() = 1`,
       stepUpUntil,
       now.toISOString(),
       principal.userId,
@@ -234,7 +245,8 @@ staffMfaRouter.post("/mfa/totp/confirm", staffAccess(...allStaffRoles), async (c
       now.toISOString(),
     ),
     db.statement(
-      `DELETE FROM sessions WHERE org_id = :org AND user_id = ? AND token_hash <> ?`,
+      `DELETE FROM sessions WHERE org_id = :org AND user_id = ? AND token_hash <> ?
+         AND changes() = 1`,
       principal.userId,
       currentHash,
     ),
@@ -290,7 +302,7 @@ staffMfaRouter.post("/mfa/verify", async (c) => {
 
   let usedMethod: "totp" | "recovery" | null = null;
   if (/^\d{6}$/.test(input.code)) {
-    const totp = await verifyTotpCode(factor.secret_b32, input.code, now.getTime(), factor.last_step);
+    const totp = await verifyTotpCode(await openTotpSecret(c.env, input.orgId, challenge.account_id, factor.secret_b32), input.code, now.getTime(), factor.last_step);
     if (totp.valid && totp.matchedStep !== null) {
       const updated = await db
         .statement(
@@ -394,7 +406,7 @@ staffMfaRouter.post("/mfa/disable", staffAccess(...allStaffRoles), async (c: Sta
     }
     let ok = false;
     if (/^\d{6}$/.test(body.totpCode)) {
-      const check = await verifyTotpCode(factor.secret_b32, body.totpCode, Date.now(), factor.last_step);
+      const check = await verifyTotpCode(await openTotpSecret(c.env, principal.orgId, principal.userId, factor.secret_b32), body.totpCode, Date.now(), factor.last_step);
       ok = check.valid;
     } else {
       ok = await consumeRecoveryCode(db, principal.userId, factor, body.totpCode);
@@ -447,7 +459,7 @@ staffMfaRouter.post("/step-up", staffAccess(...allStaffRoles), async (c: StaffCo
     if (!factor || factor.verified !== 1) {
       throw new HTTPException(403, { message: "TOTP factor is not active on this account" });
     }
-    const check = await verifyTotpCode(factor.secret_b32, input.code, Date.now(), factor.last_step);
+    const check = await verifyTotpCode(await openTotpSecret(c.env, principal.orgId, principal.userId, factor.secret_b32), input.code, Date.now(), factor.last_step);
     if (!check.valid || check.matchedStep === null) {
       throw new HTTPException(403, { message: "Invalid or replayed authenticator code" });
     }

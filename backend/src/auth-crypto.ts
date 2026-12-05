@@ -201,63 +201,27 @@ export function resolveWebAuthnPolicy(request: Request, env?: Env): WebAuthnPoli
     .split(",")
     .map((entry) => entry.trim())
     .filter(Boolean);
-  const prod = env?.ENVIRONMENT === "production";
-
-  if (prod) {
-    const allowedHttps = configured.filter((entry) => {
-      try {
-        return new URL(entry).protocol === "https:";
-      } catch {
-        return false;
-      }
-    });
-    if (!originHeader || !allowedHttps.includes(originHeader)) {
-      const fallbackRp =
-        env?.WEBAUTHN_RP_ID?.trim() ||
-        (allowedHttps[0] ? new URL(allowedHttps[0]).hostname : "unconfigured.invalid");
-      return {
-        rpId: fallbackRp,
-        rpName,
-        expectedOrigin: null,
-        originVerified: false,
-        registrationAllowed: false,
-        reason: "Passkeys require a verified HTTPS PUBLIC_ORIGIN matching the browser origin.",
-      };
-    }
-    return {
-      rpId: env?.WEBAUTHN_RP_ID?.trim() || new URL(originHeader).hostname,
-      rpName,
-      expectedOrigin: originHeader,
-      originVerified: true,
-      registrationAllowed: true,
-    };
+  const configuredRp = env?.WEBAUTHN_RP_ID?.trim();
+  let candidate: URL | null = null;
+  try {
+    if (originHeader) candidate = new URL(originHeader);
+  } catch {
+    // Invalid origins fail closed.
   }
-
-  // Non-production: require explicit Origin matching configured PUBLIC_ORIGIN or loopback.
-  const isLoopback = Boolean(
-    originHeader && /^https?:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?$/.test(originHeader),
-  );
-  const matchesConfigured = Boolean(originHeader && configured.includes(originHeader));
-  if (!originHeader || (!matchesConfigured && !isLoopback)) {
-    const fallbackOrigin = configured[0] ?? null;
-    const fallbackRp =
-      env?.WEBAUTHN_RP_ID?.trim() ||
-      (fallbackOrigin ? new URL(fallbackOrigin).hostname : "localhost");
-    return {
-      rpId: fallbackRp,
-      rpName,
-      expectedOrigin: null,
-      originVerified: false,
-      registrationAllowed: false,
-      reason: "Passkey enrollment requires a verified request Origin.",
-    };
-  }
+  const host = candidate?.hostname;
+  const loopback = host === "localhost" || host === "127.0.0.1";
+  const localEnvironment = env?.ENVIRONMENT === "test" || env?.ENVIRONMENT === "development";
+  const secureOrigin = candidate?.protocol === "https:" || (candidate?.protocol === "http:" && loopback && localEnvironment);
+  const trusted = host && secureOrigin && candidate?.origin === originHeader &&
+    (configured.includes(originHeader ?? "") || (localEnvironment && loopback)) &&
+    (!configuredRp || configuredRp === host);
   return {
-    rpId: env?.WEBAUTHN_RP_ID?.trim() || new URL(originHeader).hostname,
+    rpId: configuredRp || (trusted ? host : "unconfigured.invalid"),
     rpName,
-    expectedOrigin: originHeader,
-    originVerified: true,
-    registrationAllowed: true,
+    expectedOrigin: trusted ? originHeader : null,
+    originVerified: Boolean(trusted),
+    registrationAllowed: Boolean(trusted),
+    ...(!trusted ? { reason: "Passkeys require an approved origin and an exact hostname RP ID." } : {}),
   };
 }
 
@@ -322,6 +286,7 @@ export function decodeCbor(
     for (let i = 0; i < len; i++) {
       const k = decodeCbor(bytes, state, depth + 1);
       const v = decodeCbor(bytes, state, depth + 1);
+      if (map.has(k)) throw new Error("Duplicate CBOR map key");
       map.set(k, v);
     }
     return map;
@@ -448,8 +413,14 @@ export async function verifyWebAuthnRegistration(input: {
   signCount: number;
 }> {
   parseClientData(input.clientDataJSON, "webauthn.create", input.expectedChallenge, input.expectedOrigin);
-  const attestation = decodeCbor(fromBase64Url(input.attestationObject));
-  if (!(attestation instanceof Map)) throw new Error("Invalid attestationObject");
+  const attestationBytes = fromBase64Url(input.attestationObject);
+  const attestationState = { offset: 0 };
+  const attestation = decodeCbor(attestationBytes, attestationState);
+  const statement = attestation instanceof Map ? attestation.get("attStmt") : null;
+  if (!(attestation instanceof Map) || attestationState.offset !== attestationBytes.length ||
+      attestation.get("fmt") !== "none" || !(statement instanceof Map) || statement.size !== 0)
+    throw new Error("Invalid none attestation");
+
   const authData = attestation.get("authData");
   if (!(authData instanceof Uint8Array) || authData.length < 55) {
     throw new Error("Invalid authData");
@@ -459,6 +430,7 @@ export async function verifyWebAuthnRegistration(input: {
     throw new Error("RP ID hash mismatch");
   }
   const flags = authData[32] ?? 0;
+  if ((flags & 0x10) && !(flags & 0x08)) throw new Error("Invalid backup state flags");
   const userPresent = (flags & 0x01) !== 0;
   const userVerified = (flags & 0x04) !== 0;
   const attestedCredential = (flags & 0x40) !== 0;
@@ -470,12 +442,16 @@ export async function verifyWebAuthnRegistration(input: {
   const credLen = ((authData[53] ?? 0) << 8) | (authData[54] ?? 0);
   const credStart = 55;
   const credEnd = credStart + credLen;
-  if (credEnd > authData.length) throw new Error("Truncated credentialId");
+  if (credLen === 0 || credLen > 1023 || credEnd > authData.length) throw new Error("Truncated credentialId");
   const credentialId = toBase64Url(authData.subarray(credStart, credEnd));
   if (!equalHash(credentialId, input.rawId)) throw new Error("Credential ID mismatch");
 
-  const coseMap = decodeCbor(authData.subarray(credEnd));
+  const keyState = { offset: credEnd };
+  const coseMap = decodeCbor(authData, keyState);
   if (!(coseMap instanceof Map)) throw new Error("Invalid COSE key");
+  if ((flags & 0x80) && !(decodeCbor(authData, keyState) instanceof Map))
+    throw new Error("Invalid attestation extensions");
+  if (keyState.offset !== authData.length) throw new Error("Unexpected attestation data");
   const { jwk, alg } = coseMapToJwk(coseMap);
   await importCoseVerificationKey(jwk, alg);
   return {
@@ -512,7 +488,12 @@ export async function verifyWebAuthnAuthentication(input: {
     throw new Error("RP ID hash mismatch");
   }
   const flags = authData[32] ?? 0;
-  if ((flags & 0x01) === 0) throw new Error("User presence required");
+  if ((flags & 0x10) && !(flags & 0x08)) throw new Error("Invalid backup state flags");
+  if ((flags & 0x01) === 0 || (flags & 0x40)) throw new Error("Invalid assertion flags");
+  const assertionState = { offset: 37 };
+  if ((flags & 0x80) && !(decodeCbor(authData, assertionState) instanceof Map))
+    throw new Error("Invalid assertion extensions");
+  if (assertionState.offset !== authData.length) throw new Error("Unexpected assertion data");
   if (input.requireUserVerification !== false && (flags & 0x04) === 0) {
     throw new Error("User verification required");
   }

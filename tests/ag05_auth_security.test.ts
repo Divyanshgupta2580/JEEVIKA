@@ -91,11 +91,13 @@ async function createSyntheticPasskey(rpId: string) {
     coseKey,
   );
   const attestationObject = concatBytes(
-    Uint8Array.from([0xa2]), // map(2)
+    Uint8Array.from([0xa3]), // map(3)
     encodeCborText("fmt"),
     encodeCborText("none"),
     encodeCborText("authData"),
     encodeCborBytes(authData),
+    encodeCborText("attStmt"),
+    Uint8Array.from([0xa0]),
   );
   return {
     credentialId,
@@ -158,6 +160,7 @@ beforeEach(async () => {
   env = {
     DB: db,
     ENVIRONMENT: "staging",
+    AUTH_TOTP_ENCRYPTION_KEY: toBase64Url(crypto.getRandomValues(new Uint8Array(32))),
     DEMO_MODE: "true",
     PUBLIC_ORIGIN: origin,
     WEBAUTHN_RP_ID: "clinical.jeevika.test",
@@ -242,6 +245,11 @@ describe("AG-05 authentication & credential security controls", () => {
     };
     expect(enrolled.recoveryCodes).toHaveLength(8);
     expect(enrolled.otpauthUri).toContain("otpauth://totp/");
+    const storedFactor = db.raw.prepare(
+      "SELECT secret_b32 FROM staff_mfa_factors WHERE org_id = 'demo' AND user_id = 'admin'",
+    ).get();
+    expect(storedFactor?.secret_b32).toMatch(/^v1\./);
+    expect(storedFactor?.secret_b32).not.toContain(enrolled.secret);
 
     const step0 = Math.floor(Date.now() / 30_000);
     const code0 = await generateTotpForStep(enrolled.secret, step0);
@@ -427,6 +435,23 @@ describe("AG-05 authentication & credential security controls", () => {
     expect(
       mfaChallengeResponseSchema.safeParse(await postResetLogin.json()).success,
     ).toBe(true);
+
+    const older = await req("/auth/login", {
+      body: {
+        orgId: "demo",
+        email: "clinic-admin@demo.test",
+        password: demoPassword,
+      },
+    });
+    const olderToken = loginResponseSchema.parse(await older.json()).token;
+    expect(
+      (
+        await req("/auth/me", {
+          token: olderToken,
+          envOverrides: { ENFORCE_PRIVILEGED_MFA: "true" },
+        })
+      ).status,
+    ).toBe(401);
 
     // ENFORCE_PRIVILEGED_MFA blocks non-MFA privileged roles when enabled.
     const blockedPriv = await req("/auth/login", {
