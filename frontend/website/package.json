@@ -67,7 +67,13 @@
         "vite": "8.4.1"
     },
     "overrides": {
-        "@remotion/renderer": { "ws": "8.23.0" },
-        "brace-expansion@^1.0.0": "1.1.21"
+        "@remotion/renderer": {
+            "ws": "8.23.0"
+        },
+        "brace-expansion@^1.0.0": "1.1.21",
+        "glob@10": "14.0.7",
+        "glob@13": "14.0.7",
+        "minimatch@9": "11.0.10",
+        "minimatch@10": "11.0.10"
     }
 }
