@@ -184,6 +184,21 @@ OSV-Scanner applies npm-registry ranges to this CDN package. This disposition
 covers only the two matches above for the exact artifact. Keep raw scanner
 output and the CI scanner enabled. [OSV-Scanner issue](https://github.com/google/osv-scanner/issues/3073)
 
+Security CI verifies the lockfile entry, downloaded tarball checksum, package
+manifest, and exact advisory records. The disposition expires at 00:00 UTC on
+2027-01-04. Actions retains the original OSV JSON and scanner exit code.
+
+## Historical secret scan dispositions
+
+Gitleaks scans all fetched Git history. CI accepts only the reviewed finding
+fingerprints in `.github/historical-gitleaks-dispositions.json`, keyed by a
+digest of the commit, file, rule, line and column bounds, and scanner
+fingerprint. The review covered expired synthetic JWTs, non-secret display
+placeholders, and credentials the repository owner confirmed as revoked or
+retired. Review the dispositions again by 2027-01-04. Actions retains the
+original redacted Gitleaks JSON and scanner exit code. Changes to the reviewed
+findings, scanner errors, and expired dispositions fail CI.
+
 ## PRUNE Gemini gateway and fixed interface translation review
 
 `POST /api/v1/prune/gateway/translate-copy` accepts a fixed copy key and one
