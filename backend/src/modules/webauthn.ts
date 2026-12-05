@@ -298,13 +298,13 @@ webAuthnRouter.post("/register/verify", staffAccess(...allStaffRoles), async (c:
   }
 
   const stepUpUntil = new Date(now.getTime() + STEP_UP_TTL_MS).toISOString();
-  await db.batch([
+  const writes = await db.batch([
     db.statement(
       `INSERT INTO webauthn_credentials
          (org_id, id, account_kind, account_id, rp_id, origin, public_key_jwk, cose_alg, sign_count, device_label, transports_json, created_at)
-       VALUES (:org, ?, 'staff', ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       SELECT org_id, ?, 'staff', user_id, ?, ?, ?, ?, ?, ?, ?, ? FROM sessions
+       WHERE org_id = :org AND user_id = ? AND token_hash = ? AND expires_at > ?`,
       verified.credentialId,
-      principal.userId,
       policy.rpId,
       policy.expectedOrigin,
       verified.publicKeyJwk,
@@ -313,16 +313,22 @@ webAuthnRouter.post("/register/verify", staffAccess(...allStaffRoles), async (c:
       body.deviceLabel.slice(0, 80),
       JSON.stringify(body.transports),
       nowIso,
+      principal.userId,
+      sessionAuth.tokenHash,
+      new Date().toISOString(),
     ),
     db.statement(
       `UPDATE sessions SET step_up_until = ?, last_seen_at = ?
-       WHERE org_id = :org AND user_id = ? AND token_hash = ?`,
+       WHERE org_id = :org AND user_id = ? AND token_hash = ? AND changes() = 1`,
       stepUpUntil,
       nowIso,
       principal.userId,
       sessionAuth?.tokenHash ?? "",
     ),
   ]);
+  if (writes[0]?.meta.changes !== 1) {
+    throw new HTTPException(401, { message: "Staff session expired or revoked" });
+  }
 
   return c.json({
     registered: true,
@@ -506,7 +512,8 @@ webAuthnRouter.post("/authenticate/verify", async (c) => {
     ),
     db.statement(
       `UPDATE webauthn_credentials SET sign_count = ?, last_used_at = ?
-       WHERE org_id = :org AND id = ? AND revoked_at IS NULL AND sign_count = ?`,
+       WHERE org_id = :org AND id = ? AND revoked_at IS NULL AND sign_count = ?
+         AND changes() = 1`,
       authResult.newSignCount,
       nowIso,
       cred.id,
@@ -534,20 +541,25 @@ webAuthnRouter.post("/authenticate/verify", async (c) => {
   const stepUpUntil = new Date(now.getTime() + STEP_UP_TTL_MS).toISOString();
   const { deviceId, deviceLabel } = deriveDeviceMetadata(c.req.raw);
   const amr = ["passkey", "uv"];
-  await db
+  const issued = await db
     .statement(
       `INSERT INTO sessions (org_id, token_hash, user_id, expires_at, device_id, device_label, last_seen_at, amr_json, step_up_until)
-       VALUES (:org, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       SELECT org_id, ?, account_id, ?, ?, ?, ?, ?, ? FROM webauthn_credentials
+       WHERE org_id = :org AND id = ? AND account_id = ? AND account_kind = 'staff' AND revoked_at IS NULL`,
       await tokenHash(token),
-      user.id,
       expiresAt,
       deviceId,
       `${deviceLabel} (${cred.device_label})`.slice(0, 80),
       nowIso,
       JSON.stringify(amr),
       stepUpUntil,
+      cred.id,
+      user.id,
     )
     .run();
+  if (issued.meta.changes !== 1) {
+    throw new HTTPException(401, { message: "Passkey credential revoked or unavailable" });
+  }
 
   if (browserSession) writeStaffCookie(c, token, new Date(expiresAt));
   return c.json({

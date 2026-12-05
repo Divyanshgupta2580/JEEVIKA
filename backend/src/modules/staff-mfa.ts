@@ -76,9 +76,10 @@ async function consumeRecoveryCode(
   const res = await db
     .statement(
       `UPDATE staff_mfa_factors SET recovery_hashes_json = ?
-       WHERE org_id = :org AND user_id = ? AND recovery_hashes_json = ?`,
+       WHERE org_id = :org AND user_id = ? AND verified = 1 AND secret_b32 = ? AND recovery_hashes_json = ?`,
       JSON.stringify(remaining),
       userId,
+      factor.secret_b32,
       factor.recovery_hashes_json,
     )
     .run();
@@ -307,9 +308,10 @@ staffMfaRouter.post("/mfa/verify", async (c) => {
       const updated = await db
         .statement(
           `UPDATE staff_mfa_factors SET last_step = ?
-           WHERE org_id = :org AND user_id = ? AND verified = 1 AND last_step < ?`,
+           WHERE org_id = :org AND user_id = ? AND verified = 1 AND secret_b32 = ? AND last_step < ?`,
           totp.matchedStep,
           challenge.account_id,
+          factor.secret_b32,
           totp.matchedStep,
         )
         .run();
@@ -353,20 +355,25 @@ staffMfaRouter.post("/mfa/verify", async (c) => {
   const stepUpUntil = new Date(now.getTime() + STEP_UP_TTL_MS).toISOString();
   const { deviceId, deviceLabel } = deriveDeviceMetadata(c.req.raw);
   const amr = ["pwd", usedMethod];
-  await db
+  const issued = await db
     .statement(
       `INSERT INTO sessions (org_id, token_hash, user_id, expires_at, device_id, device_label, last_seen_at, amr_json, step_up_until)
-       VALUES (:org, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       SELECT org_id, ?, user_id, ?, ?, ?, ?, ?, ? FROM staff_mfa_factors
+       WHERE org_id = :org AND user_id = ? AND verified = 1 AND secret_b32 = ?`,
       await tokenHash(token),
-      user.id,
       expiresAt,
       deviceId,
       deviceLabel,
       nowIso,
       JSON.stringify(amr),
       stepUpUntil,
+      user.id,
+      factor.secret_b32,
     )
     .run();
+  if (issued.meta.changes !== 1) {
+    throw new HTTPException(401, { message: "MFA factor unavailable" });
+  }
 
   if (browserSession) writeStaffCookie(c, token, new Date(expiresAt));
   return c.json({
@@ -466,9 +473,10 @@ staffMfaRouter.post("/step-up", staffAccess(...allStaffRoles), async (c: StaffCo
     const updated = await db
       .statement(
         `UPDATE staff_mfa_factors SET last_step = ?
-         WHERE org_id = :org AND user_id = ? AND verified = 1 AND last_step < ?`,
+         WHERE org_id = :org AND user_id = ? AND verified = 1 AND secret_b32 = ? AND last_step < ?`,
         check.matchedStep,
         principal.userId,
+        factor.secret_b32,
         check.matchedStep,
       )
       .run();
