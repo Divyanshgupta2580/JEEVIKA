@@ -15,6 +15,29 @@ export function clinicalOriginAllowed(request: Request, env?: Env) {
   return configuredBrowserOrigin(origin, env);
 }
 
+/**
+ * Top-level browser navigations (e.g., clicking external links with UTM tags) send
+ * `Sec-Fetch-Site: cross-site` with `Sec-Fetch-Mode: navigate` and `Sec-Fetch-Dest: document`.
+ * Only allow those on public HTML/SPA routes; keep APIs, webhooks, subresources, and iframes fail-closed.
+ */
+export function isPublicDocumentNavigation(request: Request, path: string): boolean {
+  if (request.method !== "GET" && request.method !== "HEAD") return false;
+  if (
+    path.startsWith("/api/") ||
+    path === "/healthz" ||
+    path === "/openapi.json" ||
+    path === "/docs"
+  ) {
+    return false;
+  }
+  if (request.headers.get("Origin") || request.headers.get("Authorization")) {
+    return false;
+  }
+  const mode = request.headers.get("Sec-Fetch-Mode")?.trim().toLowerCase();
+  const dest = request.headers.get("Sec-Fetch-Dest")?.trim().toLowerCase();
+  return mode === "navigate" && dest === "document";
+}
+
 export function configuredBrowserOrigin(origin: string, env?: Env) {
   if (env?.PUBLIC_ORIGIN?.split(",").some((entry) => entry.trim() === origin)) return true;
   return (

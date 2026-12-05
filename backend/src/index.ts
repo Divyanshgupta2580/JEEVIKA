@@ -89,7 +89,13 @@ import { tenantDb as integrationTenantDb } from "./database";
 import { jsonBody } from "./http";
 import { authorizeDataSocket, dataProtocol, dataSocketPath, deliverDataSocketMessage } from "./data-socket";
 import { equalHash, newToken, passwordHash, tokenHash } from "./security";
-import { clinicalOriginAllowed, configuredBrowserOrigin, effectiveStaffRole, validateStaffSession } from "./staff-session";
+import {
+  clinicalOriginAllowed,
+  configuredBrowserOrigin,
+  effectiveStaffRole,
+  isPublicDocumentNavigation,
+  validateStaffSession,
+} from "./staff-session";
 
 // Export Durable Objects for Cloudflare runtime binding
 export { ClinicInventory } from "./do/ClinicInventory";
@@ -368,11 +374,12 @@ export function createIntegrationApp() {
     c.header("X-Request-Id", c.get("requestId"));
     if (c.req.path.startsWith("/api/")) c.header("Cache-Control", "no-store");
     const origin = c.req.header("origin");
-    if (!clinicalOriginAllowed(c.req.raw, c.env))
+    const publicNavigation = isPublicDocumentNavigation(c.req.raw, c.req.path);
+    if (!publicNavigation && !clinicalOriginAllowed(c.req.raw, c.env))
       throw new HTTPException(403, {
         message: "Cross-origin requests are disabled",
       });
-    if (origin && (configuredBrowserOrigin(origin, c.env) || ALLOWED_ORIGINS.has(origin))) {
+    if (!publicNavigation && origin && (configuredBrowserOrigin(origin, c.env) || ALLOWED_ORIGINS.has(origin))) {
       c.header("Access-Control-Allow-Origin", origin);
       c.header("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS");
       c.header(

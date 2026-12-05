@@ -1088,4 +1088,131 @@ describe("AG-05 authentication & credential security controls", () => {
       ).status,
     ).toBe(403);
   });
+
+  it("permits cross-site top-level document navigation with UTM params while blocking cross-site APIs, subresources, iframes, and mutations", async () => {
+    const assetsEnv: Partial<Env> = {
+      ENVIRONMENT: "staging",
+      ASSETS: {
+        fetch: async () =>
+          new Response("<!doctype html><html><body>JEEVIKA SPA</body></html>", {
+            status: 200,
+            headers: { "Content-Type": "text/html; charset=utf-8" },
+          }),
+      },
+    };
+
+    for (const path of [
+      "/?utm_source=chatgpt.com",
+      "/app/doctor/queue?utm_source=github.com",
+      "/login",
+    ]) {
+      const nav = await app.request(
+        `${origin}${path}`,
+        {
+          method: "GET",
+          headers: {
+            "Sec-Fetch-Site": "cross-site",
+            "Sec-Fetch-Mode": "navigate",
+            "Sec-Fetch-Dest": "document",
+          },
+        },
+        { ...env, ...assetsEnv },
+      );
+      expect(nav.status).toBe(200);
+      expect(nav.headers.get("Content-Security-Policy")).toContain(
+        "frame-ancestors 'none'",
+      );
+      expect(nav.headers.get("Access-Control-Allow-Origin")).toBeNull();
+    }
+
+    // Cross-site iframe embedding remains blocked (Sec-Fetch-Dest != document).
+    const iframeNav = await app.request(
+      `${origin}/?utm_source=chatgpt.com`,
+      {
+        method: "GET",
+        headers: {
+          "Sec-Fetch-Site": "cross-site",
+          "Sec-Fetch-Mode": "navigate",
+          "Sec-Fetch-Dest": "iframe",
+        },
+      },
+      { ...env, ...assetsEnv },
+    );
+    expect(iframeNav.status).toBe(403);
+
+    // Cross-site API navigation and cross-origin CORS/XHR reads remain blocked.
+    const crossSiteCapNav = await app.request(
+      `${origin}/api/v1/capabilities`,
+      {
+        method: "GET",
+        headers: {
+          "Sec-Fetch-Site": "cross-site",
+          "Sec-Fetch-Mode": "navigate",
+          "Sec-Fetch-Dest": "document",
+        },
+      },
+      { ...env, ...assetsEnv },
+    );
+    expect(crossSiteCapNav.status).toBe(403);
+
+    const crossSiteProtectedNav = await app.request(
+      `${origin}/api/v1/encounters`,
+      {
+        method: "GET",
+        headers: {
+          "Sec-Fetch-Site": "cross-site",
+          "Sec-Fetch-Mode": "navigate",
+          "Sec-Fetch-Dest": "document",
+        },
+      },
+      { ...env, ...assetsEnv },
+    );
+    expect([401, 403]).toContain(crossSiteProtectedNav.status);
+
+    const crossOriginFetch = await app.request(
+      `${origin}/?utm_source=chatgpt.com`,
+      {
+        method: "GET",
+        headers: {
+          Origin: "https://chatgpt.com",
+          "Sec-Fetch-Site": "cross-site",
+          "Sec-Fetch-Mode": "cors",
+          "Sec-Fetch-Dest": "empty",
+        },
+      },
+      { ...env, ...assetsEnv },
+    );
+    expect(crossOriginFetch.status).toBe(403);
+
+    const crossOriginPost = await app.request(
+      `${origin}/api/v1/auth/login`,
+      {
+        method: "POST",
+        headers: {
+          Origin: "https://chatgpt.com",
+          "Sec-Fetch-Site": "cross-site",
+          "Sec-Fetch-Mode": "cors",
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          orgId: "demo",
+          email: "doctor@demo.test",
+          password: demoPassword,
+        }),
+      },
+      { ...env, ...assetsEnv },
+    );
+    expect(crossOriginPost.status).toBe(403);
+
+    // Same-origin unauthenticated protected API still fails closed with 401.
+    const unauthApi = await app.request(
+      `${origin}/api/v1/auth/me`,
+      {
+        method: "GET",
+        headers: { "Sec-Fetch-Site": "same-origin" },
+      },
+      { ...env, ...assetsEnv },
+    );
+    expect(unauthApi.status).toBe(401);
+  });
 });
