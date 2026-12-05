@@ -914,8 +914,8 @@ class AppLanguageButton extends ConsumerWidget {
             )
             .toList(),
         child: Container(
-          margin: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+          margin: const EdgeInsets.symmetric(horizontal: 2, vertical: 4),
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
           decoration: BoxDecoration(
             color: darkSurface ? Colors.white10 : const Color(0xFFF1F5F9),
             borderRadius: BorderRadius.circular(8),

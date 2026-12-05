@@ -67,18 +67,16 @@ class _LoginScreenState extends ConsumerState<LoginScreen> with SingleTickerProv
     return Scaffold(
       backgroundColor: const Color(0xFFF8FAFC),
       body: SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              const Align(
-                alignment: Alignment.centerRight,
-                child: AppLanguageButton(),
-              ),
-              const SizedBox(height: 8),
-              // Brand Mark
-              Center(
+        child: Stack(
+          children: [
+            SingleChildScrollView(
+              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const SizedBox(height: 20),
+                  // Brand Mark
+                  Center(
                 child: Container(
                   width: 72,
                   height: 72,
@@ -344,6 +342,13 @@ class _LoginScreenState extends ConsumerState<LoginScreen> with SingleTickerProv
               ),
             ],
           ),
+            ),
+            const Positioned(
+              top: 12,
+              right: 20,
+              child: AppLanguageButton(),
+            ),
+          ],
         ),
       ),
     );

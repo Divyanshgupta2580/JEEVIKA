@@ -701,10 +701,14 @@ export function StaffSessions() {
   const [open, setOpen] = useState(false);
   return (
     <details
-      className="rounded-xl border border-slate-200 bg-white p-4 text-sm"
+      className={
+        open
+          ? "w-full rounded-xl border border-[#DCE6DF] bg-[#FFFDF8] p-4 text-sm"
+          : "ml-auto w-fit rounded-lg border border-[#E2EAE4] bg-[#FFFDF8] px-3 py-1 text-xs text-[#3C544C]"
+      }
       onToggle={(event) => setOpen(event.currentTarget.open)}
     >
-      <summary className="cursor-pointer font-semibold">Your active sessions</summary>
+      <summary className={open ? "cursor-pointer font-semibold text-[#0E2420]" : "cursor-pointer font-medium"}>Your active sessions</summary>
       {open && <SessionList />}
     </details>
   );

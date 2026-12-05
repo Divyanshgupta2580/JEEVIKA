@@ -443,9 +443,18 @@ export function ExpensesDashboard() {
                                             {shortDate(expense.expense_date)}
                                         </td>
                                         <td>
-                                            <div data-no-translate className="font-bold text-[#0E2420]">{expense.category}</div>
+                                            <div className="flex items-center gap-x-1.5 max-w-[220px]">
+                                                <span data-no-translate className="font-bold text-[#0E2420] truncate">{expense.category}</span>
+                                                {expense.journalId && (
+                                                    <span
+                                                        title={`Journal ${expense.journalId}`}
+                                                        className="text-[11px] font-normal text-[#556C63] shrink-0"
+                                                    >
+                                                        · Journal {expense.journalId.slice(0, 4)}
+                                                    </span>
+                                                )}
+                                            </div>
                                             <div data-no-translate className="text-xs text-[#556C63] truncate max-w-[220px]">{expense.description}</div>
-                                            {expense.journalId && <div className="text-xs text-[#556C63]">Journal {expense.journalId.slice(0, 8)}</div>}
                                         </td>
                                         <td data-no-translate className="text-[#3C544C]">
                                             {clinics.find(c => c.id === expense.clinic_id)?.name || 'Global'}
