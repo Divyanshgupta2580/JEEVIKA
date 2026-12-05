@@ -1,4 +1,5 @@
 import { WellnessShareControls } from "./WellnessShareControls";
+import { WebsiteLanguageSelect } from "@/components/WebsiteLanguageSelect";
 import { useRef, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import {
@@ -213,6 +214,9 @@ export function MoreView() {
           </Link>
         ))}
       </nav>
+      <div className="flex justify-end pt-1">
+        <WebsiteLanguageSelect inline />
+      </div>
     </div>
   );
 }

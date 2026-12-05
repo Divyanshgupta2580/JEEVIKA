@@ -385,10 +385,6 @@ export function OpdConsultationView({
             </div>
           </div>
 
-          {clinicalEncounterId && activePatient.consentActive && (
-            <OpdClinicalTranslation key={clinicalEncounterId} encounterId={clinicalEncounterId} hasSignedNote={Boolean(savedReview)} />
-          )}
-
           {/* Sign-off & Save SOAP Note Box */}
           <div className="rounded-xl border border-[#DFD8C7] bg-white p-4 space-y-3">
             {activePatient.savedSoapNote && !isEditing ? (
@@ -413,18 +409,18 @@ export function OpdConsultationView({
             ) : clinicalEncounterId && activePatient.consentActive && activePatient.status !== "STAT_ALERT" ? (
               <>
                 {!isEditing && soapDraft === null && (
-                  <button
-                    type="button"
-                    onClick={() => void prepareDraft()}
-                    disabled={readingSource}
-                    className="jvk-opd-primary-btn min-h-10 px-3 text-sm disabled:opacity-50"
-                  >
-                    {readingSource ? "Loading intake source…" : "Prepare draft from intake"}
-                  </button>
-                )}
-                {!isEditing && soapDraft === null && (
-                  <button type="button" className="jvk-opd-primary-btn min-h-10 px-3 text-sm disabled:opacity-50"
-                    disabled={readingSource} onClick={() => void prepareDraft(true)}>Prepare mock AI SOAP draft</button>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={() => void prepareDraft()}
+                      disabled={readingSource}
+                      className="jvk-opd-primary-btn min-h-10 px-3 text-sm disabled:opacity-50"
+                    >
+                      {readingSource ? "Loading intake source…" : "Prepare draft from intake"}
+                    </button>
+                    <button type="button" className="jvk-opd-primary-btn min-h-10 px-3 text-sm disabled:opacity-50"
+                      disabled={readingSource} onClick={() => void prepareDraft(true)}>Prepare mock AI SOAP draft</button>
+                  </div>
                 )}
                 {draftSource?.encounterId === clinicalEncounterId && soapDraft !== null && !isEditing && (
                   <p className="text-xs text-[#586C64]">
@@ -510,6 +506,10 @@ export function OpdConsultationView({
               </p>
             )}
           </div>
+
+          {clinicalEncounterId && activePatient.consentActive && (
+            <OpdClinicalTranslation key={clinicalEncounterId} encounterId={clinicalEncounterId} hasSignedNote={Boolean(savedReview)} />
+          )}
 
           {/* S & O Cards */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">

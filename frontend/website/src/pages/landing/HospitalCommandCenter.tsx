@@ -40,7 +40,7 @@ const HospitalCommandCenter: React.FC = () => {
                     <div className="md:w-1/2 rounded-2xl overflow-hidden shadow-2xl border-4 border-white/50 bg-slate-100 relative group">
                         <div className="absolute inset-0 bg-primary/5 mix-blend-overlay group-hover:bg-transparent transition-colors duration-500 z-10 pointer-events-none"></div>
                         <img
-                            src="https://images.unsplash.com/photo-1519494026892-80bbd2d6fd0d?auto=format&fit=crop&q=80&w=800"
+                            src="/assets/landing/hospital-command-center.jpg"
                             alt="Hospital Command Center"
                             className="w-full h-auto object-cover transform group-hover:scale-105 transition-transform duration-700"
                         />

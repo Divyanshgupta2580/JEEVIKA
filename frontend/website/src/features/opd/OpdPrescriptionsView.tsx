@@ -25,6 +25,7 @@ import {
 import type { AyushNote } from "../../../../../packages/shared/ayush";
 import { staffApi } from "@/lib/staffApi";
 import { formatWebsiteCurrencyPaise } from "@/lib/localeFormat";
+import { paiseToRupeesString } from "@/lib/utils";
 import { useWebsiteLocale } from "@/components/WebsiteLanguageSelect";
 import { SignPrescription } from "@/components/ClinicalPharmacy";
 import { PatientVernacularGuide } from "@/components/PatientVernacularGuide";
@@ -160,7 +161,8 @@ export function OpdPrescriptionsView() {
     ? priceLines.reduce((sum, line) => sum + (line.quotedTotalPaise ?? 0), 0) : null;
   const locale = useWebsiteLocale();
   const savings = originalTotal !== null && finalTotal !== null ? Math.max(0, originalTotal - finalTotal) : null;
-  const price = (paise: number | null) => paise === null ? "Unavailable" : formatWebsiteCurrencyPaise(paise, locale);
+  const price = (paise: number | null) =>
+    paise === null ? "Unavailable" : locale === "en-IN" ? `₹${paiseToRupeesString(paise)}` : formatWebsiteCurrencyPaise(paise, locale);
 
   if (!activePatient) {
     return (
@@ -573,7 +575,7 @@ export function OpdPrescriptionsView() {
               <button type="button" disabled={!canSignPrescription} onClick={() => setShowSignPrescription(true)}
                 className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-[#047C61] px-4 py-2 text-xs font-bold text-white disabled:opacity-50">
                 <Sparkles className="w-3.5 h-3.5 text-amber-300" aria-hidden="true" />
-                Review catalogue options
+                Choose an equivalent
               </button>
             </div>
 

@@ -13,10 +13,6 @@
     sans-serif;
 }
 
-.jvk-clinician-shell.jvk-opd-shell:not(.jvk-admin-shell):lang(en) {
-  font-family: "Plus Jakarta Sans", sans-serif;
-}
-
 .jvk-opd-shell .jvk-opd-main {
   background: linear-gradient(180deg, #fefbf6 0%, #fcf8ef 100%);
   position: relative;

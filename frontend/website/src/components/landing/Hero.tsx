@@ -62,7 +62,7 @@ const Hero: React.FC = () => {
 
               {/* Dashboard Preview Image */}
               <img
-                src="https://images.unsplash.com/photo-1516549655169-df83a0774514?auto=format&fit=crop&q=80&w=1200"
+                src="/assets/landing/dashboard-preview.jpg"
                 alt="Jeevika Dashboard Preview"
                 className="w-full h-full object-cover transition-transform duration-1000 group-hover:scale-110 opacity-90"
               />

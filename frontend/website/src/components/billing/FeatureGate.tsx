@@ -55,10 +55,12 @@ export function FeatureGate({
     // Custom fallback
     if (fallback) return <>{fallback}</>;
 
-    // Default locked overlay
+    // Default locked overlay (children remain unmounted fail-closed when locked)
     return (
         <div className="relative group">
-            <div className="flex items-center justify-center rounded-xl border border-[#DCE7DF] bg-white/80 p-5">
+            <div aria-hidden="true" className="pointer-events-none select-none min-h-40 rounded-xl bg-slate-50/70 blur-[2px] opacity-50" />
+
+            <div className="absolute inset-0 flex items-center justify-center bg-white/60 backdrop-blur-sm rounded-xl z-10">
                 <div className="text-center p-6 max-w-sm">
                     <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-amber-400 to-orange-500 flex items-center justify-center mx-auto mb-4 shadow-lg shadow-amber-200/50">
                         <Lock className="w-7 h-7 text-white" />
@@ -68,17 +70,20 @@ export function FeatureGate({
                     </h3>
                     <p className="text-sm text-slate-500 mb-4">
                         {feature
-                            ? (requiredPlan ? `This feature requires the ${requiredPlan} plan.` : "This feature requires an active entitlement.")
+                            ? (requiredPlan ? `This feature is available on the ${requiredPlan} plan and above.` : "This feature requires an active entitlement.")
                             : `You've reached the limit for your current plan. Upgrade to continue.`
                         }
                     </p>
-                    {onUpgradeClick && <button type="button"
-                        onClick={onUpgradeClick}
-                        className="inline-flex items-center gap-1.5 px-5 py-2.5 bg-gradient-to-r from-blue-600 to-indigo-600 text-white text-sm font-semibold rounded-xl hover:shadow-lg hover:shadow-blue-200/50 transition-all duration-200 hover:-translate-y-0.5"
-                    >
-                        Upgrade Plan
-                        <ArrowUpRight className="w-4 h-4" />
-                    </button>}
+                    {onUpgradeClick && (
+                        <button
+                            type="button"
+                            onClick={onUpgradeClick}
+                            className="inline-flex items-center gap-1.5 px-5 py-2.5 bg-gradient-to-r from-blue-600 to-indigo-600 text-white text-sm font-semibold rounded-xl hover:shadow-lg hover:shadow-blue-200/50 transition-all duration-200 hover:-translate-y-0.5"
+                        >
+                            Upgrade Plan
+                            <ArrowUpRight className="w-4 h-4" />
+                        </button>
+                    )}
                 </div>
             </div>
         </div>

@@ -1,4 +1,3 @@
-import jeevikaLogo from "@/assets/jeevika-logo.webp";
 import * as React from "react";
 import { Link, useLocation } from "react-router-dom";
 import { CheckCircle2, ExternalLink, Eye, EyeOff, Loader2, type LucideIcon } from "lucide-react";
@@ -50,7 +49,7 @@ export function AuthHeader({ variant = "staff" }: { variant?: "staff" | "compact
             className="inline-flex min-h-11 items-center rounded-lg px-0.5"
           >
             <img
-              src={jeevikaLogo}
+              src="/assets/logo-jeevika.png"
               alt="JEEVIKA"
               width={118}
               height={39}

@@ -9,11 +9,19 @@ import { WorkspaceErrorBoundary } from "@/components/WorkspaceErrorBoundary";
 import { PublicLayout } from "@/components/layout/PublicLayout";
 import { authService } from "@/lib/authService";
 import { lazyWithRetry } from "@/lib/lazyWithRetry";
-import "./landing-entry.css";
+import "./design-system/opd-cockpit.css";
+import "./design-system/sidebar-unified.css";
+import "./design-system/kiosk.css";
+import "./design-system/patient-portal.css";
+import "./design-system/her-wellness.css";
+import "./design-system/nurse-call-queue.css";
+import "./index.css";
 import "./design-system/tokens.css";
 import "./design-system/erp.css";
 import "./design-system/landing-public.css";
+import "./design-system/selects.css";
 import "./design-system/motion.css";
+import "./design-system/admin-workspace.css";
 
 const { hash, pathname, search } = window.location;
 if (!hash && /^\/(?:overview\/?|kiosk\/?|home\/(?:sign-in|register|reset-password)\/?|app(?:\/.*)?|login\/?|register\/?|reset-password\/?)$/.test(pathname)) {

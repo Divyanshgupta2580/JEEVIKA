@@ -1,4 +1,3 @@
-import jeevikaLogo from "@/assets/jeevika-logo.webp";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import {
@@ -256,7 +255,7 @@ export function LandingNavbar() {
                 className="inline-flex min-h-11 items-center rounded-lg px-0.5"
               >
                 <img
-                  src={jeevikaLogo}
+                  src="/assets/logo-jeevika.png"
                   alt="JEEVIKA"
                   width={114}
                   height={38}
@@ -440,7 +439,7 @@ export function LandingNavbar() {
               className="inline-flex items-center"
             >
               <img
-                src={jeevikaLogo}
+                src="/assets/logo-jeevika.png"
                 alt="JEEVIKA"
                 width={108}
                 height={36}

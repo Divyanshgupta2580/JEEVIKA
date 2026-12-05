@@ -55,8 +55,7 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { AnalyticsTracker, SeoManager } from '@/components/RouteMetadata';
 import { useRouteEntrance } from '@/lib/transitions';
 import { useScrollReveal } from '@/lib/useScrollReveal';
-import { isLandingPath, JeevikaLoading, notifyPatientBoot, StartupBoot, useStartupActive } from '@/components/JeevikaLoading';
-const WorkspaceStyles = lazyWithRetry(() => import('@/components/layout/WorkspaceStyles'));
+import { JeevikaLoading, notifyPatientBoot, StartupBoot, useStartupActive } from '@/components/JeevikaLoading';
 
 import { WorkspaceErrorBoundary } from '@/components/WorkspaceErrorBoundary'
 import { Button } from '@/components/ui/basic'
@@ -434,10 +433,10 @@ function AppRouter() {
 
     if (isPasswordRecovery || isResetPath) {
         return (
-            <WorkspaceStyles>
+            <>
                 <ResetPasswordPage />
                 <Suspense fallback={null}><Toaster /></Suspense>
-            </WorkspaceStyles>
+            </>
         )
     }
 
@@ -478,23 +477,20 @@ function AppRouter() {
         <>
             <SeoManager />
             <AnalyticsTracker />
-            {isLandingPath(location.pathname) ? routes : <WorkspaceStyles>{routes}</WorkspaceStyles>}
+            {routes}
         </>
     )
 }
 
 function WorkspaceChrome() {
     const { pathname } = useLocation();
-    if (pathname === '/kiosk' || /^\/app\/home(?:\/|$)/.test(pathname)) return null;
-    const isPortalOrAuthOrPublic =
-        pathname === '/' ||
-        pathname === '/login' ||
-        pathname === '/register' ||
-        pathname === '/reset-password' ||
-        /^\/home(?:\/|$)/.test(pathname);
+    const patientOrPublic = pathname === '/' || pathname === '/login' || pathname === '/register' ||
+        pathname === '/reset-password' || pathname === '/kiosk' ||
+        /^\/(?:home|app\/home)(?:\/|$)/.test(pathname);
+    if (patientOrPublic) return null;
     return <>
-        {!pathname.startsWith('/home') && <WebsiteLanguageSelect />}
-        {!isPortalOrAuthOrPublic && <Suspense fallback={null}><ProductTour /></Suspense>}
+        <WebsiteLanguageSelect />
+        <Suspense fallback={null}><ProductTour /></Suspense>
     </>;
 }
 

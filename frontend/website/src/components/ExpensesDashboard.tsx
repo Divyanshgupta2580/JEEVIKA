@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo, useRef } from 'react';
 import { staffApi, useStaffData } from '@/lib/staffApi';
-import { rupeesToPaise } from '@/lib/utils';
+import { paiseToRupeesString, rupeesToPaise } from '@/lib/utils';
 import { formatWebsiteCurrencyPaise, formatWebsiteDate } from '@/lib/localeFormat';
 import { useWebsiteLocale } from '@/components/WebsiteLanguageSelect';
 import { 
@@ -35,6 +35,10 @@ interface Expense {
 
 export function ExpensesDashboard() {
     const locale = useWebsiteLocale();
+    const money = (paise: number) =>
+        locale === 'en-IN' ? `₹${paiseToRupeesString(paise)}` : formatWebsiteCurrencyPaise(paise, locale);
+    const shortDate = (value: string) =>
+        locale === 'en-IN' ? new Date(value).toLocaleDateString() : formatWebsiteDate(value, undefined, locale);
     const { data: directory } = useStaffData<{ clinics: { id: string; name: string }[] }>('/clinical/command/clinics');
     const clinics = directory?.clinics ?? [];
     const { toast } = useToast();
@@ -293,7 +297,7 @@ export function ExpensesDashboard() {
                     <div>
                         <p className="text-xs font-semibold text-[#556C63] uppercase tracking-wider">Total Expenses</p>
                         <div className="mt-1 text-2xl sm:text-3xl font-bold text-[#0E2420] tabular-nums">
-                            {formatWebsiteCurrencyPaise(totalStats.total, locale)}
+                            {money(totalStats.total)}
                         </div>
                         <p className="text-xs text-[#6A8178] mt-1 font-medium">Aggregate of all categories</p>
                     </div>
@@ -306,7 +310,7 @@ export function ExpensesDashboard() {
                     <div>
                         <p className="text-xs font-semibold text-[#556C63] uppercase tracking-wider">Recurring Bills</p>
                         <div className="mt-1 text-2xl sm:text-3xl font-bold text-[#0E2420] tabular-nums">
-                            {formatWebsiteCurrencyPaise(totalStats.recurring, locale)}
+                            {money(totalStats.recurring)}
                         </div>
                         <p className="text-xs text-[#1D6FA5] mt-1 font-medium">Maintenance & Utilities</p>
                     </div>
@@ -319,7 +323,7 @@ export function ExpensesDashboard() {
                     <div>
                         <p className="text-xs font-semibold text-[#556C63] uppercase tracking-wider">One-Time Costs</p>
                         <div className="mt-1 text-2xl sm:text-3xl font-bold text-[#0E2420] tabular-nums">
-                            {formatWebsiteCurrencyPaise(totalStats.oneTime, locale)}
+                            {money(totalStats.oneTime)}
                         </div>
                         <p className="text-xs text-[#6D28D9] mt-1 font-medium">Asset purchases & repairs</p>
                     </div>
@@ -436,12 +440,12 @@ export function ExpensesDashboard() {
                                 visibleExpenses.map((expense) => (
                                     <tr key={expense.id}>
                                         <td className="whitespace-nowrap text-[#3C544C]">
-                                            {formatWebsiteDate(expense.expense_date, undefined, locale)}
+                                            {shortDate(expense.expense_date)}
                                         </td>
                                         <td>
                                             <div data-no-translate className="font-bold text-[#0E2420]">{expense.category}</div>
                                             <div data-no-translate className="text-xs text-[#556C63] truncate max-w-[220px]">{expense.description}</div>
-                                            <div className="text-xs text-[#556C63]">{expense.journalId ? `Journal ${expense.journalId.slice(0, 8)}` : 'Historical expense · no journal'}</div>
+                                            {expense.journalId && <div className="text-xs text-[#556C63]">Journal {expense.journalId.slice(0, 8)}</div>}
                                         </td>
                                         <td data-no-translate className="text-[#3C544C]">
                                             {clinics.find(c => c.id === expense.clinic_id)?.name || 'Global'}
@@ -456,10 +460,10 @@ export function ExpensesDashboard() {
                                             </span>
                                         </td>
                                         <td className="font-mono font-bold text-[#0E2420] tabular-nums">
-                                            {formatWebsiteCurrencyPaise(expense.amount_paise, locale)}
+                                            {money(expense.amount_paise)}
                                             {expense.tax_paise > 0 && (
                                                 <div className="text-xs font-sans font-normal text-[#556C63] mt-0.5">
-                                                    incl. {formatWebsiteCurrencyPaise(expense.tax_paise, locale)} ({Math.trunc(expense.tax_bps / 100)}.{String(expense.tax_bps % 100).padStart(2, '0')}%) tax
+                                                    incl. {money(expense.tax_paise)} ({paiseToRupeesString(expense.tax_bps)}%) tax
                                                 </div>
                                             )}
                                         </td>

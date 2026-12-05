@@ -56,7 +56,7 @@ const Careers: React.FC = () => {
       </section>
 
       <section className="py-24 bg-blue-600 text-white text-center rounded-[3rem] mx-4 mb-24 overflow-hidden relative">
-        <div className="absolute inset-0 bg-[url('https://www.transparenttextures.com/patterns/carbon-fibre.png')] opacity-10"></div>
+        <div className="absolute inset-0 bg-[url('/assets/landing/carbon-fibre.png')] opacity-10"></div>
         <div className="relative z-10">
           <h2 className="text-4xl font-bold mb-6">Don't see a perfect fit?</h2>
           <p className="text-blue-100 text-lg mb-8 max-w-2xl mx-auto">

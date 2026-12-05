@@ -1,4 +1,3 @@
-import jeevikaLogo from "@/assets/jeevika-logo.webp";
 import { confirmCbcNavigation } from "../../features/cbc/navigation";
 import { SymbolIcon } from "@/components/ui/SymbolIcon";
 import React, { useState, useEffect, useRef, cloneElement, isValidElement } from 'react'
@@ -568,7 +567,7 @@ export function AppLayout({
             <div className="ayu-workspace-sidebar-top relative z-10">
                 {!isRailShell && (
                     <img
-                        src={jeevikaLogo}
+                        src="/assets/logo-jeevika.png"
                         alt="Jeevika"
                         title={getBrandName()}
                         width={108}
@@ -809,7 +808,7 @@ export function AppLayout({
                             className="jvk-clinician-home-link jvk-clinician-header-brand"
                         >
                             <img
-                                src={jeevikaLogo}
+                                src="/assets/logo-jeevika.png"
                                 alt=""
                                 aria-hidden="true"
                                 width={128}

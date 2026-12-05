@@ -1,7 +1,7 @@
-import jeevikaLogo from "@/assets/jeevika-logo.webp";
 import { createContext, useCallback, useContext, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { Pause, Play } from "lucide-react";
 
+export const landingArtwork = "/assets/design/care-continuum.jpg";
 const splashDismissDurationMs = 300;
 const startupTimeoutMs = 12000;
 
@@ -64,7 +64,7 @@ export function JeevikaLoading({
       >
         <img
           className="jvk-splash-logo"
-          src={jeevikaLogo}
+          src="/assets/logo-jeevika.png"
           alt="JEEVIKA"
           width={196}
           height={65}
@@ -374,7 +374,7 @@ export function JeevikaLoading({
       {/* Main Centered Brand Identity, Status & Progress Indicator */}
       <div className="jvk-splash-center">
         <img
-          src={jeevikaLogo}
+          src="/assets/logo-jeevika.png"
           alt="JEEVIKA"
           width={420}
           height={140}
@@ -481,6 +481,20 @@ function settleFonts(limitMs = 300): Promise<void> {
   ]);
 }
 
+function decodeLandingHero(limitMs = 1500): Promise<void> {
+  if (typeof window === "undefined") return Promise.resolve();
+  const img = new Image();
+  img.src = landingArtwork;
+  const decodePromise =
+    typeof img.decode === "function"
+      ? img.decode().catch(() => undefined)
+      : Promise.resolve();
+  return Promise.race([
+    decodePromise,
+    new Promise<void>((resolve) => window.setTimeout(resolve, limitMs)),
+  ]);
+}
+
 /**
  * Coordinates the single initial startup splash screen with real application readiness:
  * - The landing hero loads as part of the page, independently of startup readiness.
@@ -570,10 +584,11 @@ export function StartupBoot({
 
     const runInit = async () => {
       try {
-        if (!isLanding) {
+        if (isLanding) {
+          await Promise.all([settleFonts(320), decodeLandingHero(1500)]);
+        } else {
           await Promise.all([
             settleFonts(260),
-            import("@/components/layout/WorkspaceStyles"),
             preloadRouteChunk(initialPath),
           ]);
         }
