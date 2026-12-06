@@ -456,10 +456,10 @@ export function PatientVernacularGuide({
             <div>
               <div className="text-xs font-black text-slate-900 flex items-center gap-1.5">
                 <QrCode className="w-3.5 h-3.5 text-teal-600" />
-                <span>फोन पर खोलें (Patient Portal Sign-in)</span>
+                <span>फोन में खोलें (Patient Portal & Account Sign-in)</span>
               </div>
               <p className="text-[11px] text-slate-500 max-w-md">
-                अपने मोबाइल कैमरे से इस QR कोड को स्कैन करें और मरीज पोर्टल में अपने खाते से साइन इन करें।
+                इस QR कोड को अपने मोबाइल कैमरे से स्कैन करें ताकि आप मरीज पोर्टल में अपने खाते से सुरक्षित साइन इन कर सकें।
               </p>
             </div>
           </div>
