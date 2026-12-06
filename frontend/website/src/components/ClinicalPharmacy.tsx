@@ -1005,6 +1005,19 @@ function Checkout({
 }
 
 type PublicBatch = Omit<Inventory["batches"][number], "costPaise">;
+type InventorySummary = {
+  totalItems: number;
+  inStockCount: number;
+  lowStockCount: number;
+  expiringCount: number;
+  expiredCount: number;
+  matchingItems: number;
+};
+type InventoryPageResponse = {
+  batches: PublicBatch[];
+  nextCursor?: string | null;
+  summary?: InventorySummary;
+};
 
 export function ClinicStock({
   canManageCatalog,
@@ -1015,36 +1028,69 @@ export function ClinicStock({
 }) {
   const [revision, setRevision] = useState(0);
   const [search, setSearch] = useState("");
+  const [serverSearch, setServerSearch] = useState("");
   const [expiryOnly, setExpiryOnly] = useState(false);
+  const [cursorHistory, setCursorHistory] = useState<string[]>([]);
   const [adjusting, setAdjusting] = useState<PublicBatch>();
   const [adjustment, setAdjustment] = useState<string>();
-  const { data, error } = useStaffData<{
-    batches: PublicBatch[];
-  }>(`${pharmacy}/inventory`, revision);
   const { pendingRestockId, setPendingRestockId } = useHospital();
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setServerSearch(search);
+      setCursorHistory([]);
+    }, 150);
+    return () => window.clearTimeout(timer);
+  }, [search]);
+
+  const currentCursor = cursorHistory[cursorHistory.length - 1] ?? null;
+  const query = new URLSearchParams({ limit: "200" });
+  const trimmedSearch = serverSearch.trim();
+  if (trimmedSearch) query.set("q", trimmedSearch);
+  if (expiryOnly) query.set("expiryOnly", "true");
+  if (currentCursor) query.set("after", currentCursor);
+  if (pendingRestockId) query.set("batchId", pendingRestockId);
+
+  const { data, error } = useStaffData<InventoryPageResponse>(
+    `${pharmacy}/inventory?${query.toString()}`,
+    revision,
+  );
+  const [latestData, setLatestData] = useState<InventoryPageResponse>();
+  useEffect(() => {
+    if (data) setLatestData(data);
+  }, [data]);
+  const activeData = data ?? (error ? undefined : latestData);
+
   useEffect(() => {
     if (!pendingRestockId || !data) return;
     const target = data.batches.find(batch => batch.id === pendingRestockId);
-    if (target) setSearch(target.batchNo);
+    if (target) {
+      setSearch(target.batchNo);
+      setServerSearch(target.batchNo);
+      setCursorHistory([]);
+    }
     setPendingRestockId(null);
   }, [pendingRestockId, data, setPendingRestockId]);
   const date = new Date().toISOString().slice(0, 10);
   const cutoff = new Date(Date.now() + 90 * 86_400_000)
     .toISOString()
     .slice(0, 10);
-  const batches = (data?.batches ?? []).filter(
+  const batches = (activeData?.batches ?? []).filter(
     (batch) =>
       (!expiryOnly || batch.expiry <= cutoff) &&
       [batch.brand, batch.batchNo, batch.salt].some((value) =>
         value.toLowerCase().includes(search.toLowerCase()),
       ),
   );
-  const allBatches = data?.batches ?? [];
-  const totalCount = allBatches.length;
-  const inStockCount = allBatches.filter((b) => b.available > 0 && b.expiry >= date).length;
-  const lowStockCount = allBatches.filter((b) => b.available > 0 && b.available <= 10 && b.expiry >= date).length;
-  const expiringCount = allBatches.filter((b) => b.expiry >= date && b.expiry <= cutoff).length;
-  const expiredCount = allBatches.filter((b) => b.expiry < date).length;
+  const allBatches = activeData?.batches ?? [];
+  const summary = activeData?.summary;
+  const totalCount = summary?.totalItems ?? allBatches.length;
+  const inStockCount = summary?.inStockCount ?? allBatches.filter((b) => b.available > 0 && b.expiry >= date).length;
+  const lowStockCount = summary?.lowStockCount ?? allBatches.filter((b) => b.available > 0 && b.available <= 10 && b.expiry >= date).length;
+  const expiringCount = summary?.expiringCount ?? allBatches.filter((b) => b.expiry >= date && b.expiry <= cutoff).length;
+  const expiredCount = summary?.expiredCount ?? allBatches.filter((b) => b.expiry < date).length;
+  const matchingCount = summary?.matchingItems ?? batches.length;
+  const showPagination = cursorHistory.length > 0 || Boolean(activeData?.nextCursor);
   const isRefreshing = !data && !error && revision > 0;
   const hasFilters = Boolean(search.trim()) || expiryOnly;
 
@@ -1101,14 +1147,17 @@ export function ClinicStock({
           <input
             type="checkbox"
             checked={expiryOnly}
-            onChange={(event) => setExpiryOnly(event.target.checked)}
+            onChange={(event) => {
+              setExpiryOnly(event.target.checked);
+              setCursorHistory([]);
+            }}
             className="jvk-clinic-ops-checkbox"
           />
           <span>Expires within 90 days or already expired</span>
         </label>
       </search>
 
-      {allBatches.length > 0 && (
+      {totalCount > 0 && (
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 rounded-2xl border border-[#D4E6DA] bg-[#F2F8F4] p-3.5">
           <div className="flex items-center gap-2.5 px-2 py-1">
             <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-[#DFF4ED] text-[#047C61]">
@@ -1160,7 +1209,7 @@ export function ClinicStock({
 
       {error && <InlineBanner tone="critical" title={error} />}
       {adjustment && <InlineBanner tone="success" title={adjustment} />}
-      {!data && !error && (
+      {!activeData && !error && (
         <div
           role="status"
           className="jvk-clinic-ops-card px-6 py-10 text-center text-sm font-medium text-[#52685F]"
@@ -1168,7 +1217,7 @@ export function ClinicStock({
           Loading clinic stock…
         </div>
       )}
-      {data && batches.length === 0 && (
+      {activeData && batches.length === 0 && (
         <div className="jvk-clinic-ops-card jvk-clinic-ops-enter flex flex-col items-center justify-center px-6 py-10 sm:py-12 text-center">
           <img
             src="/assets/clinic/inventory-empty-boxes.svg"
@@ -1182,16 +1231,18 @@ export function ClinicStock({
             No matching batches
           </h2>
           <p className="mt-1.5 max-w-md text-sm leading-relaxed text-[#52685F]">
-            {allBatches.length > 0 && hasFilters
+            {totalCount > 0 && hasFilters
               ? "No inventory batches match your search query or 90-day expiry filter."
               : "Stock received at this clinic appears here."}
           </p>
-          {allBatches.length > 0 && hasFilters && (
+          {totalCount > 0 && hasFilters && (
             <button
               type="button"
               onClick={() => {
                 setSearch("");
+                setServerSearch("");
                 setExpiryOnly(false);
+                setCursorHistory([]);
               }}
               className="jvk-admin-secondary-btn mt-4"
             >
@@ -1236,6 +1287,38 @@ export function ClinicStock({
             </li>
           ))}
         </ul>
+      )}
+      {showPagination && (
+        <nav
+          aria-label="Inventory pages"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#DCE2D7] bg-[#FFFDF8] px-4 py-3 text-sm text-[#52685F]"
+        >
+          <span>
+            Showing {batches.length} of {matchingCount} matching batches (page {cursorHistory.length + 1})
+          </span>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              disabled={cursorHistory.length === 0}
+              onClick={() => setCursorHistory((history) => history.slice(0, -1))}
+              className="jvk-admin-secondary-btn disabled:opacity-50"
+            >
+              Previous page
+            </button>
+            <button
+              type="button"
+              disabled={!activeData?.nextCursor}
+              onClick={() => {
+                if (activeData?.nextCursor) {
+                  setCursorHistory((history) => [...history, activeData.nextCursor!]);
+                }
+              }}
+              className="jvk-admin-secondary-btn disabled:opacity-50"
+            >
+              Next page
+            </button>
+          </div>
+        </nav>
       )}
       {canManageCatalog && <CatalogEntry />}
       {canAdjustStock && adjusting && (

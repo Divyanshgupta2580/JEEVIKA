@@ -23,7 +23,7 @@ const report = `WITH cfg AS (SELECT :org AS org_id,? AS clinic_id,? AS date_from
     WHERE j.status='posted' AND (q.clinic_id IS NULL OR q.clinic_id=j.clinic_id)
       AND j.date BETWEEN COALESCE(q.date_from,'') AND q.date_to
   ),
-  totals AS (
+  totals AS MATERIALIZED (
     -- Sales reconcile per journal. Other postings only need clinic-level totals.
     SELECT j.clinic_id,CASE WHEN j.ref_type='sale' THEN j.id END AS id,
       COALESCE(SUM(l.debit_paise),0) AS debit,COALESCE(SUM(l.credit_paise),0) AS credit,
@@ -33,7 +33,10 @@ const report = `WITH cfg AS (SELECT :org AS org_id,? AS clinic_id,? AS date_from
     FROM posted j LEFT JOIN journal_lines l ON l.org_id=j.org_id AND l.journal_id=j.id
     GROUP BY j.clinic_id,CASE WHEN j.ref_type='sale' THEN j.id END
   ),
-  sales_in_period AS (
+  totals_agg AS MATERIALIZED (
+    SELECT COALESCE(SUM(debit),0) AS debitPaise,COALESCE(SUM(credit),0) AS creditPaise FROM totals
+  ),
+  sales_in_period AS MATERIALIZED (
     SELECT s.* FROM sales s JOIN cfg q ON q.org_id=s.org_id
     LEFT JOIN journals j ON j.org_id=s.org_id AND j.clinic_id=s.clinic_id
       AND j.ref_type='sale' AND j.ref_id=s.id AND j.status='posted'
@@ -41,13 +44,24 @@ const report = `WITH cfg AS (SELECT :org AS org_id,? AS clinic_id,? AS date_from
       AND (q.date_from IS NULL OR COALESCE(j.date,date(s.created_at,'+330 minutes'))>=q.date_from)
       AND COALESCE(j.date,date(s.created_at,'+330 minutes'))<=q.date_to
   ),
+  sale_payments_agg AS MATERIALIZED (
+    SELECT p.org_id,p.sale_id,SUM(p.amount_paise) AS paid_paise
+    FROM (SELECT DISTINCT org_id,id FROM sales_in_period) s
+    JOIN sale_payments p ON p.org_id=s.org_id AND p.sale_id=s.id
+    GROUP BY p.org_id,p.sale_id
+  ),
   settled AS MATERIALIZED (
     SELECT s.*,j.date AS business_day,t.revenue,t.cogs,t.debit,t.credit
     FROM sales_in_period s JOIN posted j
       ON j.org_id=s.org_id AND j.clinic_id=s.clinic_id AND j.ref_type='sale' AND j.ref_id=s.id
     JOIN totals t ON t.id=j.id
   ),
-  expenses AS (
+  settled_agg AS MATERIALIZED (
+    SELECT COUNT(*) AS saleCount,COALESCE(SUM(total_paise),0) AS grossPaise,
+      COALESCE(SUM(revenue),0) AS revenuePaise,COALESCE(SUM(cogs),0) AS cogsPaise
+    FROM settled
+  ),
+  expenses AS MATERIALIZED (
     SELECT e.clinic_id,e.amount_paise-e.tax_paise AS amount
     FROM command_expenses e JOIN cfg q ON q.org_id=e.org_id
     WHERE e.voided_at IS NULL AND (q.clinic_id IS NULL OR e.clinic_id=q.clinic_id)
@@ -55,14 +69,30 @@ const report = `WITH cfg AS (SELECT :org AS org_id,? AS clinic_id,? AS date_from
     UNION ALL
     SELECT t.clinic_id,t.writeoff FROM totals t WHERE t.writeoff<>0
   ),
+  expenses_agg AS MATERIALIZED (
+    SELECT COALESCE(SUM(amount),0) AS operatingExpensesPaise,
+      COALESCE(SUM(CASE WHEN clinic_id IS NULL THEN amount END),0) AS centralExpensesPaise
+    FROM expenses
+  ),
+  branch_sales AS MATERIALIZED (
+    SELECT clinic_id,SUM(total_paise) AS grossPaise,SUM(revenue) AS revenuePaise,SUM(cogs) AS cogsPaise,COUNT(*) AS saleCount
+    FROM settled GROUP BY clinic_id
+  ),
+  branch_expenses AS MATERIALIZED (
+    SELECT clinic_id,SUM(amount) AS operatingExpensesPaise
+    FROM expenses WHERE clinic_id IS NOT NULL GROUP BY clinic_id
+  ),
   branches AS (
     SELECT c.id AS clinicId,
-     COALESCE((SELECT SUM(s.total_paise) FROM settled s WHERE s.clinic_id=c.id),0) AS grossPaise,
-     COALESCE((SELECT SUM(s.revenue) FROM settled s WHERE s.clinic_id=c.id),0) AS revenuePaise,
-     COALESCE((SELECT SUM(s.cogs) FROM settled s WHERE s.clinic_id=c.id),0) AS cogsPaise,
-     COALESCE((SELECT SUM(e.amount) FROM expenses e WHERE e.clinic_id=c.id),0) AS operatingExpensesPaise,
-     (SELECT COUNT(*) FROM settled s WHERE s.clinic_id=c.id) AS saleCount
-    FROM clinics c JOIN cfg q ON q.org_id=c.org_id WHERE q.clinic_id IS NULL OR c.id=q.clinic_id
+     COALESCE(bs.grossPaise,0) AS grossPaise,
+     COALESCE(bs.revenuePaise,0) AS revenuePaise,
+     COALESCE(bs.cogsPaise,0) AS cogsPaise,
+     COALESCE(be.operatingExpensesPaise,0) AS operatingExpensesPaise,
+     COALESCE(bs.saleCount,0) AS saleCount
+    FROM clinics c JOIN cfg q ON q.org_id=c.org_id
+    LEFT JOIN branch_sales bs ON bs.clinic_id=c.id
+    LEFT JOIN branch_expenses be ON be.clinic_id=c.id
+    WHERE q.clinic_id IS NULL OR c.id=q.clinic_id
   ),
   selected AS MATERIALIZED (
     SELECT s.*,c.name AS clinic_name,COALESCE(
@@ -73,6 +103,9 @@ const report = `WITH cfg AS (SELECT :org AS org_id,? AS clinic_id,? AS date_from
     WHERE (q.service IS NULL OR q.service='PHARMACY')
       AND (q.receipt_search IS NULL OR instr(lower(s.id),q.receipt_search)>0)
       AND (q.payment IS NULL OR EXISTS (SELECT 1 FROM sale_payments p WHERE p.org_id=s.org_id AND p.sale_id=s.id AND p.method=q.payment))
+  ),
+  selected_agg AS MATERIALIZED (
+    SELECT COUNT(*) AS selectedSaleCount,COALESCE(SUM(selected_gross),0) AS selectedGrossPaise FROM selected
   ),
   segments AS (
     SELECT CASE WHEN q.group_by='sale_type' THEN 'PHARMACY' ELSE s.clinic_name END AS name,
@@ -89,21 +122,22 @@ const report = `WITH cfg AS (SELECT :org AS org_id,? AS clinic_id,? AS date_from
   SELECT
     (SELECT lock_date FROM accounting_settings a WHERE a.org_id=q.org_id) AS lockDate,
     (SELECT COUNT(*) FROM posted) AS journalCount,
-    (SELECT COALESCE(SUM(debit),0) FROM totals) AS debitPaise,
-    (SELECT COALESCE(SUM(credit),0) FROM totals) AS creditPaise,
-    (SELECT COALESCE(SUM(total_paise),0) FROM settled) AS grossPaise,
-    (SELECT COALESCE(SUM(revenue),0) FROM settled) AS revenuePaise,
-    (SELECT COALESCE(SUM(cogs),0) FROM settled) AS cogsPaise,
-    (SELECT COALESCE(SUM(amount),0) FROM expenses) AS operatingExpensesPaise,
-    (SELECT COALESCE(SUM(amount),0) FROM expenses WHERE clinic_id IS NULL) AS centralExpensesPaise,
-    (SELECT COUNT(*) FROM settled) AS saleCount,
-    (SELECT COUNT(*) FROM sales_in_period s LEFT JOIN settled t ON t.id=s.id WHERE t.id IS NULL OR t.debit<>t.credit
-       OR t.revenue<>s.net_paise OR t.cogs<>s.cost_paise OR s.total_paise<>COALESCE(
-           (SELECT SUM(p.amount_paise) FROM sale_payments p WHERE p.org_id=s.org_id AND p.sale_id=s.id),0)
+    (SELECT debitPaise FROM totals_agg) AS debitPaise,
+    (SELECT creditPaise FROM totals_agg) AS creditPaise,
+    (SELECT grossPaise FROM settled_agg) AS grossPaise,
+    (SELECT revenuePaise FROM settled_agg) AS revenuePaise,
+    (SELECT cogsPaise FROM settled_agg) AS cogsPaise,
+    (SELECT operatingExpensesPaise FROM expenses_agg) AS operatingExpensesPaise,
+    (SELECT centralExpensesPaise FROM expenses_agg) AS centralExpensesPaise,
+    (SELECT saleCount FROM settled_agg) AS saleCount,
+    (SELECT COUNT(*) FROM sales_in_period s LEFT JOIN settled t ON t.id=s.id
+       LEFT JOIN sale_payments_agg pa ON pa.org_id=s.org_id AND pa.sale_id=s.id
+       WHERE t.id IS NULL OR t.debit<>t.credit
+         OR t.revenue<>s.net_paise OR t.cogs<>s.cost_paise OR s.total_paise<>COALESCE(pa.paid_paise,0)
     ) AS unreconciledSales,
-    (SELECT COUNT(*) FROM selected)>500 AS salesTruncated,
-    (SELECT COUNT(*) FROM selected) AS selectedSaleCount,
-    (SELECT COALESCE(SUM(selected_gross),0) FROM selected) AS selectedGrossPaise,
+    (SELECT selectedSaleCount FROM selected_agg)>500 AS salesTruncated,
+    (SELECT selectedSaleCount FROM selected_agg) AS selectedSaleCount,
+    (SELECT selectedGrossPaise FROM selected_agg) AS selectedGrossPaise,
     (SELECT json_group_array(json_object('method',method,'amountPaise',total,'saleCount',sale_count)) FROM (
       SELECT p.method,SUM(p.amount_paise) AS total,COUNT(*) AS sale_count
       FROM settled s JOIN sale_payments p ON p.org_id=s.org_id AND p.sale_id=s.id

@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import { jsPDF } from 'jspdf';
+import '@/design-system/financial-print.css';
 import { dataService as db } from '@/lib/dataService';
 import { useHospital } from '@/context/HospitalContext';
 import {
@@ -636,7 +637,7 @@ export function CAFinancialSuite() {
     const COLORS = ['#6366f1', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6'];
 
     return (
-        <div className="p-4 md:p-8 max-w-[1400px] mx-auto space-y-8 animate-in fade-in duration-500">
+        <div className="jvk-ca-print-root p-4 md:p-8 max-w-[1400px] mx-auto space-y-8 animate-in fade-in duration-500">
             {/* Header Section */}
             <header className="flex flex-col md:flex-row md:items-center justify-between gap-4">
                 <div>
@@ -1399,18 +1400,6 @@ export function CAFinancialSuite() {
                     </Card>
                 </TabsContent>
             </Tabs>
-
-            {/* Print Styles */}
-            <style dangerouslySetInnerHTML={{
-                __html: `
-                @media print {
-                    header, .tabs-list, .flex-wrap, button, .lucide { display: none !important; }
-                    .card { border: 1px solid #e2e8f0 !important; box-shadow: none !important; }
-                    body { background: white !important; }
-                    .max-w-[1400px] { max-width: 100% !important; margin: 0 !important; padding: 0 !important; }
-                    table { font-size: 10pt !important; }
-                }
-            `}} />
 
             {/* Detail Dialog */}
             <Dialog open={!!selectedDetail} onOpenChange={(open: boolean) => !open && setSelectedDetail(null)}>

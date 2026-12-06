@@ -130,7 +130,6 @@ export type Env = {
   CF_VERSION_METADATA?: { id: string };
   SARVAM_API_KEY?: string;
   SARVAM_SPEECH_ENABLED?: string;
-  GEMINI_API_KEY?: string;
   GROQ_API_KEY?: string;
   ASSETS?: { fetch: (req: Request) => Promise<Response> };
 };
@@ -746,12 +745,37 @@ export function createIntegrationApp() {
   integrationApp.get("/api/v1/encounters", async (c) => {
     const p = c.get("principal");
     const db = integrationTenantDb({ db: c.env.DB, orgId: p.orgId });
-    const { results } = await db
-      .statement(
-        `${encounterSelect} AND c.revoked_at IS NULL ORDER BY CASE e.status WHEN 'emergency' THEN 0 WHEN 'waiting' THEN 1 ELSE 2 END,e.created_at DESC LIMIT 100`,
-        p.clinicId,
-      )
-      .all<EncounterRow>();
+    const topQueueIds = async (status: "emergency" | "waiting" | "reviewed", limit: number) =>
+      (
+        await db
+          .statement(
+            `SELECT e.id FROM encounters e
+             JOIN consents c ON c.org_id=e.org_id AND c.encounter_id=e.id AND c.purpose='care' AND c.revoked_at IS NULL
+             WHERE e.org_id=:org AND e.clinic_id=? AND e.status=?
+             ORDER BY e.created_at DESC LIMIT ?`,
+            p.clinicId,
+            status,
+            limit,
+          )
+          .all<{ id: string }>()
+      ).results.map((r) => r.id);
+
+    const selectedIds = await topQueueIds("emergency", 100);
+    if (selectedIds.length < 100) {
+      selectedIds.push(...(await topQueueIds("waiting", 100 - selectedIds.length)));
+    }
+    if (selectedIds.length < 100) {
+      selectedIds.push(...(await topQueueIds("reviewed", 100 - selectedIds.length)));
+    }
+    const { results } = selectedIds.length
+      ? await db
+          .statement(
+            `${encounterSelect} AND e.id IN (SELECT value FROM json_each(?)) ORDER BY CASE e.status WHEN 'emergency' THEN 0 WHEN 'waiting' THEN 1 ELSE 2 END,e.created_at DESC`,
+            p.clinicId,
+            JSON.stringify(selectedIds),
+          )
+          .all<EncounterRow>()
+      : { results: [] as EncounterRow[] };
     const kiosk = await db.statement(
       `SELECT k.encounter_id,k.token_number,k.complaint_text,k.document_text,e.created_at,e.status,e.id,e.patient_id,
         e.clinic_id,e.chief_complaint,e.answers_json,e.red_flags_json,e.next_question,e.reviewed_by,e.reviewed_at,

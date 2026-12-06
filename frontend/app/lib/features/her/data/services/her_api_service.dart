@@ -5,13 +5,15 @@ import "../models/her_models.dart";
 import "../../../../core/network/api_config.dart";
 
 class HerApiService {
-  final String baseUrl;
+  final String? _baseUrl;
   final String patientId;
 
   const HerApiService({
-    this.baseUrl = "${ApiConfig.baseUrl}/her",
+    String? baseUrl,
     this.patientId = "demo_patient_her",
-  });
+  }) : _baseUrl = baseUrl;
+
+  String get baseUrl => _baseUrl ?? "${ApiConfig.resolvedBaseUrl}/her";
 
   Map<String, String> get _headers => {
         "Content-Type": "application/json",

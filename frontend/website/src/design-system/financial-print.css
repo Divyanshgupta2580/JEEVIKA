@@ -1,0 +1,28 @@
+@media print {
+    .jvk-ca-print-root header,
+    .jvk-ca-print-root .tabs-list,
+    .jvk-ca-print-root .flex-wrap,
+    .jvk-ca-print-root button,
+    .jvk-ca-print-root .lucide {
+        display: none !important;
+    }
+
+    .jvk-ca-print-root .card {
+        border: 1px solid #e2e8f0 !important;
+        box-shadow: none !important;
+    }
+
+    body:has(.jvk-ca-print-root) {
+        background: white !important;
+    }
+
+    .jvk-ca-print-root {
+        max-width: 100% !important;
+        margin: 0 !important;
+        padding: 0 !important;
+    }
+
+    .jvk-ca-print-root table {
+        font-size: 10pt !important;
+    }
+}

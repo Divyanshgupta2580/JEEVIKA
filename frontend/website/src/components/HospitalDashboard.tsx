@@ -712,7 +712,7 @@ export function HospitalDashboard({ onSelectClinic }: HospitalDashboardProps) {
                                 <div className="text-3xl font-black text-[#0E2420] tracking-tight tabular-nums">
                                     {stock && fleet ? lowStock.length + expiringItems.length : 'Unavailable'}
                                 </div>
-                                <p className="text-[11px] text-[#556C63] font-medium mt-1.5">
+                                <p className="text-[11px] text-[#556C63] font-medium mt-1.5 min-h-[33px]">
                                     {stock && fleet ? `${lowStock.length} branch SKU shortages · ${expiringItems.length} expiring batches` : 'Stock counts unavailable'}
                                 </p>
                                 <div className="flex items-center justify-between pt-3 mt-3 border-t border-[#E6EDE7] text-[11px] text-[#556C63]">

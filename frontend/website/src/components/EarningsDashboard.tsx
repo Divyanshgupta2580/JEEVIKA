@@ -8,7 +8,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from 
 
 import { Button } from '@/components/ui/basic';
 import { jsPDF } from "jspdf";
-import * as XLSX from 'xlsx';
+import { downloadXlsxWorkbook, jsonRowsToAoa } from '@/lib/spreadsheet';
 import {
     DropdownMenu,
     DropdownMenuContent,
@@ -127,7 +127,6 @@ export function EarningsDashboard() {
 
     const handleExportExcel = () => {
         if (!finance || finance.salesTruncated) return;
-        const wb = XLSX.utils.book_new();
 
         // 1. Summary Sheet
         const summaryData = [
@@ -151,9 +150,6 @@ export function EarningsDashboard() {
             }
         });
 
-        const wsSummary = XLSX.utils.aoa_to_sheet(summaryData);
-        XLSX.utils.book_append_sheet(wb, wsSummary, "Summary");
-
         // 2. Ledger Sheet
         const ledgerData = displayedSales.map(sale => ({
             "Receipt ID": sale.id?.split('-')[0].toUpperCase(),
@@ -168,10 +164,13 @@ export function EarningsDashboard() {
             "Amount (paise)": sale.paise
         }));
 
-        const wsLedger = XLSX.utils.json_to_sheet(ledgerData);
-        XLSX.utils.book_append_sheet(wb, wsLedger, "Transactions Ledger");
-
-        XLSX.writeFile(wb, `earnings-report-${dateRange}.xlsx`);
+        downloadXlsxWorkbook(
+            [
+                { name: "Summary", rows: summaryData },
+                { name: "Transactions Ledger", rows: jsonRowsToAoa(ledgerData) },
+            ],
+            `earnings-report-${dateRange}.xlsx`,
+        );
     };
 
     const handleExportPDF = () => {

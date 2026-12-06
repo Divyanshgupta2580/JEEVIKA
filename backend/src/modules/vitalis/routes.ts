@@ -668,7 +668,7 @@ vitalisRouter.get("/doctor-summary", async (c) => {
   const age = profile ? 2026 - profile.yearOfBirth : 48;
 
   const summary: VitalisDoctorSummary = {
-    id: "sum_" + Math.random().toString(36).substring(2, 9),
+    id: "sum_" + crypto.randomUUID().replace(/-/g, "").slice(0, 12),
     patientId,
     generatedAt: new Date().toISOString(),
     patientSummary: {
@@ -698,7 +698,7 @@ vitalisRouter.get("/doctor-summary", async (c) => {
       healthspanIndex: "V1-HPI-2026.1",
       ranker: "V2-RANKER-2026.1",
     },
-    shareToken: "vit_share_" + Math.random().toString(36).substring(2, 10),
+    shareToken: "vit_share_" + crypto.randomUUID().replace(/-/g, "").slice(0, 16),
     isClinicianConfirmed: false,
     disclaimer: "Patient-authorized longitudinal telemetry & clinical records summary. Not machine-diagnosed.",
   };

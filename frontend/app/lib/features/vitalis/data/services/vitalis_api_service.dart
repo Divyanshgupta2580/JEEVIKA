@@ -6,13 +6,15 @@ import "../fixtures/vitalis_synthetic_fixtures.dart";
 import "../../../../core/network/api_config.dart";
 
 class VitalisApiService {
-  final String baseUrl;
+  final String? _baseUrl;
   final String patientId;
 
   const VitalisApiService({
-    this.baseUrl = "${ApiConfig.baseUrl}/vitalis",
+    String? baseUrl,
     this.patientId = "demo_patient_vitalis",
-  });
+  }) : _baseUrl = baseUrl;
+
+  String get baseUrl => _baseUrl ?? "${ApiConfig.resolvedBaseUrl}/vitalis";
 
   Map<String, String> get _headers => {
         "Content-Type": "application/json",

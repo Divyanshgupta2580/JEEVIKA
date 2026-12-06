@@ -230,7 +230,6 @@ it("keeps free-text translation and retired SOAP off-provider and labels sample 
   const bindings = {
     ENVIRONMENT: "production",
     SARVAM_API_KEY: "synthetic-fixture",
-    GEMINI_API_KEY: "synthetic-fixture",
     GROQ_API_KEY: "synthetic-fixture",
   };
   const text = "Optional annotation from Sample Clinic";

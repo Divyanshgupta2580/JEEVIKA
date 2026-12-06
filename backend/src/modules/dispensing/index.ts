@@ -105,6 +105,135 @@ async function batches(db: Repo, clinicId: string, skuIds?: string[]) {
   return results.map((batch) => ({ ...batch, nti: Boolean(batch.nti) }));
 }
 
+const inventoryCursorSchema = z.strictObject({
+  e: z.iso.date(),
+  i: z.string().min(1).max(120),
+});
+
+function parseInventoryCursor(after: string | undefined): { e: string; i: string } | null {
+  if (!after) return null;
+  try {
+    const raw = Buffer.from(after, "base64url").toString("utf8");
+    const parsed = inventoryCursorSchema.safeParse(JSON.parse(raw));
+    if (parsed.success) return parsed.data;
+  } catch {
+    // Reject malformed cursor below.
+  }
+  throw new HTTPException(400, { message: "Invalid inventory cursor" });
+}
+
+function encodeInventoryCursor(batch: { expiry: string; id: string }): string {
+  return Buffer.from(JSON.stringify({ e: batch.expiry, i: batch.id }), "utf8").toString("base64url");
+}
+
+const inventoryQuerySchema = z.object({
+  after: z.string().min(1).max(250).optional(),
+  limit: z.coerce.number().int().min(1).max(200).default(200),
+  q: z.string().trim().max(100).optional(),
+  expiryOnly: z.enum(["true", "1", "false", "0"]).optional(),
+  batchId: z.string().min(1).max(120).optional(),
+});
+
+async function inventoryOverview(
+  db: Repo,
+  clinicId: string,
+  query: z.infer<typeof inventoryQuerySchema>,
+) {
+  await releaseStaleRefills(db, clinicId);
+  const cursor = parseInventoryCursor(query.after);
+  const day = today();
+  const cutoffDate = new Date(`${day}T00:00:00.000Z`);
+  cutoffDate.setUTCDate(cutoffDate.getUTCDate() + 90);
+  const cutoff = cutoffDate.toISOString().slice(0, 10);
+  const needle = (query.q ?? "").trim().toLowerCase();
+  const expOnly = query.expiryOnly === "true" || query.expiryOnly === "1" ? 1 : 0;
+  const batchId = query.batchId ?? null;
+
+  const summaryMatchExpr = needle
+    ? `(q.batch_id IS NULL OR b.id = q.batch_id)
+       AND (q.exp_only = 0 OR b.expiry <= q.cutoff)
+       AND (instr(lower(s.brand), q.needle) > 0 OR instr(lower(b.batch_no), q.needle) > 0 OR instr(lower(s.salt), q.needle) > 0)`
+    : `(q.batch_id IS NULL OR b.id = q.batch_id)
+       AND (q.exp_only = 0 OR b.expiry <= q.cutoff)`;
+  const summaryJoin = needle
+    ? `JOIN inventory_batches b ON b.org_id = q.org_id AND b.clinic_id = q.clinic_id
+       JOIN sku s ON s.org_id = b.org_id AND s.id = b.sku_id`
+    : `JOIN inventory_batches b ON b.org_id = q.org_id AND b.clinic_id = q.clinic_id`;
+
+  const [summaryRow, pageResult] = await Promise.all([
+    db
+      .statement(
+        `WITH scope AS (SELECT :org AS org_id, ? AS clinic_id, ? AS day, ? AS cutoff, ? AS needle, ? AS exp_only, ? AS batch_id)
+         SELECT
+           COUNT(*) AS totalItems,
+           COALESCE(SUM(CASE WHEN (b.qty_units - b.reserved_units) > 0 AND b.expiry >= q.day THEN 1 ELSE 0 END), 0) AS inStockCount,
+           COALESCE(SUM(CASE WHEN (b.qty_units - b.reserved_units) > 0 AND (b.qty_units - b.reserved_units) <= 10 AND b.expiry >= q.day THEN 1 ELSE 0 END), 0) AS lowStockCount,
+           COALESCE(SUM(CASE WHEN b.expiry >= q.day AND b.expiry <= q.cutoff THEN 1 ELSE 0 END), 0) AS expiringCount,
+           COALESCE(SUM(CASE WHEN b.expiry < q.day THEN 1 ELSE 0 END), 0) AS expiredCount,
+           COALESCE(SUM(CASE WHEN ${summaryMatchExpr} THEN 1 ELSE 0 END), 0) AS matchingItems
+         FROM scope q
+         ${summaryJoin}`,
+        clinicId,
+        day,
+        cutoff,
+        needle,
+        expOnly,
+        batchId,
+      )
+      .first<{
+        totalItems: number;
+        inStockCount: number;
+        lowStockCount: number;
+        expiringCount: number;
+        expiredCount: number;
+        matchingItems: number;
+      }>(),
+    db
+      .statement(
+        `WITH scope AS (SELECT :org AS org_id, ? AS clinic_id, ? AS cutoff, ? AS needle, ? AS exp_only, ? AS batch_id, ? AS after_exp, ? AS after_id)
+         SELECT ${batchFields}
+         FROM inventory_batches b
+         JOIN sku s ON s.org_id = b.org_id AND s.id = b.sku_id
+         CROSS JOIN scope q
+         WHERE b.org_id = (SELECT org_id FROM scope) AND b.clinic_id = (SELECT clinic_id FROM scope)
+           AND (q.batch_id IS NULL OR b.id = q.batch_id)
+           AND (q.exp_only = 0 OR b.expiry <= q.cutoff)
+           AND (q.needle = '' OR instr(lower(s.brand), q.needle) > 0 OR instr(lower(b.batch_no), q.needle) > 0 OR instr(lower(s.salt), q.needle) > 0)
+           AND (q.after_exp IS NULL OR b.expiry > q.after_exp OR (b.expiry = q.after_exp AND b.id > q.after_id))
+         ORDER BY b.expiry, b.id
+         LIMIT ?`,
+        clinicId,
+        cutoff,
+        needle,
+        expOnly,
+        batchId,
+        cursor?.e ?? null,
+        cursor?.i ?? null,
+        query.limit + 1,
+      )
+      .all<BatchRow>(),
+  ]);
+
+  const rows = pageResult.results.slice(0, query.limit).map((batch) => ({
+    ...batch,
+    nti: Boolean(batch.nti),
+  }));
+  const hasMore = pageResult.results.length > query.limit;
+  const last = rows.at(-1);
+  return {
+    batches: rows,
+    nextCursor: hasMore && last ? encodeInventoryCursor(last) : null,
+    summary: summaryRow ?? {
+      totalItems: 0,
+      inStockCount: 0,
+      lowStockCount: 0,
+      expiringCount: 0,
+      expiredCount: 0,
+      matchingItems: 0,
+    },
+  };
+}
+
 const availableRx = `SELECT r.id,r.encounter_id AS encounterId,e.patient_id AS patientId,p.name AS patientName,r.clinic_id AS clinicId,
  r.signed_by AS signedBy,r.signed_at AS signedAt,r.signature_hash AS signatureHash,r.note,
  r.allergies_json AS allergiesJson,p.allergies_json AS profileAllergiesJson,
@@ -858,16 +987,23 @@ clinicalPharmacyRouter.get(
   "/inventory",
   staffAccess("CASHIER", "CLINIC_ADMIN", "HOSPITAL_ADMIN"),
   async (c) => {
+    const parsed = inventoryQuerySchema.safeParse(c.req.query());
+    if (!parsed.success) {
+      throw new HTTPException(400, { message: "Invalid inventory filter parameters" });
+    }
     const p = c.get("principal");
-    const stock = await batches(
+    const page = await inventoryOverview(
       tenantDb({ db: c.env.DB, orgId: p.orgId }),
       p.clinicId,
+      parsed.data,
     );
     return c.json({
       batches:
         p.role === "CASHIER"
-          ? stock.map(({ costPaise: _cost, ...batch }) => batch)
-          : stock,
+          ? page.batches.map(({ costPaise: _cost, ...batch }) => batch)
+          : page.batches,
+      nextCursor: page.nextCursor,
+      summary: page.summary,
     });
   },
 );

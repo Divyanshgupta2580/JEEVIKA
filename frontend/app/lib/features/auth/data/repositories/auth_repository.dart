@@ -100,7 +100,7 @@ class AuthRepository {
 
   Future<http.Response> _readSession(String token) => http
       .get(
-        Uri.parse("${ApiConfig.baseUrl}/auth/patient/me"),
+        Uri.parse("${ApiConfig.resolvedBaseUrl}/auth/patient/me"),
         headers: {"Authorization": "Bearer $token"},
       )
       .timeout(const Duration(seconds: 6));
@@ -187,7 +187,7 @@ class AuthRepository {
     final clearing = clearSession();
     final revision = _revision;
     await clearing;
-    final uri = Uri.parse("${ApiConfig.baseUrl}/auth/patient/login");
+    final uri = Uri.parse("${ApiConfig.resolvedBaseUrl}/auth/patient/login");
     final response = await http
         .post(
           uri,
@@ -239,7 +239,7 @@ class AuthRepository {
     final clearing = clearSession();
     final revision = _revision;
     await clearing;
-    final uri = Uri.parse("${ApiConfig.baseUrl}/auth/patient/signup");
+    final uri = Uri.parse("${ApiConfig.resolvedBaseUrl}/auth/patient/signup");
     final payload = <String, dynamic>{
       "name": name,
       "phone": phone,
@@ -293,7 +293,7 @@ class AuthRepository {
   Future<void> logout(String token) async {
     await clearSession();
     try {
-      final uri = Uri.parse("${ApiConfig.baseUrl}/auth/patient/logout");
+      final uri = Uri.parse("${ApiConfig.resolvedBaseUrl}/auth/patient/logout");
       await http
           .post(
             uri,

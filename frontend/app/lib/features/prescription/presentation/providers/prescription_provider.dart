@@ -7,7 +7,7 @@ import "../../../../core/services/medicine_reminder_service.dart";
 import "../../../../core/network/api_config.dart";
 import "../../data/models/prescription_models.dart";
 
-const String _prescriptionApiBaseUrl = ApiConfig.baseUrl;
+String get _prescriptionApiBaseUrl => ApiConfig.resolvedBaseUrl;
 
 DoctorAdvice _parseDoctorAdvice(Map<String, dynamic> json) {
   final diet = (json["dietRestrictions"] as List<dynamic>?)

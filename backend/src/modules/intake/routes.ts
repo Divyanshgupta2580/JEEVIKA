@@ -6,7 +6,7 @@ import { savePatientToStore, type PatientRecord } from "../../index";
 import type { Database } from "../../database";
 import { tokenHash } from "../../security";
 
-export const intakeRouter = new Hono<{ Bindings: { ENVIRONMENT?: string; SARVAM_API_KEY?: string; GEMINI_API_KEY?: string; DB?: Database } }>();
+export const intakeRouter = new Hono<{ Bindings: { ENVIRONMENT?: string; SARVAM_API_KEY?: string; DB?: Database } }>();
 
 function translateMedicalText(text: string): { translation: string; source: string } {
   // Free text stays in the Worker. The clinician retains access to the original.
@@ -153,58 +153,30 @@ intakeRouter.post("/chat", async (c) => {
   let replyText = nextQuestion ?? "Thank you. Your answers have been recorded for the clinician.";
   if (isRedFlag) {
     replyText = "Urgent symptoms need immediate in-person clinical assessment. Please alert the clinic staff now.";
-  } else if (nextQuestion && language !== "en-IN") {
-    if (c.env.SARVAM_API_KEY) {
-      try {
-        const translation = await fetch("https://api.sarvam.ai/translate", {
-          method: "POST",
-          redirect: "manual",
-          signal: AbortSignal.timeout(3800),
-          headers: {
-            "Content-Type": "application/json",
-            "api-subscription-key": c.env.SARVAM_API_KEY,
-          },
-          body: JSON.stringify({
-            input: nextQuestion,
-            source_language_code: "en-IN",
-            target_language_code: language,
-            model: "mayura:v1",
-            mode: "formal",
-          }),
-        });
-        if (translation.ok) {
-          const translated = z.object({ translated_text: z.string().trim().min(1).max(500) })
-            .safeParse(await translation.json());
-          if (translated.success) replyText = translated.data.translated_text;
-        }
-      } catch {}
-    } else if (c.env.GEMINI_API_KEY) {
-      try {
-        const geminiRes = await fetch(
-          `https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=${c.env.GEMINI_API_KEY}`,
-          {
-            method: "POST",
-            redirect: "manual",
-            signal: AbortSignal.timeout(3800),
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              contents: [{
-                parts: [{ text: `Translate this clinical intake question into language ${language}. Output only the translation:\n\n${nextQuestion}` }]
-              }]
-            })
-          }
-        );
-        if (geminiRes.ok) {
-          const translated = z.object({
-            candidates: z.array(z.object({
-              content: z.object({ parts: z.array(z.object({ text: z.string().trim().min(1).max(500) })) }),
-            })),
-          }).safeParse(await geminiRes.json());
-          if (translated.success)
-            replyText = translated.data.candidates[0]?.content.parts[0]?.text ?? replyText;
-        }
-      } catch {}
-    }
+  } else if (nextQuestion && language !== "en-IN" && c.env.SARVAM_API_KEY) {
+    try {
+      const translation = await fetch("https://api.sarvam.ai/translate", {
+        method: "POST",
+        redirect: "manual",
+        signal: AbortSignal.timeout(3800),
+        headers: {
+          "Content-Type": "application/json",
+          "api-subscription-key": c.env.SARVAM_API_KEY,
+        },
+        body: JSON.stringify({
+          input: nextQuestion,
+          source_language_code: "en-IN",
+          target_language_code: language,
+          model: "mayura:v1",
+          mode: "formal",
+        }),
+      });
+      if (translation.ok) {
+        const translated = z.object({ translated_text: z.string().trim().min(1).max(500) })
+          .safeParse(await translation.json());
+        if (translated.success) replyText = translated.data.translated_text;
+      }
+    } catch {}
   }
 
   return c.json({

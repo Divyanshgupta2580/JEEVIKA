@@ -3,7 +3,7 @@ import "package:http/http.dart" as http;
 import "../../../../core/network/api_config.dart";
 
 class ApiClient {
-  static const String baseUrl = ApiConfig.baseUrl;
+  static String get baseUrl => ApiConfig.resolvedBaseUrl;
 
   Future<Map<String, dynamic>?> verifyAbha(String abhaNumber) {
     return _identityFixture("/abdm/abha/verify", {"abha_number": abhaNumber});

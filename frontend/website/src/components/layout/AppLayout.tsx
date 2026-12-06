@@ -248,15 +248,21 @@ export function AppLayout({
 
     const portalMeta = getPortalMeta();
 
-    const [showGuideInvitation,setShowGuideInvitation] = useState(false);
-    useEffect(()=>{
-        if (!role || ['selection','setup','patient-kiosk','emergency-triage'].includes(view) || lockNavigation) { setShowGuideInvitation(false); return; }
-        try { setShowGuideInvitation(!localStorage.getItem(`jeevika_tour_completed:${view}`) && !localStorage.getItem(`jeevika_tour_dismissed:${view}`) && !localStorage.getItem('aarogya_nidhi_tour_completed')); }
-        catch { setShowGuideInvitation(true); }
-    },[role,view,lockNavigation]);
+    const [dismissedGuideViews, setDismissedGuideViews] = useState<Record<string, boolean>>({});
+    const isGuideEligible = (() => {
+        if (!role || ['selection', 'setup', 'patient-kiosk', 'emergency-triage'].includes(view) || lockNavigation) return false;
+        try {
+            return !localStorage.getItem(`jeevika_tour_completed:${view}`)
+                && !localStorage.getItem(`jeevika_tour_dismissed:${view}`)
+                && !localStorage.getItem('aarogya_nidhi_tour_completed');
+        } catch {
+            return true;
+        }
+    })();
+    const showGuideInvitation = !dismissedGuideViews[view] && isGuideEligible;
     useEffect(()=>{if(isTourActive && scope && scope!==view)endTour();},[isTourActive,scope,view,endTour]);
-    const showGuide = () => { setShowGuideInvitation(false); startTour(workspaceTour(view),view); };
-    const dismissGuideInvitation = () => { setShowGuideInvitation(false); try { localStorage.setItem(`jeevika_tour_dismissed:${view}`,'true'); } catch {} };
+    const showGuide = () => { setDismissedGuideViews((prev) => ({ ...prev, [view]: true })); startTour(workspaceTour(view),view); };
+    const dismissGuideInvitation = () => { setDismissedGuideViews((prev) => ({ ...prev, [view]: true })); try { localStorage.setItem(`jeevika_tour_dismissed:${view}`,'true'); } catch {} };
 
     // Helper for Navigation Items
     type NavItemProps = {

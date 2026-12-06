@@ -668,7 +668,7 @@ herRouter.post("/doctor-summary", async (c) => {
   const symptoms = store.symptoms.get(patientId) || [];
 
   const summaryId = "sum_" + Date.now();
-  const shareToken = "her_share_" + Math.random().toString(36).substring(2, 10);
+  const shareToken = "her_share_" + crypto.randomUUID().replace(/-/g, "").slice(0, 16);
 
   const summary: HerDoctorSummary = {
     id: summaryId,

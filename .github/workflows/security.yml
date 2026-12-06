@@ -66,9 +66,12 @@ jobs:
             --lockfile=requirements.txt:services/privacy-node/requirements.lock.txt \
             --lockfile=model-api/requirements.txt > "$evidence/osv.json" || status=$?
           printf '%s\n' "$status" > "$evidence/exit-code.txt"
-          archive="$RUNNER_TEMP/sheetjs.tgz"
-          curl --proto '=https' --tlsv1.2 --fail --silent --show-error --max-time 60 --max-filesize 8000000 \
-            https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz -o "$archive"
+          archive=""
+          if [ "$status" -ne 0 ]; then
+            archive="$RUNNER_TEMP/sheetjs.tgz"
+            curl --proto '=https' --tlsv1.2 --fail --silent --show-error --max-time 60 --max-filesize 8000000 \
+              https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz -o "$archive" || archive=""
+          fi
           node scripts/verify-security-findings.mjs osv "$evidence/osv.json" "$status" "$archive"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: ${{ always() }}

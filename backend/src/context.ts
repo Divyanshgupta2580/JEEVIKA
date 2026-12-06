@@ -47,7 +47,6 @@ export type Env = {
   CBC_MAINTENANCE_ORGS?: string;
   SARVAM_API_KEY?: string;
   SARVAM_SPEECH_ENABLED?: string;
-  GEMINI_API_KEY?: string;
   GROQ_API_KEY?: string;
 };
 export type IntegrationContext = {

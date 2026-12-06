@@ -66,7 +66,7 @@ class DataSocket {
     final token = _token;
     if (token == null || _channel != null || _reconnect != null) return;
 
-    final api = Uri.parse(ApiConfig.baseUrl);
+    final api = Uri.parse(ApiConfig.resolvedBaseUrl);
     final uri = api.replace(
       scheme: api.scheme == "https" ? "wss" : "ws",
       path: "${api.path.replaceFirst(RegExp(r'/$'), '')}/socket",

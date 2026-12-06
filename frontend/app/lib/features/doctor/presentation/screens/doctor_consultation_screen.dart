@@ -839,7 +839,7 @@ class _DoctorConsultationScreenState extends ConsumerState<DoctorConsultationScr
 
                           // 1) Post prescription payload to Cloudflare backend
                           try {
-                            final baseUrl = ApiConfig.baseUrl;
+                            final baseUrl = ApiConfig.resolvedBaseUrl;
                             final payload = {
                               "patientId": patient['id'] ?? "pat-048291",
                               "rxId": advice.rxId,

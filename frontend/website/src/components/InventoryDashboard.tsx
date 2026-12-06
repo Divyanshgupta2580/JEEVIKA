@@ -1,7 +1,7 @@
 import { SymbolIcon } from "@/components/ui/SymbolIcon";
 import { useState, useMemo, useRef, useEffect } from 'react'
 import { dataService as db } from '@/lib/dataService'
-import * as XLSX from 'xlsx'
+import { appendAoaAtRow, downloadXlsxWorkbook, jsonRowsToAoa, rangeRef, readSpreadsheetRows } from '@/lib/spreadsheet'
 import { Button, Input, Label } from '@/components/ui/basic'
 import { Tooltip } from '@/components/ui/tooltip'
 import { Dialog, DialogContent, DialogTitle, DialogHeader, DialogDescription } from '@/components/ui/dialog'
@@ -345,14 +345,9 @@ export function InventoryDashboard({ clinicIdOverride, onNavigate }: InventoryDa
                 };
             });
 
-            // 4. Create Workbook and Worksheet
-            const worksheet = XLSX.utils.json_to_sheet(worksheetData);
-            const workbook = XLSX.utils.book_new();
-            XLSX.utils.book_append_sheet(workbook, worksheet, "Inventory Report");
-
-            // 5. Add AutoFilters
-            const range = XLSX.utils.decode_range(worksheet['!ref'] || 'A1');
-            worksheet['!autofilter'] = { ref: XLSX.utils.encode_range(range) };
+            // 4. Create Workbook and Worksheet with AutoFilter & Summary
+            const baseRows = jsonRowsToAoa(worksheetData);
+            const autoFilterRef = rangeRef(baseRows);
 
             // 6. Add Financial Summary at the bottom
             const summaryStartRow = worksheetData.length + 2;
@@ -369,11 +364,11 @@ export function InventoryDashboard({ clinicIdOverride, onNavigate }: InventoryDa
                 ['Weighted Est. Potential Profit in Hand', (totalAssetMRP - totalAssetCost).toFixed(2)]
             ];
 
-            XLSX.utils.sheet_add_aoa(worksheet, summaryData, { origin: summaryStartRow });
+            const rows = appendAoaAtRow(baseRows, summaryData, summaryStartRow);
 
             // 7. Trigger Download
             const fileName = `inventory_${isHistoricalExport ? 'snapshot_' + targetDateString : (isHistoricalMode ? 'historical_' + historicalDate : 'live')}_${new Date().toISOString().split('T')[0]}.xlsx`;
-            XLSX.writeFile(workbook, fileName);
+            downloadXlsxWorkbook([{ name: "Inventory Report", rows, autoFilterRef }], fileName);
 
             toast({ title: 'Export Complete', description: 'Filterable Excel report (.xlsx) downloaded successfully.' });
             setIsExportDateModalOpen(false);
@@ -411,14 +406,8 @@ export function InventoryDashboard({ clinicIdOverride, onNavigate }: InventoryDa
 
         try {
             const data = await file.arrayBuffer()
-            const workbook = XLSX.read(data)
-
-            // Assume data is in the first sheet
-            const sheetName = workbook.SheetNames[0]
-            const worksheet = workbook.Sheets[sheetName]
-
             // Convert to JSON array of objects securely mapping fields
-            const jsonData = XLSX.utils.sheet_to_json<any>(worksheet)
+            const jsonData = readSpreadsheetRows(data) as Array<Record<string, any>>
 
             if (jsonData.length === 0) {
                 throw new Error("The uploaded file is empty or formatted incorrectly.")
