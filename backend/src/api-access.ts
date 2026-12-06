@@ -130,6 +130,7 @@ const staffRoutes = new Set([
   "GET /clinical/command/hq/stock",
   "GET /clinical/command/hq/transfers",
   "POST /clinical/command/hq/transfers",
+  "POST /clinical/command/hq/transfers/batch",
   "GET /clinical/command/notifications",
   "POST /clinical/command/notifications/read",
   "GET /clinical/command/roster/:clinic",

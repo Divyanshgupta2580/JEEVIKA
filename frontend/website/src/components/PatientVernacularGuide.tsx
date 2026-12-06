@@ -53,6 +53,17 @@ export function PatientVernacularGuide({
   const [selectedLanguage, setSelectedLanguage] = useState<'hi' | 'en' | 'te' | 'ta'>('hi');
   const [isPlayingAudio, setIsPlayingAudio] = useState(false);
   const [audioError, setAudioError] = useState("");
+  const [portalQr, setPortalQr] = useState<string>();
+  useEffect(() => {
+    if (!isOpen) return;
+    let active = true;
+    const signIn = new URL("/erp.html#/home/sign-in", window.location.origin);
+    void import("qrcode")
+      .then(({ toDataURL }) => toDataURL(signIn.href, { width: 90, margin: 2 }))
+      .then((image) => { if (active) setPortalQr(image); })
+      .catch(() => { if (active) setPortalQr(undefined); });
+    return () => { active = false; };
+  }, [isOpen]);
 
   // Convert raw prescription items dynamically into Vernacular visual schedules
   const parsedSchedule: ParsedScheduleItem[] = signedDirectionsOnly ? [] : prescriptionItems.map((item, idx) => {
@@ -437,18 +448,7 @@ export function PatientVernacularGuide({
           <div className="flex items-center gap-3">
             <div className="p-1.5 bg-white rounded-xl shadow-xs border border-slate-200 flex-shrink-0">
               <img
-                src={`https://api.qrserver.com/v1/create-qr-code/?size=90x90&data=${encodeURIComponent(
-                  JSON.stringify({
-                    patient: patientName,
-                    token: patientToken,
-                    rx: parsedSchedule.map((s) => ({
-                      drug: s.drug,
-                      m: s.morning,
-                      a: s.afternoon,
-                      n: s.night,
-                    })),
-                  })
-                )}`}
+                src={portalQr}
                 alt="Medication Schedule QR Code"
                 className="w-14 h-14 rounded-lg"
               />
@@ -456,10 +456,10 @@ export function PatientVernacularGuide({
             <div>
               <div className="text-xs font-black text-slate-900 flex items-center gap-1.5">
                 <QrCode className="w-3.5 h-3.5 text-teal-600" />
-                <span>फोन में सेव करें (Patient App & WhatsApp Sync)</span>
+                <span>फोन पर खोलें (Patient Portal Sign-in)</span>
               </div>
               <p className="text-[11px] text-slate-500 max-w-md">
-                इस QR कोड को अपने मोबाइल कैमरे या WhatsApp से स्कैन करें ताकि घर पर समय-समय पर गोली लेने का अलार्म बज सके।
+                अपने मोबाइल कैमरे से इस QR कोड को स्कैन करें और मरीज पोर्टल में अपने खाते से साइन इन करें।
               </p>
             </div>
           </div>

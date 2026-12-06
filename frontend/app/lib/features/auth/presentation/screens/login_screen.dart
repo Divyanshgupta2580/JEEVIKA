@@ -50,7 +50,8 @@ class _LoginScreenState extends ConsumerState<LoginScreen> with SingleTickerProv
       }
       if (!mounted) return;
       final isOnboarded = session?.onboardingComplete ?? false;
-      if (ref.read(authProvider).isAuthenticated) {
+      final current = ref.read(authProvider);
+      if (current.isAuthenticated && current.session?.token == session?.token) {
         context.go(afterPatientLogin(
           GoRouterState.of(context).uri,
           onboardingComplete: isOnboarded,

@@ -40,6 +40,7 @@ class AuthRepository {
       await _pendingStorage;
       final prefs = await SharedPreferences.getInstance();
       await prefs.remove(_legacySessionKey);
+      await _purgeLegacyProfiles(prefs);
       final current = _session;
       final token =
           current?.token ??
@@ -63,13 +64,8 @@ class AuthRepository {
     AuthSession? expected,
   ]) async {
     if (token.isEmpty) return null;
-    final response = await http
-        .get(
-          Uri.parse("${ApiConfig.baseUrl}/auth/patient/me"),
-          headers: {"Authorization": "Bearer $token"},
-        )
-        .timeout(const Duration(seconds: 6));
-    if (response.statusCode == 401 || response.statusCode == 403) {
+    final response = await _readSession(token);
+    if (_sessionRejected(response)) {
       if (revision == _revision) await clearSession();
       return null;
     }
@@ -102,8 +98,31 @@ class AuthRepository {
     );
   }
 
-  Future<AuthSession> _saveVerifiedSession(AuthSession session) async {
-    final revision = _revision;
+  Future<http.Response> _readSession(String token) => http
+      .get(
+        Uri.parse("${ApiConfig.baseUrl}/auth/patient/me"),
+        headers: {"Authorization": "Bearer $token"},
+      )
+      .timeout(const Duration(seconds: 6));
+
+  bool _sessionRejected(http.Response response) =>
+      response.statusCode == 401 || response.statusCode == 403;
+
+  Future<bool> isSessionRejected(String token) async {
+    try {
+      return _sessionRejected(await _readSession(token));
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<AuthSession> _saveVerifiedSession(
+    AuthSession session,
+    int revision,
+  ) async {
+    if (revision != _revision) {
+      throw Exception("The patient session changed.");
+    }
     final verified = await _verifySession(session.token, revision, session);
     if (verified == null || revision != _revision) {
       throw Exception("The patient session could not be verified.");
@@ -143,16 +162,31 @@ class AuthRepository {
         final prefs = await SharedPreferences.getInstance();
         await prefs.remove(_nativeRestoreKey);
         await prefs.remove(_legacySessionKey);
+        await _purgeLegacyProfiles(prefs);
       } finally {
         await _secureStorage?.delete(key: _nativeTokenKey);
       }
     });
   }
 
+  Future<void> _purgeLegacyProfiles(SharedPreferences prefs) async {
+    for (final key in prefs.getKeys()) {
+      if (key == "jeevika_active_profile_v1" ||
+          key.startsWith("jeevika_user_profile_")) {
+        if (!await prefs.remove(key)) {
+          throw StateError("Could not remove legacy patient profile storage.");
+        }
+      }
+    }
+  }
+
   Future<AuthSession> login({
     required String identifier,
     required String password,
   }) async {
+    final clearing = clearSession();
+    final revision = _revision;
+    await clearing;
     final uri = Uri.parse("${ApiConfig.baseUrl}/auth/patient/login");
     final response = await http
         .post(
@@ -184,7 +218,7 @@ class AuthRepository {
         onboardingComplete: isOnboarded,
       );
 
-      return _saveVerifiedSession(session);
+      return _saveVerifiedSession(session, revision);
     } else {
       throw Exception(
         data["error"]?.toString() ?? "Login failed. Please check credentials.",
@@ -202,6 +236,9 @@ class AuthRepository {
     String? abhaNumber,
     String preferredLang = "hi",
   }) async {
+    final clearing = clearSession();
+    final revision = _revision;
+    await clearing;
     final uri = Uri.parse("${ApiConfig.baseUrl}/auth/patient/signup");
     final payload = <String, dynamic>{
       "name": name,
@@ -247,7 +284,7 @@ class AuthRepository {
         onboardingComplete: false,
       );
 
-      return _saveVerifiedSession(session);
+      return _saveVerifiedSession(session, revision);
     } else {
       throw Exception(data["error"]?.toString() ?? "Registration failed.");
     }

@@ -125,33 +125,183 @@ beforeEach(async () => {
 });
 afterEach(() => db.close());
 describe("CBC protected clinical workflow", () => {
-  it("lets retention cleanup touch only objects in the report's tenant namespace", async () => {
-    const token = await login();
-    const e = await encounter(token);
-    const draft = await create(token, e.id);
-    const owned = `demo/cbc/${draft.id}/${crypto.randomUUID()}`;
-    const foreign = `other-org/cbc/${draft.id}/${crypto.randomUUID()}`;
-    const deleted: string[] = [];
-    const bucket = {
-      list: async () => ({
-        objects: [owned, foreign].map((key) => ({
-          key,
-          uploaded: new Date(0),
-        })),
-        truncated: false,
-      }),
-      delete: async (key: string) => {
-        deleted.push(key);
-      },
-    } as unknown as R2Bucket;
-    const response = await app.request(
-      `/api/v1/cbc/reports/${draft.id}`,
-      { headers: { Authorization: `Bearer ${token}` } },
-      { ...env(), CBC_DOCUMENTS: bucket },
-    );
-    expect(response.status).toBe(200);
-    expect(deleted).toEqual([owned]);
-  });
+  it.each(["test", "staging"])(
+    "cleans only its tenant's orphan sources in %s",
+    async (environment) => {
+      const token = await login();
+      const e = await encounter(token);
+      const draft = await create(token, e.id);
+      const owned = `demo/cbc/${draft.id}/${crypto.randomUUID()}`;
+      const foreign = `other-org/cbc/${draft.id}/${crypto.randomUUID()}`;
+      const deleted: string[] = [];
+      const bucket = {
+        list: async () => ({
+          objects: [owned, foreign].map((key) => ({
+            key,
+            uploaded: new Date(0),
+          })),
+          truncated: false,
+        }),
+        delete: async (key: string) => {
+          deleted.push(key);
+        },
+      } as unknown as R2Bucket;
+      const fixture = {
+        ...env(),
+        ENVIRONMENT: environment,
+        DEMO_MODE: "true",
+        CBC_DOCUMENTS: bucket,
+      };
+      const capabilities = await app.request(
+        "/api/v1/cbc/capabilities",
+        {},
+        fixture,
+      );
+      expect(await capabilities.json()).toMatchObject({
+        sourceRetention: true,
+      });
+      const response = await app.request(
+        `/api/v1/cbc/reports/${draft.id}`,
+        { headers: { Authorization: `Bearer ${token}` } },
+        fixture,
+      );
+      expect(response.status).toBe(200);
+      expect(deleted).toEqual([owned]);
+    },
+  );
+
+  it.each(["expiry", "consent withdrawal", "report deletion"])(
+    "retries staging original cleanup after %s",
+    async (condition) => {
+      const org = "demo";
+      const token = await login();
+      const e = await encounter(token);
+      const draft = await create(token, e.id);
+      const objects = new Map<string, Uint8Array>();
+      let deletionUnavailable = false;
+      const bucket = {
+        list: async () => ({ objects: [], truncated: false }),
+        put: async (key: string, bytes: Uint8Array) => {
+          objects.set(key, bytes);
+        },
+        get: async (key: string) =>
+          objects.has(key) ? { body: objects.get(key) } : null,
+        delete: async (key: string) => {
+          if (deletionUnavailable) throw new Error("Synthetic deletion outage");
+          objects.delete(key);
+        },
+      } as unknown as R2Bucket;
+      const fixture = {
+        ...env(),
+        ENVIRONMENT: "staging",
+        DEMO_MODE: "true",
+        CBC_DOCUMENTS: bucket,
+      };
+      const documentPath = `/api/v1/cbc/reports/${draft.id}/document`;
+      const read = (staffToken: string) =>
+        app.request(
+          documentPath,
+          { headers: { Authorization: `Bearer ${staffToken}` } },
+          fixture,
+        );
+      const attach = await app.request(
+        documentPath,
+        {
+          method: "PUT",
+          headers: {
+            Authorization: `Bearer ${token}`,
+            "Content-Type": "application/pdf",
+            "X-Source-Retention-Consent": "true",
+          },
+          body: "%PDF synthetic fixture",
+        },
+        fixture,
+      );
+      expect(attach.status).toBe(200);
+      expect((await read(token)).status).toBe(200);
+      expect((await read(await login("admin"))).status).toBe(403);
+      const scoped = tenantDb({ db, orgId: org });
+      const metadata = () =>
+        scoped
+          .statement(
+            `SELECT document_key,document_type,document_sha256,document_bytes,source_consent_at,source_consent_by
+       FROM cbc_reports WHERE org_id=:org AND id=?`,
+            draft.id,
+          )
+          .first<{ source_consent_at: string; source_consent_by: string }>();
+      const retained = await metadata();
+      expect(retained).toMatchObject({
+        document_key: expect.any(String),
+        document_type: "application/pdf",
+        document_sha256: expect.stringMatching(/^[a-f0-9]{64}$/),
+        document_bytes: 22,
+        source_consent_by: expect.any(String),
+      });
+      deletionUnavailable = true;
+      let consentAt = retained?.source_consent_at;
+      if (condition === "expiry") {
+        consentAt = new Date(Date.now() - 30 * 86400000).toISOString();
+        await scoped
+          .statement(
+            "UPDATE cbc_reports SET source_consent_at=? WHERE org_id=:org AND id=?",
+            consentAt,
+            draft.id,
+          )
+          .run();
+      } else if (condition === "consent withdrawal") {
+        expect(
+          (await req(token, `/encounters/${e.id}/revoke`, "POST")).status,
+        ).toBe(200);
+      } else {
+        const removal = await app.request(
+          `/api/v1/cbc/reports/${draft.id}`,
+          {
+            method: "DELETE",
+            headers: { Authorization: `Bearer ${token}` },
+          },
+          fixture,
+        );
+        expect(removal.status).toBe(202);
+        expect(await removal.json()).toEqual({
+          deleted: true,
+          sourceCleanupPending: true,
+        });
+      }
+      expect((await read(token)).status).toBe(
+        condition === "expiry" ? 503 : 404,
+      );
+      expect(objects.size).toBe(1);
+      expect(await metadata()).toEqual({
+        ...retained,
+        source_consent_at: consentAt,
+      });
+      deletionUnavailable = false;
+      // Scheduled maintenance still completes a pending deletion when clinical access is disabled.
+      if (condition === "report deletion") {
+        const scheduled = {
+          ...fixture,
+          CBC_ENABLED: "false",
+          CBC_MAINTENANCE_ORGS: org,
+        };
+        await worker.scheduled(
+          {} as ScheduledController,
+          scheduled as unknown as Env,
+        );
+        expect(objects.size).toBe(0);
+      }
+      expect((await read(token)).status).toBe(404);
+      expect(objects.size).toBe(0);
+      expect(await metadata()).toEqual({
+        document_key: null,
+        document_type: null,
+        document_sha256: null,
+        document_bytes: null,
+        source_consent_at: consentAt,
+        source_consent_by: retained?.source_consent_by,
+      });
+      expect((await read(token)).status).toBe(404);
+    },
+  );
 
   it("keeps measurements available while optional source storage is unavailable", async () => {
     const token = await login(),

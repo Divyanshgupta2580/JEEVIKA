@@ -1,4 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
+import jsQR from "jsqr";
 import { demoPassword } from "../../backend/local/seed";
 import { loginResponseSchema } from "../../packages/shared/integration";
 
@@ -472,7 +473,35 @@ test("signs an OPD note and prescription, then completes the authorized POS hand
   await expect(
     page.getByText("Prescription dispensed.", { exact: true }),
   ).toBeVisible();
+  const egress: string[] = [];
+  const origin = new URL(page.url()).origin;
+  await page.route("**/*", (route) => {
+    const url = new URL(route.request().url());
+    if (url.origin === origin) return route.continue();
+    egress.push(url.hostname);
+    return route.abort();
+  });
   await page.getByRole("button", { name: /Vernacular Guide/ }).click();
+  const qr = page.getByRole("img", { name: "Medication Schedule QR Code" });
+  await expect(qr).toHaveAttribute("src", /^data:image\/png;base64,/);
+  await expect
+    .poll(() => qr.evaluate((image: HTMLImageElement) => image.naturalWidth))
+    .toBe(90);
+  const pixels = await qr.evaluate((image: HTMLImageElement) => {
+    const canvas = document.createElement("canvas");
+    canvas.width = image.naturalWidth;
+    canvas.height = image.naturalHeight;
+    const context = canvas.getContext("2d");
+    if (!context) throw new Error("Canvas could not decode the medication QR");
+    context.drawImage(image, 0, 0);
+    return Array.from(
+      context.getImageData(0, 0, canvas.width, canvas.height).data,
+    );
+  });
+  expect(jsQR(new Uint8ClampedArray(pixels), 90, 90)?.data).toBe(
+    `${origin}/erp.html#/home/sign-in`,
+  );
+  expect(egress).toEqual([]);
   await expect(
     page.getByText("Synthetic directions.", { exact: true }).last(),
   ).toBeVisible();

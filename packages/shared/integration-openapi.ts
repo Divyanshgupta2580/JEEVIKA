@@ -13,8 +13,10 @@ import {
   intakeSchema,
   loginResponseSchema,
   loginSchema,
+  mfaChallengeResponseSchema,
   principalSchema,
   reviewSchema,
+  staffCookieResponseSchema,
 } from "./integration";
 
 const content = (schema: z.ZodType) => ({
@@ -27,6 +29,7 @@ const errorSchema = z.object({
     requestId: z.string(),
   }),
 });
+const staffSecurity = [{ bearerAuth: [] }, { staffCookieAuth: [] }];
 function operation(
   summary: string,
   response: z.ZodType,
@@ -36,7 +39,7 @@ function operation(
 ) {
   return {
     summary,
-    ...(secure ? { security: [{ bearerAuth: [] }] } : {}),
+    ...(secure ? { security: staffSecurity } : {}),
     ...(request
       ? { requestBody: { required: true, content: content(request) } }
       : {}),
@@ -60,13 +63,19 @@ const id = {
   required: true,
   schema: { type: "string", format: "uuid" },
 };
+const staffLogin = operation(
+  "Synthetic staff login",
+  loginResponseSchema,
+  loginSchema,
+  false,
+);
 export const integrationOpenapi = {
   openapi: "3.1.0",
   info: {
     title: "Dhaaga persistent synthetic intake API",
     version: "0.2.0",
     description:
-      "Staff-assisted intake and clinician review only. Local development credentials; production login disabled. No live providers, prescription signing or dispensing.",
+      "Synthetic staff-assisted intake and clinician review. Scoped prescription signing and dispensing are available when enabled. No live providers are required for these workflows.",
   },
   components: {
     securitySchemes: {
@@ -75,6 +84,13 @@ export const integrationOpenapi = {
         scheme: "bearer",
         description:
           "Opaque persisted one-hour staff session; no JWT claims accepted from the client",
+      },
+      staffCookieAuth: {
+        type: "apiKey",
+        in: "cookie",
+        name: "__Host-jeevika-staff",
+        description:
+          "Opaque staff session for the configured same-origin HTTPS deployment.",
       },
     },
   },
@@ -178,7 +194,7 @@ export const integrationOpenapi = {
       put: {
         summary:
           "Retain a bounded original in private R2 with explicit source permission",
-        security: [{ bearerAuth: [] }],
+        security: staffSecurity,
         parameters: [
           {
             name: "X-Source-Retention-Consent",
@@ -211,17 +227,48 @@ export const integrationOpenapi = {
       },
       get: {
         summary: "Download an authorized private original",
-        security: [{ bearerAuth: [] }],
+        security: staffSecurity,
         responses: { "200": { description: "Private no-store binary source" } },
       },
     },
     "/api/v1/auth/login": {
-      post: operation(
-        "Synthetic staff login",
-        loginResponseSchema,
-        loginSchema,
-        false,
-      ),
+      post: {
+        ...staffLogin,
+        parameters: [
+          {
+            name: "X-Jeevika-Session",
+            in: "header",
+            description:
+              "Request a cookie session on an enabled same-origin HTTPS deployment.",
+            schema: { type: "string", const: "cookie" },
+          },
+        ],
+        responses: {
+          ...staffLogin.responses,
+          "200": {
+            description:
+              "Established staff session or a challenge requiring MFA before session creation.",
+            headers: {
+              "Set-Cookie": {
+                description:
+                  "Present on successful cookie-mode sign-in. The session cookie is Secure, HttpOnly, and SameSite=Strict.",
+                schema: { type: "string" },
+              },
+            },
+            content: {
+              "application/json": {
+                schema: {
+                  oneOf: [
+                    z.toJSONSchema(loginResponseSchema),
+                    z.toJSONSchema(staffCookieResponseSchema),
+                    z.toJSONSchema(mfaChallengeResponseSchema),
+                  ],
+                },
+              },
+            },
+          },
+        },
+      },
     },
     "/api/v1/auth/me": {
       get: operation(

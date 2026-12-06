@@ -440,7 +440,8 @@ export function createIntegrationApp() {
       persistentStorage: true,
       intake: true,
       clinicianQueue: true,
-      dispensing: false,
+      dispensing: Boolean(c.env?.DB) &&
+        (["development", "test"].includes(c.env.ENVIRONMENT) || c.env.DEMO_MODE === "true"),
       externalClinicalAI: false,
       liveUpstreams: false,
     }),

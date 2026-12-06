@@ -19,7 +19,14 @@ import type { IntegrationContext } from "../../context";
 import { tenantDb } from "../../database";
 import { jsonBody } from "../../http";
 import { tokenHash } from "../../security";
-import { cbcSourceBelongsTo, pruneCbcSources } from "./maintenance";
+import {
+  cbcSourceBelongsTo,
+  cbcSourceBucket,
+  cbcSourceRetentionMs,
+  cbcSyntheticEnvironment,
+  pruneCbcSources,
+  removeCbcSource,
+} from "./maintenance";
 
 type Ctx = Context<IntegrationContext>;
 type ReportRow = {
@@ -55,11 +62,7 @@ function dbFor(c: Ctx) {
   return tenantDb({ db: c.env.DB, orgId: c.get("principal").orgId });
 }
 export function clinicalAccessEnabled(env: Ctx["env"]) {
-  return (
-    (["development", "test"].includes(env.ENVIRONMENT) ||
-      env.DEMO_MODE === "true") &&
-    env.CBC_ENABLED !== "false"
-  );
+  return cbcSyntheticEnvironment(env) && env.CBC_ENABLED !== "false";
 }
 async function encounter(c: Ctx, id: string) {
   const p = c.get("principal");
@@ -147,7 +150,7 @@ cbcRouter.get("/capabilities", (c) =>
   c.json({
     enabled: clinicalAccessEnabled(c.env),
     syntheticOnly: true,
-    sourceRetention: clinicalAccessEnabled(c.env) && !!c.env.CBC_DOCUMENTS,
+    sourceRetention: clinicalAccessEnabled(c.env) && !!cbcSourceBucket(c.env),
     inference: clinicalAccessEnabled(c.env) && c.env.CBC_INFERENCE_ENABLED !== "false",
     maxFileBytes: 10485760,
     maxPages: 5,
@@ -185,8 +188,9 @@ cbcRouter.use("*", async (c, next) => {
     .run();
   // Keep measurement workflows available during an optional storage outage,
   // but never serve a source whose retention check could not complete.
-  c.set("cbcSourceAvailable", !!c.env.CBC_DOCUMENTS);
-  if (c.env.CBC_DOCUMENTS) {
+  const sourceAvailable = !!cbcSourceBucket(c.env);
+  c.set("cbcSourceAvailable", sourceAvailable);
+  if (sourceAvailable) {
     try {
       await pruneCbcSources(c.env, c.get("principal").orgId);
     } catch {
@@ -560,7 +564,7 @@ cbcRouter.get("/reports/:id/document", async (c) => {
   if (
     !row.source_consent_at ||
     !Number.isFinite(Date.parse(row.source_consent_at)) ||
-    Date.parse(row.source_consent_at) < Date.now() - 30 * 86400000
+    Date.parse(row.source_consent_at) <= Date.now() - cbcSourceRetentionMs
   )
     throw new HTTPException(404, {
       message: "Original source retention expired",
@@ -572,7 +576,8 @@ cbcRouter.get("/reports/:id/document", async (c) => {
   if (!object)
     throw new HTTPException(404, { message: "Original source not retained" });
   const current = await report(c, row.id);
-  if (current.document_key !== key || current.source_consent_at !== row.source_consent_at)
+  if (current.document_key !== key || current.source_consent_at !== row.source_consent_at ||
+      Date.parse(row.source_consent_at) <= Date.now() - cbcSourceRetentionMs)
     throw new HTTPException(404, { message: "Original source not retained" });
   return new Response(object.body, {
     headers: {
@@ -600,16 +605,7 @@ cbcRouter.delete("/reports/:id", async (c) => {
   let sourceCleanupPending = false;
   if (row.document_key) {
     try {
-      if (!c.env.CBC_DOCUMENTS) throw new Error("Source binding unavailable");
-      if (cbcSourceBelongsTo(row.document_key, c.get("principal").orgId, row.id))
-        await c.env.CBC_DOCUMENTS.delete(row.document_key);
-      await dbFor(c)
-        .statement(
-          "UPDATE cbc_reports SET document_key=NULL,document_type=NULL WHERE org_id=:org AND id=? AND document_key=?",
-          row.id,
-          row.document_key,
-        )
-        .run();
+      await removeCbcSource(c.env, c.get("principal").orgId, row.id, row.document_key);
     } catch {
       sourceCleanupPending = true;
     }

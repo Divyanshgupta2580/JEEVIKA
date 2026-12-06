@@ -1,7 +1,11 @@
 import { SymbolIcon } from "@/components/ui/SymbolIcon";
-import { useState, useMemo } from 'react';
-import { useHospital } from '@/context/HospitalContext';
-import { dataService as db } from '@/lib/dataService';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { authService, type StaffUser } from '@/lib/authService';
+import { staffApi, StaffApiError, useStaffData } from '@/lib/staffApi';
+import { z } from 'zod';
+import {
+    stockTransferBatchLimit, stockTransferBatchSchema, type HqFleet, type HqStock, type HqTransfer,
+} from '../../../../packages/shared/hq-command';
 import { Button, Input, Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/basic';
 import {
     Select,
@@ -16,8 +20,15 @@ interface MedicineMigrationProps {
     onBack: () => void;
 }
 
+const hqPath = '/clinical/command/hq';
+const pendingTransferSchema = z.strictObject({ key: z.uuid(), request: stockTransferBatchSchema });
+type PendingTransfer = z.infer<typeof pendingTransferSchema> & { slot: string };
+
+function pendingSlot(user: StaffUser) {
+    return `jeevika.pending-transfer.${JSON.stringify([user.orgId, user.id])}`;
+}
+
 export function MedicineMigration({ onBack }: MedicineMigrationProps) {
-    const { profile, clinics, inventory, refreshData } = useHospital();
     const { toast } = useToast();
 
     const [sourceClinicId, setSourceClinicId] = useState<string>('');
@@ -26,12 +37,57 @@ export function MedicineMigration({ onBack }: MedicineMigrationProps) {
     const [selectedItems, setSelectedItems] = useState<Map<string, number>>(new Map());
     const [migrating, setMigrating] = useState(false);
 
-    const activeClinics = useMemo(() => clinics.filter(c => c.status !== 'paused'), [clinics]);
+    const busy = useRef(false);
+    const pending = useRef<PendingTransfer>();
+    const formEdited = useRef(false);
+    const { data: fleet, error: fleetError } = useStaffData<HqFleet>(`${hqPath}/fleet`);
+    const { data: stock, error: stockError } = useStaffData<HqStock>(
+        sourceClinicId ? `${hqPath}/stock?clinic=${encodeURIComponent(sourceClinicId)}` : null,
+    );
 
+    useEffect(() => {
+        if (fleetError || stockError) {
+            toast({ title: 'Error', description: fleetError || stockError, variant: 'destructive' });
+        }
+    }, [fleetError, stockError, toast]);
+
+    useEffect(() => {
+        let active = true;
+        void authService.getSession().then(session => {
+            if (!active || !session || formEdited.current) return;
+            const slot = pendingSlot(session.user);
+            const raw = sessionStorage.getItem(slot);
+            if (!raw) return;
+            const saved = pendingTransferSchema.safeParse(JSON.parse(raw));
+            if (!saved.success) return;
+            pending.current = { slot, ...saved.data };
+            setSourceClinicId(saved.data.request.sourceClinicId);
+            setDestClinicId(saved.data.request.destinationClinicId);
+            setSelectedItems(new Map(saved.data.request.lines.map(({ batchId, units }) => [batchId, units])));
+        }).catch(() => {
+            // If tab storage is unavailable, an open form can still retry.
+        });
+        return () => { active = false; };
+    }, []);
+
+    const activeClinics = fleet?.clinics.filter(c => c.status !== 'paused') ?? [];
     const sourceInventory = useMemo(() => {
-        if (!sourceClinicId) return [];
-        return inventory.filter(item => item.clinic_id === sourceClinicId && item.quantity > 0);
-    }, [inventory, sourceClinicId]);
+        if (!stock) return [];
+        const names = new Map(stock.items.map(({ id, brand }) => [id, brand]));
+        return stock.batches.flatMap(batch => {
+            const name = names.get(batch.skuId);
+            if (!name || batch.available <= 0 || batch.expiry < stock.day) return [];
+            return [{
+                id: batch.id,
+                skuId: batch.skuId,
+                item_name: name,
+                quantity: batch.available,
+                expiry_date: batch.expiry,
+                batch_number: batch.batchNo,
+                mrp: batch.pricePaise / 100,
+            }];
+        });
+    }, [stock]);
 
     const filteredItems = useMemo(() => {
         if (!searchTerm) return sourceInventory;
@@ -43,6 +99,7 @@ export function MedicineMigration({ onBack }: MedicineMigrationProps) {
     }, [sourceInventory, searchTerm]);
 
     const handleQuantityChange = (itemId: string, qty: number, max: number) => {
+        formEdited.current = true;
         const newSelected = new Map(selectedItems);
         if (qty <= 0) {
             newSelected.delete(itemId);
@@ -53,6 +110,7 @@ export function MedicineMigration({ onBack }: MedicineMigrationProps) {
     };
 
     const handleMigration = async () => {
+        if (busy.current) return;
         if (!sourceClinicId || !destClinicId) {
             toast({ title: 'Error', description: 'Please select both source and destination clinics.', variant: 'destructive' });
             return;
@@ -68,69 +126,69 @@ export function MedicineMigration({ onBack }: MedicineMigrationProps) {
             return;
         }
 
+        formEdited.current = true;
+        busy.current = true;
         setMigrating(true);
+        let command: PendingTransfer | undefined;
+        const clearPending = (slot: string) => {
+            pending.current = undefined;
+            try {
+                sessionStorage.removeItem(slot);
+            } catch {
+                // The server receipt or rejection remains authoritative.
+            }
+        };
         try {
-            const migrationPromise = Array.from(selectedItems.entries()).map(async ([itemId, qty]) => {
-                const item = inventory.find(i => i.id === itemId);
-                if (!item) return;
-
-                // 1. Decrement source
-                await db.update('inventory', itemId, {
-                    quantity: item.quantity - qty
+            const session = await authService.getSession();
+            if (!session) throw new Error('Sign in again to continue.');
+            const slot = pendingSlot(session.user);
+            const previous = pending.current;
+            if (previous?.slot === slot && previous.request.sourceClinicId === sourceClinicId &&
+                previous.request.destinationClinicId === destClinicId && previous.request.lines.length === selectedItems.size &&
+                previous.request.lines.every(({ batchId, units }) => selectedItems.get(batchId) === units)) {
+                command = previous;
+            } else {
+                const lines = sourceInventory.flatMap(item => {
+                    const units = selectedItems.get(item.id);
+                    return units ? [{ skuId: item.skuId, batchId: item.id, units }] : [];
                 });
-
-                // 2. Increment/Create destination
-                const destItems = inventory.filter(i => 
-                    i.clinic_id === destClinicId && 
-                    i.item_name === item.item_name &&
-                    i.mrp === item.mrp &&
-                    i.expiry_date === item.expiry_date &&
-                    i.batch_number === item.batch_number
-                );
-
-                if (destItems.length > 0) {
-                    await db.update('inventory', destItems[0].id, {
-                        quantity: destItems[0].quantity + qty
-                    });
-                } else {
-                    await db.create('inventory', {
-                        item_name: item.item_name,
-                        batch_number: item.batch_number,
-                        quantity: qty,
-                        mrp: item.mrp,
-                        threshold: item.threshold || 10,
-                        expiry_date: item.expiry_date,
-                        clinic_id: destClinicId,
-                        hospital_id: item.hospital_id,
-                        is_active: true
-                    });
+                if (lines.length !== selectedItems.size || lines.length > stockTransferBatchLimit) {
+                    toast({ title: 'Error', description: `Select up to ${stockTransferBatchLimit} currently available batches.`, variant: 'destructive' });
+                    return;
                 }
-
-                // 3. Log event
-                await db.create('audit_logs', {
-                    action: 'MEDICINE_MIGRATION',
-                    status: 'INFO',
-                    details: `Migrated ${qty} units of ${item.item_name} from ${clinics.find(c => c.id === sourceClinicId)?.name} to ${clinics.find(c => c.id === destClinicId)?.name}`,
-                    performed_by: profile?.id,
-                    hospital_id: profile?.hospital_id
-                });
+                command = {
+                    slot, key: crypto.randomUUID(),
+                    request: { sourceClinicId, destinationClinicId: destClinicId, reason: 'Inventory transfer', lines },
+                };
+                pending.current = command;
+                try {
+                    sessionStorage.setItem(slot, JSON.stringify({ key: command.key, request: command.request }));
+                } catch {
+                    // Retain the request in memory while the form is mounted.
+                }
+            }
+            const receipt = await staffApi<{ transfers: HqTransfer[] }>(`${hqPath}/transfers/batch`, {
+                method: 'POST',
+                headers: { 'Idempotency-Key': command.key },
+                body: JSON.stringify(command.request),
             });
-
-            await Promise.all(migrationPromise);
-            await refreshData();
-
-            toast({ 
-                title: 'Success', 
-                description: `Successfully migrated ${selectedItems.size} medicine types.`,
+            if (receipt.transfers.length !== command.request.lines.length) throw new Error('Transfer receipt is incomplete.');
+            clearPending(slot);
+            toast({
+                title: 'Success',
+                description: `Successfully migrated ${receipt.transfers.length} medicine types.`,
                 className: "bg-emerald-50 text-emerald-800 border-emerald-100"
             });
-            
             setSelectedItems(new Map());
+            // Returning to ClinicStock mounts a fresh authoritative stock query.
             onBack();
         } catch (error) {
-            console.error('Migration error:', error);
-            toast({ title: 'Error', description: 'Failed to perform migration. Please try again.', variant: 'destructive' });
+            if (command && error instanceof StaffApiError && [400, 403, 404, 409].includes(error.status)) {
+                clearPending(command.slot);
+            }
+            toast({ title: 'Error', description: 'Failed to confirm migration. Please try again.', variant: 'destructive' });
         } finally {
+            busy.current = false;
             setMigrating(false);
         }
     };
@@ -184,7 +242,11 @@ export function MedicineMigration({ onBack }: MedicineMigrationProps) {
                         <CardContent className="p-6 space-y-6">
                             <div className="space-y-2">
                                 <label className="text-xs font-bold text-slate-500 uppercase tracking-wider ml-1">Source Clinic</label>
-                                <Select onValueChange={setSourceClinicId} value={sourceClinicId}>
+                                <Select onValueChange={(clinicId) => {
+                                    formEdited.current = true;
+                                    setSourceClinicId(clinicId);
+                                    setSelectedItems(new Map());
+                                }} value={sourceClinicId}>
                                     <SelectTrigger className="w-full h-12 rounded-xl border-slate-200 bg-slate-50/50 hover:bg-white transition-all">
                                         <SelectValue placeholder="Select Source Facility" />
                                     </SelectTrigger>
@@ -208,7 +270,10 @@ export function MedicineMigration({ onBack }: MedicineMigrationProps) {
 
                             <div className="space-y-2">
                                 <label className="text-xs font-bold text-slate-500 uppercase tracking-wider ml-1">Destination Clinic</label>
-                                <Select onValueChange={setDestClinicId} value={destClinicId}>
+                                <Select onValueChange={(clinicId) => {
+                                    formEdited.current = true;
+                                    setDestClinicId(clinicId);
+                                }} value={destClinicId}>
                                     <SelectTrigger className="w-full h-12 rounded-xl border-slate-200 bg-slate-50/50 hover:bg-white transition-all">
                                         <SelectValue placeholder="Select Destination Facility" />
                                     </SelectTrigger>
@@ -231,7 +296,7 @@ export function MedicineMigration({ onBack }: MedicineMigrationProps) {
                                 <div className="pt-6 border-t border-slate-100">
                                     <div className="bg-blue-50 border border-blue-100 rounded-2xl p-4">
                                         <h4 className="text-xs font-bold text-blue-700 uppercase tracking-wider mb-2">Migration Summary</h4>
-                                        <p className="text-sm text-blue-600 font-medium">You are about to transfer {selectedItems.size} medicine types to {clinics.find(c => c.id === destClinicId)?.name}.</p>
+                                        <p className="text-sm text-blue-600 font-medium">You are about to transfer {selectedItems.size} medicine types to {activeClinics.find(c => c.id === destClinicId)?.name}.</p>
                                     </div>
                                 </div>
                             )}
@@ -258,7 +323,7 @@ export function MedicineMigration({ onBack }: MedicineMigrationProps) {
                             <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
                                 <div>
                                     <CardTitle className="text-xl">Select Medicines</CardTitle>
-                                    <CardDescription className="text-slate-500 font-medium italic">Showing stock from {clinics.find(c => c.id === sourceClinicId)?.name || 'Source Clinic'}</CardDescription>
+                                    <CardDescription className="text-slate-500 font-medium italic">Showing stock from {activeClinics.find(c => c.id === sourceClinicId)?.name || 'Source Clinic'}</CardDescription>
                                 </div>
                                 <div className="relative w-full md:w-64">
                                     <SymbolIcon className="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 scale-90">search</SymbolIcon>

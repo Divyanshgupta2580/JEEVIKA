@@ -47,17 +47,20 @@ export function dispensingPlan(
       });
       continue;
     }
-    const equivalent = inventory.batches.filter(
+    const cutoff = courseExpiryCutoff(line.courseEnd);
+    const eligible = inventory.batches.filter(
       (batch) =>
         batch.clinicId === prescription.clinicId &&
         batch.salt.toLowerCase() === line.salt.toLowerCase() &&
         batch.strengthMg === line.strengthMg &&
         batch.form === line.form &&
+        batch.expiry >= cutoff &&
+        batch.available > 0 &&
         !hasRecordedMedicineAllergy(prescription.allergies, batch) &&
         (batch.skuId === line.skuId ||
           (line.allowEquivalent && !line.nti && !batch.nti)),
     );
-    if (equivalent.length > 200) {
+    if (eligible.length > 200) {
       issues.push({
         lineId: line.id,
         reason:
@@ -73,7 +76,7 @@ export function dispensingPlan(
         units: line.units,
         courseEnd: line.courseEnd,
       },
-      batches: equivalent.map((batch) => ({
+      batches: eligible.map((batch) => ({
         id: batch.id,
         clinic: batch.clinicId,
         salt: batch.salt,
@@ -97,10 +100,6 @@ export function dispensingPlan(
       });
       continue;
     }
-    const cutoff = courseExpiryCutoff(line.courseEnd);
-    const eligible = equivalent.filter(
-      (batch) => batch.expiry >= cutoff && batch.available > 0,
-    );
     function fefo(batches: Inventory["batches"]) {
       let remaining = line.units;
       const parts: StockPlan["allocation"] = [];

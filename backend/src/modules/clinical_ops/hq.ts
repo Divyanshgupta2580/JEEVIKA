@@ -3,7 +3,7 @@ import { releaseStaleRefills } from "../continuity/refills";
 import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
-import type { HqClinic, HqOrganization, HqStock, HqTransfer } from "../../../../packages/shared/hq-command";
+import { stockTransferBatchSchema, type HqClinic, type HqOrganization, type HqStock, type HqTransfer } from "../../../../packages/shared/hq-command";
 import type { IntegrationContext } from "../../context";
 import { tenantDb } from "../../database";
 import { passwordHash, tokenHash } from "../../security";
@@ -275,6 +275,73 @@ hqRouter.post("/transfers", managesHq, async (c) => {
   const latest = await find();
   if (latest) return replay(latest);
   throw missingClinic();
+});
+
+hqRouter.post("/transfers/batch", managesHq, async (c) => {
+  const p = c.get("principal");
+  const input = await staffBody(c.req.raw, stockTransferBatchSchema);
+  const key = z.uuid().safeParse(c.req.header("Idempotency-Key"));
+  if (!key.success) throw new HTTPException(400, { message: "Transfer reference required" });
+  const hash = await tokenHash(JSON.stringify(input));
+  const db = tenantDb({ db: c.env.DB, orgId: p.orgId });
+  const startKey = `${key.data}:`;
+  const endKey = `${key.data};`;
+  const find = async () => {
+    const { results } = await db.statement(
+      `SELECT ${transferFields},request_hash AS requestHash FROM command_stock_transfers
+       WHERE org_id=:org AND actor_id=? AND command_key>=? AND command_key<? ORDER BY command_key`,
+      p.userId, startKey, endKey,
+    ).all<HqTransfer & { requestHash: string }>();
+    if (!results.length) return null;
+    if (results.length !== input.lines.length || results.some((entry) => entry.requestHash !== hash))
+      throw new HTTPException(409, { message: "Transfer reference already used" });
+    return { transfers: results.map(({ requestHash: _hash, ...entry }) => entry) };
+  };
+  const prior = await find();
+  if (prior) return c.json(prior, 200);
+
+  const commands = input.lines.map((line, index) => ({
+    ...line,
+    id: crypto.randomUUID(),
+    newBatchId: crypto.randomUUID(),
+    commandKey: startKey + String(index).padStart(3, "0"),
+  }));
+  await releaseStaleRefills(db, input.sourceClinicId);
+  try {
+    // A missing source or destination produces a constraint failure. Every row
+    // runs the existing stock-transfer trigger in this one SQLite statement.
+    await db.statement(
+      `WITH scope(org_id) AS (SELECT :org)
+       INSERT INTO command_stock_transfers(org_id,id,actor_id,command_key,request_hash,source_clinic_id,destination_clinic_id,
+         sku_id,source_batch_id,destination_batch_id,batch_no,expiry,unit_cost_paise,unit_price_paise,units,reason,created_at)
+       SELECT scope.org_id,json_extract(line.value,'$.id'),?,json_extract(line.value,'$.commandKey'),?,b.clinic_id,c.id,
+         b.sku_id,b.id,COALESCE(other.id,json_extract(line.value,'$.newBatchId')),b.batch_no,b.expiry,b.cost_paise,b.price_paise,
+         json_extract(line.value,'$.units'),?,?
+       FROM scope CROSS JOIN json_each(?) line
+       LEFT JOIN inventory_batches b ON b.org_id=scope.org_id AND b.clinic_id=?
+         AND b.id=json_extract(line.value,'$.batchId') AND b.sku_id=json_extract(line.value,'$.skuId')
+       LEFT JOIN clinics c ON c.org_id=scope.org_id AND c.id=?
+       LEFT JOIN inventory_batches other ON other.org_id=scope.org_id AND other.clinic_id=c.id
+         AND other.sku_id=b.sku_id AND other.batch_no=b.batch_no`,
+      p.userId, hash, input.reason, new Date().toISOString(), JSON.stringify(commands),
+      input.sourceClinicId, input.destinationClinicId,
+    ).run();
+  } catch {
+    const committed = await find();
+    if (committed) return c.json(committed, 200);
+    const available = await db.statement(
+      `SELECT COUNT(*) AS lots FROM inventory_batches b
+       JOIN clinics c ON c.org_id=b.org_id AND c.id=?
+       JOIN json_each(?) line ON b.id=json_extract(line.value,'$.batchId') AND b.sku_id=json_extract(line.value,'$.skuId')
+       WHERE b.org_id=:org AND b.clinic_id=?`,
+      input.destinationClinicId, JSON.stringify(input.lines), input.sourceClinicId,
+    ).first<{ lots: number }>();
+    if (available?.lots !== input.lines.length) throw missingClinic();
+    throw new HTTPException(409, { message: "Transfer could not be posted. Check batch availability, expiry and destination compatibility." });
+  }
+  const committed = await find();
+  if (!committed) throw new HTTPException(500, { message: "Transfer receipt could not be verified" });
+  return c.json(committed, 201);
 });
 
 hqRouter.route("/finance", hqFinance);

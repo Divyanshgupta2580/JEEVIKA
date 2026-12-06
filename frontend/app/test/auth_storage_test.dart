@@ -13,6 +13,18 @@ import "package:kiosk_app/features/auth/presentation/providers/auth_provider.dar
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
+  test("restoration removes every legacy patient profile", () async {
+    SharedPreferences.setMockInitialValues({
+      "jeevika_user_profile_synthetic-a": '{"name":"Synthetic A"}',
+      "jeevika_user_profile_synthetic-b": '{"name":"Synthetic B"}',
+      "jeevika_active_profile_v1": '{"name":"Synthetic B"}',
+      "unrelated-setting": "preserved",
+    });
+    expect(await AuthRepository().restoreSession(), isNull);
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getKeys(), {"unrelated-setting"});
+  });
+
   test("schedules long patient sessions within browser timer limits", () async {
     SharedPreferences.setMockInitialValues({});
     final expiry = DateTime.now().add(const Duration(days: 30));

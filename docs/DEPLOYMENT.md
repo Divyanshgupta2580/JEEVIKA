@@ -271,6 +271,13 @@ npx --no-install wrangler deploy --config "$STAGING_CONFIG" --dry-run --outdir d
 npx --no-install wrangler deploy --config "$STAGING_CONFIG" --define "JEEVIKA_BUILD_REVISION:\"$STAGING_REVISION\""
 ```
 
+On a shared synthetic deployment, open `/erp.html#/login?org=<tenant-slug>` with
+the organization slug supplied by your administrator. The slug selects the
+authentication scope and the server verifies the account and role in that
+organization. A tenant-pinned build can use `VITE_STAFF_ORG_ID` instead. It
+rejects links for another tenant. Shared builds use the demo tenant when
+the link omits the slug.
+
 Confirm the prior deployment ID, current D1 ledger, public source revision,
 and frontend/Worker/schema identity. For the recovery drill, restore the
 pre-migration bookmark only against disposable synthetic D1, confirm schema,

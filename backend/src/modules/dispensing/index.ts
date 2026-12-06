@@ -56,13 +56,44 @@ const cashierCheckout = z.strictObject({
 export const clinicalPharmacyRouter = new Hono<IntegrationContext>();
 clinicalPharmacyRouter.route("/inventory", stockWriteoffs);
 
+const batchFields = `b.id,b.sku_id AS skuId,s.brand,s.salt,s.strength_mg AS strengthMg,
+    s.form,s.gst_bps AS gstBps,s.nti,b.clinic_id AS clinicId,b.batch_no AS batchNo,b.expiry,b.qty_units AS quantity,
+    b.reserved_units AS reserved,b.qty_units-b.reserved_units AS available,b.price_paise AS pricePaise,b.cost_paise AS costPaise`;
+type BatchRow = Omit<Batch, "nti"> & { nti: number };
+
+type StockRequirement = { skuId: string; strengthMg: number; form: string; cutoff: string };
+
+async function eligibleBatches(db: Repo, clinicId: string, requirements: StockRequirement[]) {
+  await releaseStaleRefills(db, clinicId);
+  // The extra row preserves the engine's manual-review threshold. The total
+  // covers all qualifying lots even when the planner requires manual review.
+  const { results } = await db.statement(
+    `WITH ranked AS (
+       SELECT ${batchFields},ROW_NUMBER() OVER(PARTITION BY b.sku_id ORDER BY b.expiry,b.price_paise,b.id) AS position,
+         SUM(b.qty_units-b.reserved_units) OVER(PARTITION BY b.sku_id) AS eligibleUnits
+       FROM json_each(?) line
+       CROSS JOIN sku s ON s.org_id=:org AND s.id=json_extract(line.value,'$.skuId')
+         AND s.strength_mg=json_extract(line.value,'$.strengthMg') AND s.form=json_extract(line.value,'$.form')
+       CROSS JOIN inventory_batches b ON b.org_id=s.org_id AND b.sku_id=s.id AND b.clinic_id=?
+         AND b.expiry>=json_extract(line.value,'$.cutoff') AND b.qty_units>b.reserved_units
+     )
+     SELECT * FROM ranked WHERE position<=201`,
+    JSON.stringify(requirements), clinicId,
+  ).all<BatchRow & { position: number; eligibleUnits: number }>();
+  return results.map(({ position: _position, ...batch }) => ({ ...batch, nti: Boolean(batch.nti) }));
+}
+
+function signedBatches(db: Repo, rx: Prescription, day: string) {
+  // Signing rejects duplicate final SKUs.
+  return eligibleBatches(db, rx.clinicId, rx.lines.filter((line) => line.courseEnd >= day)
+    .map(({ skuId, strengthMg, form, courseEnd }) => ({ skuId, strengthMg, form, cutoff: courseExpiryCutoff(courseEnd) })));
+}
+
 async function batches(db: Repo, clinicId: string, skuIds?: string[]) {
   await releaseStaleRefills(db, clinicId);
   const { results } = await db
     .statement(
-      `SELECT b.id,b.sku_id AS skuId,s.brand,s.salt,s.strength_mg AS strengthMg,
-    s.form,s.gst_bps AS gstBps,s.nti,b.clinic_id AS clinicId,b.batch_no AS batchNo,b.expiry,b.qty_units AS quantity,
-    b.reserved_units AS reserved,b.qty_units-b.reserved_units AS available,b.price_paise AS pricePaise,b.cost_paise AS costPaise
+      `SELECT ${batchFields}
     FROM inventory_batches b JOIN sku s ON s.org_id=b.org_id AND s.id=b.sku_id
     WHERE b.org_id=:org AND b.clinic_id=?
     ${skuIds ? "AND b.sku_id IN (SELECT value FROM json_each(?))" : ""}
@@ -70,7 +101,7 @@ async function batches(db: Repo, clinicId: string, skuIds?: string[]) {
       clinicId,
       ...(skuIds ? [JSON.stringify(skuIds)] : []),
     )
-    .all<Omit<Batch, "nti"> & { nti: number }>();
+    .all<BatchRow>();
   return results.map((batch) => ({ ...batch, nti: Boolean(batch.nti) }));
 }
 
@@ -250,7 +281,7 @@ clinicalPharmacyRouter.get(
     }
     const { skuId, units, courseEnd, encounterId } = parsed.data;
     const db = tenantDb({ db: c.env.DB, orgId: p.orgId });
-    const [{ results: allSkus }, { results: evidenceRows }, clinicBatches, encounterRow] = await Promise.all([
+    const [{ results: allSkus }, { results: evidenceRows }, encounterRow] = await Promise.all([
       db
         .statement(
           `SELECT id,brand,salt,strength_mg AS strengthMg,form,nti,schedule_h AS scheduleH,gst_bps AS gstBps
@@ -276,7 +307,6 @@ clinicalPharmacyRouter.get(
           reviewedAt: string;
           revokedAt: string | null;
         }>(),
-      batches(db, p.clinicId),
       encounterId
         ? db
             .statement(
@@ -308,6 +338,22 @@ clinicalPharmacyRouter.get(
         )
       : [];
     const cutoff = courseExpiryCutoff(courseEnd);
+    const normSalt = normalizeComposition(originalSku.salt);
+    const candidateSkus = catalog.filter((candidate) =>
+      candidate.id !== originalSku.id && normalizeComposition(candidate.salt) === normSalt,
+    );
+    const requirements = [originalSku, ...candidateSkus].map(({ id, strengthMg, form }) => ({
+      skuId: id, strengthMg, form, cutoff,
+    }));
+    const clinicBatches = await eligibleBatches(db, p.clinicId, requirements);
+    const { results: stocked } = await db.statement(
+      `SELECT ids.value AS skuId FROM json_each(?) ids WHERE EXISTS (
+         SELECT 1 FROM inventory_batches b WHERE b.org_id=:org AND b.clinic_id=?
+           AND b.sku_id=ids.value AND b.qty_units>b.reserved_units
+       )`,
+      JSON.stringify(requirements.map((item) => item.skuId)), p.clinicId,
+    ).all<{ skuId: string }>();
+    const stockedSkus = new Set(stocked.map((item) => item.skuId));
 
     function evaluateSku(
       candidate: (typeof catalog)[number],
@@ -325,10 +371,9 @@ clinicalPharmacyRouter.get(
       baselinePaise: number | null = null,
     ) {
       const stockBatches = clinicBatches.filter((batch) => batch.skuId === candidate.id);
-      const validBatches = stockBatches.filter((batch) => batch.expiry >= cutoff && batch.available > 0);
-      const eligibleUnits = validBatches.reduce((sum, batch) => sum + batch.available, 0);
-      const earliestExpiry = validBatches.map((batch) => batch.expiry).sort()[0] ?? null;
-      const hasAnyStock = stockBatches.some((batch) => batch.available > 0);
+      const eligibleUnits = stockBatches[0]?.eligibleUnits ?? 0;
+      const earliestExpiry = stockBatches.map((batch) => batch.expiry).sort()[0] ?? null;
+      const hasAnyStock = stockedSkus.has(candidate.id);
 
       const equiv = assessSubstitutionEligibility({
         original: originalSku!,
@@ -446,10 +491,7 @@ clinicalPharmacyRouter.get(
       }
     }
 
-    const normSalt = normalizeComposition(originalSku.salt);
-    const candidates = catalog
-      .filter((candidate) => candidate.id !== originalSku.id && normalizeComposition(candidate.salt) === normSalt)
-      .map((candidate) =>
+    const candidates = candidateSkus.map((candidate) =>
         evaluateSku(
           candidate,
           activeBySub.get(candidate.id),
@@ -764,7 +806,8 @@ clinicalPharmacyRouter.get("/inflow/:id/quote", posRoles, async (c) => {
   const rx = await prescription(db, p.clinicId, c.req.param("id"));
   if (!rx)
     throw new HTTPException(404, { message: "Prescription unavailable" });
-  const plan = dispensingPlan(rx, { batches: await batches(db, p.clinicId) }, today());
+  const day = today();
+  const plan = dispensingPlan(rx, { batches: await signedBatches(db, rx, day) }, day);
   const snapshotRow = await db
     .statement(
       "SELECT clinical_snapshot_json AS snapshot FROM signed_prescriptions WHERE org_id=:org AND clinic_id=? AND id=?",
@@ -891,16 +934,15 @@ clinicalPharmacyRouter.post("/checkout", posRoles, async (c) => {
         throw new HTTPException(403, { message: "Checkout access changed" });
       }
     }
-    const [rx, stock] = await Promise.all([
-      prescription(db, p.clinicId, payload.prescriptionId),
-      batches(db, p.clinicId),
-    ]);
+    const rx = await prescription(db, p.clinicId, payload.prescriptionId);
     if (!rx) {
       const winner = await replay();
       if (winner) return reply(winner, 200);
       throw new HTTPException(404, { message: "Prescription unavailable" });
     }
-    const plan = dispensingPlan(rx, { batches: stock }, today());
+    const day = today();
+    const stock = await signedBatches(db, rx, day);
+    const plan = dispensingPlan(rx, { batches: stock }, day);
     if (!plan.complete || plan.totalPaise !== payload.expectedTotalPaise) {
       const winner = await replay();
       if (winner) return reply(winner, 200);

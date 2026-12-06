@@ -195,12 +195,13 @@ export async function reviewPrescription(
         reservationId: null, reservationExpiresAt: null, saleId: null,
         lines: [{ ...sku, ...line, id: draft.encounterId, skuId: sku.id }],
       }, { batches: candidates }, day);
-      const eligibleUnits = candidates.filter((batch) => batch.expiry >= courseExpiryCutoff(line.courseEnd))
-        .reduce((sum, batch) => sum + batch.available, 0);
+      const cutoff = courseExpiryCutoff(line.courseEnd);
+      const eligible = candidates.filter((batch) => batch.expiry >= cutoff && batch.available > 0);
+      const eligibleUnits = eligible.reduce((sum, batch) => sum + batch.available, 0);
       return {
         total: plan.complete ? plan.totalPaise : null,
         eligibleUnits,
-        overflow: candidates.length > 200,
+        overflow: eligible.length > 200,
         reason: plan.issues[0]?.reason ?? null,
       };
     }

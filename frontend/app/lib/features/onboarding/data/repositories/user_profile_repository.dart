@@ -1,93 +1,64 @@
-import "dart:convert";
 import "package:flutter/foundation.dart";
-import "package:shared_preferences/shared_preferences.dart";
 import "../../../../core/network/data_socket.dart";
 import "../models/user_profile_model.dart";
 
 class UserProfileRepository {
-  static const String _profilePrefix = "jeevika_user_profile_";
-
-  Future<UserProfile?> getLocalProfile(String patientId) async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      final str = prefs.getString("$_profilePrefix$patientId");
-      if (str != null && str.isNotEmpty) {
-        return UserProfile.fromJson(jsonDecode(str) as Map<String, dynamic>);
-      }
-    } catch (e) {
-      debugPrint("Error reading local profile: $e");
-    }
-    return null;
-  }
-
-  Future<void> saveLocalProfile(UserProfile profile) async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setString(
-        "$_profilePrefix${profile.patientId}",
-        jsonEncode(profile.toJson()),
-      );
-      // Also save to generic current profile key
-      await prefs.setString(
-        "jeevika_active_profile_v1",
-        jsonEncode(profile.toJson()),
-      );
-    } catch (e) {
-      debugPrint("Error saving local profile: $e");
-    }
-  }
-
-  Future<UserProfile> fetchAndSyncProfile({
-    required String patientId,
+  Future<UserProfile?> fetchAndSyncProfile({
+    required UserProfile profile,
     required String token,
   }) async {
-    // Check local first
-    final local = await getLocalProfile(patientId);
-
+    final socket = DataSocket.instance;
+    final path = "/patient/${profile.patientId}";
     try {
-      final path = "/patient/$patientId";
       final responses = await Future.wait([
-        DataSocket.instance.request(token, "GET", "$path/preferences"),
-        DataSocket.instance.request(token, "GET", "$path/ayurveda"),
+        socket.request(token, "GET", "$path/profile"),
+        socket.request(token, "GET", "$path/preferences"),
+        socket.request(token, "GET", "$path/ayurveda"),
       ]);
-      final preferences = responses[0] as Map<String, dynamic>;
-      final ayurveda = responses[1] as Map<String, dynamic>;
-      final prefData = preferences["preferences"] as Map<String, dynamic>?;
-      final ayurData = ayurveda["ayurveda"] as Map<String, dynamic>?;
+      final patient = _object(responses[0], "patient");
+      if (patient["id"] != profile.patientId) return profile;
+      final preferences = _object(responses[1], "preferences");
+      final ayurveda = _object(responses[2], "ayurveda");
 
-      if (local != null) {
-        final updated = local.copyWith(
-          primaryFocus:
-              prefData?["primaryFocus"]?.toString() ?? local.primaryFocus,
-          themeMode: prefData?["themeMode"]?.toString() ?? local.themeMode,
-          language: prefData?["language"]?.toString() ?? local.language,
-          primaryDosha:
-              ayurData?["primaryDosha"]?.toString() ?? local.primaryDosha,
-          secondaryDosha:
-              ayurData?["secondaryDosha"]?.toString() ?? local.secondaryDosha,
-          prakritiSummary:
-              ayurData?["prakritiSummary"]?.toString() ?? local.prakritiSummary,
-        );
-        await saveLocalProfile(updated);
-        return updated;
-      }
-    } catch (e) {
-      debugPrint("Error fetching remote profile: $e");
+      return profile.copyWith(
+        name: patient["name"] as String?,
+        phone: patient["phone"] as String?,
+        dob: patient["dob"] as String?,
+        sex: (patient["sex"] as String?)?.toUpperCase(),
+        bloodGroup: patient["bloodGroup"] as String?,
+        abhaNumber: patient["abhaNumber"] as String?,
+        address: patient["address"] as String?,
+        emergencyContact: patient["emergencyContact"] as String?,
+        allergies: (patient["allergies"] as List?)
+            ?.whereType<String>()
+            .toList(),
+        chronicConditions: (patient["chronicConditions"] as List?)
+            ?.whereType<String>()
+            .toList(),
+        primaryFocus: preferences["primaryFocus"] as String?,
+        themeMode: preferences["themeMode"] as String?,
+        language:
+            (preferences["language"] ?? patient["preferredLang"]) as String?,
+        primaryDosha: ayurveda["primaryDosha"] as String?,
+        secondaryDosha: ayurveda["secondaryDosha"] as String?,
+        prakritiSummary: ayurveda["prakritiSummary"] as String?,
+        agniType: ayurveda["agniType"] as String?,
+      );
+    } catch (_) {
+      debugPrint("Patient profile could not be refreshed.");
+      return null;
     }
+  }
 
-    return local ??
-        UserProfile(
-          patientId: patientId,
-          name: "Jeevika Patient",
-          phone: "+91 98765 43210",
-          dob: "1994-06-15",
-          onboardingComplete: false,
-        );
+  Map<String, Object?> _object(Object? response, String key) {
+    if (response is Map<String, Object?>) {
+      final value = response[key];
+      if (value is Map<String, Object?>) return value;
+    }
+    return const {};
   }
 
   Future<void> syncProfileToBackend(UserProfile profile, String token) async {
-    await saveLocalProfile(profile);
-
     try {
       final socket = DataSocket.instance;
       final path = "/patient/${profile.patientId}";
@@ -95,7 +66,7 @@ class UserProfileRepository {
       // Sync Profile
       final profilePayload = <String, dynamic>{
         "name": profile.name,
-        "dob": profile.dob,
+        if (profile.dob.isNotEmpty) "dob": profile.dob,
         "sex": profile.sex,
         "allergies": profile.allergies,
         "chronicConditions": profile.chronicConditions,
@@ -114,16 +85,7 @@ class UserProfileRepository {
 
       await socket.request(token, "PUT", "$path/profile", body: profilePayload);
 
-      await socket.request(
-        token,
-        "PUT",
-        "$path/preferences",
-        body: {
-          "primaryFocus": profile.primaryFocus,
-          "themeMode": profile.themeMode,
-          "language": profile.language,
-        },
-      );
+      await _writePreferences(profile, token);
 
       await socket.request(
         token,
@@ -136,8 +98,32 @@ class UserProfileRepository {
           "agniType": profile.agniType,
         },
       );
-    } catch (e) {
-      debugPrint("Sync to backend skipped or queued: $e");
+    } catch (_) {
+      debugPrint("Patient profile could not be synchronized.");
     }
+  }
+
+  Future<void> syncPreferencesToBackend(
+    UserProfile profile,
+    String token,
+  ) async {
+    try {
+      await _writePreferences(profile, token);
+    } catch (_) {
+      debugPrint("Patient preferences could not be synchronized.");
+    }
+  }
+
+  Future<Object?> _writePreferences(UserProfile profile, String token) {
+    return DataSocket.instance.request(
+      token,
+      "PUT",
+      "/patient/${profile.patientId}/preferences",
+      body: {
+        "primaryFocus": profile.primaryFocus,
+        "themeMode": profile.themeMode,
+        "language": profile.language,
+      },
+    );
   }
 }

@@ -2,6 +2,12 @@ import { useEffect, useState } from "react";
 import { CLOUDFLARE_API_BASE, staffCookieSession } from "./api";
 import { authService } from "./authService";
 
+export class StaffApiError extends Error {
+  constructor(message: string, readonly status: number) {
+    super(message);
+  }
+}
+
 export async function staffApi<T>(
   path: string,
   options: RequestInit = {},
@@ -34,17 +40,18 @@ export async function staffApi<T>(
               : response.status === 401
                 ? "Sign in again to continue."
                 : "The service is unavailable. Try again.";
-    throw new Error(message);
+    throw new StaffApiError(message, response.status);
   }
   return response.json() as Promise<T>;
 }
 
 export function useStaffData<T>(
-  path: string,
+  path: string | null,
   revision = 0,
 ): { data?: T; error?: string } {
   const [result, setResult] = useState<{ path: string; revision: number; data?: T; error?: string }>();
   useEffect(() => {
+    if (!path) return;
     const controller = new AbortController();
     staffApi<T>(path, { signal: controller.signal }).then(
       (data) => {

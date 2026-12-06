@@ -90,7 +90,7 @@ export function LoginPage() {
             mfaCode.trim(),
             mfaPending.email,
           )
-        : await auth.signIn(email.trim(), password);
+        : await auth.signIn(email.trim(), password, location.search);
       if ("mfaRequired" in user) {
         setMfaPending(user);
         setMfaCode("");
@@ -125,7 +125,7 @@ export function LoginPage() {
     setManualLoading(true);
     setError(null);
     try {
-      const user = await auth.signInWithPasskey(email.trim());
+      const user = await auth.signInWithPasskey(email.trim(), location.search);
       toast({
         title: "Passkey Sign-In Successful",
         description: `Signed in as ${email}. Entering workspace...`,

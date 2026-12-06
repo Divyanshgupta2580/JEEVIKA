@@ -1,3 +1,5 @@
+import "dart:async";
+
 import "package:flutter/foundation.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
 import "../../data/models/user_profile_model.dart";
@@ -37,70 +39,129 @@ class UserProfileNotifier extends StateNotifier<UserProfileState> {
   final UserProfileRepository repository;
   final Ref ref;
 
-  UserProfileNotifier(this.repository, this.ref)
-      : super(
-          const UserProfileState(
-            profile: UserProfile(
-              patientId: "pat-048291",
-              name: "Aarav Sharma",
-              phone: "+91 98765 43210",
-              dob: "1994-06-15",
-              abhaNumber: "91-2024-5839-2041@abdm",
-              primaryDosha: "PITTA_KAPHA",
-              primaryFocus: "longevity",
-              onboardingComplete: false,
-            ),
-          ),
-        ) {
-    _init();
+  static const _signedOut = UserProfileState(
+    profile: UserProfile(
+      patientId: "pat-048291",
+      name: "Aarav Sharma",
+      phone: "+91 98765 43210",
+      dob: "1994-06-15",
+      abhaNumber: "91-2024-5839-2041@abdm",
+    ),
+  );
+
+  int _generation = 0;
+  Future<void>? _pendingLoad;
+
+  UserProfileNotifier(this.repository, this.ref) : super(_signedOut) {
+    ref.listen(authProvider, _sessionChanged, fireImmediately: true);
   }
 
-  Future<void> _init() async {
-    await ref.read(authProvider.notifier).ready;
-    if (!mounted) return;
-    final auth = ref.read(authProvider);
-    if (auth.session != null) {
-      await loadProfile(auth.session!.patientId, auth.session!.token);
+  void _sessionChanged(AuthState? previous, AuthState current) {
+    final session = current.isAuthenticated ? current.session : null;
+    if (previous != null &&
+        session?.patientId == previous.session?.patientId &&
+        session?.token == previous.session?.token) {
+      return;
     }
+
+    _generation++;
+    _pendingLoad = null;
+    if (session == null) {
+      state = _signedOut;
+      return;
+    }
+
+    state = UserProfileState(
+      profile: UserProfile(
+        patientId: session.patientId,
+        name: session.patientName,
+        phone: session.phone,
+        email: session.email,
+        abhaNumber: session.abhaNumber,
+        dob: "",
+        onboardingComplete: session.onboardingComplete,
+      ),
+    );
+    unawaited(loadProfile(session.patientId, session.token));
+  }
+
+  bool _isCurrent(String patientId, String token, int generation) {
+    if (!mounted || generation != _generation) return false;
+    final auth = ref.read(authProvider);
+    return auth.isAuthenticated &&
+        auth.session?.patientId == patientId &&
+        auth.session?.token == token;
   }
 
   Future<void> loadProfile(String patientId, String token) async {
-    state = state.copyWith(isLoading: true);
-    final p = await repository.fetchAndSyncProfile(patientId: patientId, token: token);
-    if (!mounted || ref.read(authProvider).session?.token != token) return;
-    state = state.copyWith(isLoading: false, profile: p);
+    final generation = _generation;
+    if (!_isCurrent(patientId, token, generation)) return;
+    await (_pendingLoad ??= _load(patientId, token, generation));
   }
 
-  Future<void> saveCompleteOnboarding(UserProfile completedProfile) async {
+  Future<void> _load(String patientId, String token, int generation) async {
+    final initialProfile = state.profile;
     state = state.copyWith(isLoading: true);
-    final auth = ref.read(authProvider);
-    final token = auth.session?.token ?? "local.token";
+    try {
+      final profile = await repository.fetchAndSyncProfile(
+        profile: initialProfile,
+        token: token,
+      );
+      if (!_isCurrent(patientId, token, generation)) return;
+      if (profile == null) {
+        await ref
+            .read(authProvider.notifier)
+            .checkSessionAfterProfileFailure(token);
+      } else if (identical(initialProfile, state.profile)) {
+        state = state.copyWith(profile: profile);
+      }
+    } finally {
+      if (_isCurrent(patientId, token, generation)) {
+        _pendingLoad = null;
+        state = state.copyWith(isLoading: false);
+      }
+    }
+  }
 
-    final finalProfile = completedProfile.copyWith(onboardingComplete: true);
-    await repository.syncProfileToBackend(finalProfile, token);
+  Future<bool> saveCompleteOnboarding(UserProfile completedProfile) async {
+    final session = ref.read(authProvider).session;
+    final patientId = completedProfile.patientId;
+    final generation = _generation;
+    if (session == null || !_isCurrent(patientId, session.token, generation)) {
+      return false;
+    }
+
+    final profile = completedProfile.copyWith(onboardingComplete: true);
+    state = state.copyWith(isLoading: true);
+    await repository.syncProfileToBackend(profile, session.token);
+    if (!_isCurrent(patientId, session.token, generation)) return false;
     await ref.read(authProvider.notifier).markOnboardingComplete();
-
-    state = state.copyWith(isLoading: false, profile: finalProfile);
+    if (!_isCurrent(patientId, session.token, generation)) return false;
+    state = state.copyWith(profile: profile, isLoading: false);
+    return true;
   }
 
-  Future<void> updatePrimaryFocus(String newFocus) async {
-    final auth = ref.read(authProvider);
-    final token = auth.session?.token ?? "local.token";
-    final updated = state.profile.copyWith(primaryFocus: newFocus);
-    state = state.copyWith(profile: updated);
-    await repository.syncProfileToBackend(updated, token);
+  Future<void> updatePrimaryFocus(String newFocus) {
+    return _updatePreferences(state.profile.copyWith(primaryFocus: newFocus));
   }
 
-  Future<void> updateTheme(String themeMode) async {
-    final auth = ref.read(authProvider);
-    final token = auth.session?.token ?? "local.token";
-    final updated = state.profile.copyWith(themeMode: themeMode);
-    state = state.copyWith(profile: updated);
-    await repository.syncProfileToBackend(updated, token);
+  Future<void> updateTheme(String themeMode) {
+    return _updatePreferences(state.profile.copyWith(themeMode: themeMode));
+  }
+
+  Future<void> _updatePreferences(UserProfile profile) async {
+    final session = ref.read(authProvider).session;
+    if (session == null ||
+        !_isCurrent(profile.patientId, session.token, _generation)) {
+      return;
+    }
+    state = state.copyWith(profile: profile);
+    await repository.syncPreferencesToBackend(profile, session.token);
   }
 }
 
-final userProfileProvider = StateNotifierProvider<UserProfileNotifier, UserProfileState>((ref) {
-  final repo = ref.watch(userProfileRepositoryProvider);
-  return UserProfileNotifier(repo, ref);
-});
+final userProfileProvider =
+    StateNotifierProvider<UserProfileNotifier, UserProfileState>((ref) {
+      final repo = ref.watch(userProfileRepositoryProvider);
+      return UserProfileNotifier(repo, ref);
+    });

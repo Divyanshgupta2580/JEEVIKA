@@ -1,3 +1,4 @@
+import assert from "node:assert/strict";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { demoPassword } from "../backend/local/seed";
 import type {
@@ -416,4 +417,104 @@ it("reconciles exact journal, expense, clinic and payment totals and exposes ver
     404,
   );
   expect((await request(`${hq}/finance`, cashier)).status).toBe(403);
+});
+
+it("commits a multi-lot transfer once and rolls back the whole request when one lot fails", async () => {
+  await seedStock();
+  fixture.db.raw.exec(`INSERT INTO inventory_batches(org_id,id,sku_id,clinic_id,batch_no,expiry,qty_units,price_paise,cost_paise)
+    VALUES('demo','north-second','synthetic-hq-sku','north','SYN-SECOND','2099-12-31',5,245,101)`);
+  const body = {
+    sourceClinicId: "north",
+    destinationClinicId: "east",
+    reason: "Synthetic bulk transfer",
+    lines: [
+      { skuId: "synthetic-hq-sku", batchId: "north-lot", units: 7 },
+      { skuId: "synthetic-hq-sku", batchId: "north-second", units: 2 },
+    ] satisfies [object, object],
+  };
+  const post = (data: typeof body, key = crypto.randomUUID(), token = admin) =>
+    request(`${hq}/transfers/batch`, token, "POST", data, key);
+  const count = () =>
+    fixture.db.raw
+      .prepare(
+        "SELECT (SELECT COUNT(*) FROM command_stock_transfers) AS receipts, (SELECT COUNT(*) FROM command_stock_movements) AS movements",
+      )
+      .get();
+  const stock = () =>
+    fixture.db.raw
+      .prepare(
+        "SELECT clinic_id,batch_no,qty_units,expiry FROM inventory_batches ORDER BY clinic_id,batch_no",
+      )
+      .all();
+  const before = stock();
+  expect((await post(body, undefined, manager)).status).toBe(403);
+  expect((await post(body, undefined, foreign)).status).toBe(404);
+  expect(
+    (
+      await post({
+        ...body,
+        lines: [body.lines[0], { ...body.lines[1], batchId: "missing" }],
+      })
+    ).status,
+  ).toBe(404);
+  expect(
+    (
+      await post({
+        ...body,
+        lines: [body.lines[0], { ...body.lines[1], units: 6 }],
+      })
+    ).status,
+  ).toBe(409);
+  expect(stock()).toEqual(before);
+  expect(count()).toEqual({ receipts: 0, movements: 0 });
+
+  const key = crypto.randomUUID();
+  const responses = await Promise.all([
+    post(body, key),
+    post(body, key),
+    post(body),
+  ]);
+  expect(responses.map((response) => response.status).sort()).toEqual([
+    200, 201, 409,
+  ]);
+  const [created, replay] = responses.filter((response) => response.ok);
+  assert.ok(created && replay);
+  const receipt = await created.json();
+  expect(await replay.json()).toEqual(receipt);
+  expect(receipt).toMatchObject({
+    transfers: [
+      { sourceBatchId: "north-lot", units: 7 },
+      { sourceBatchId: "north-second", units: 2 },
+    ],
+  });
+  expect((await post({ ...body, reason: "Changed request" }, key)).status).toBe(
+    409,
+  );
+  expect(count()).toEqual({ receipts: 2, movements: 4 });
+  expect(stock()).toEqual([
+    {
+      clinic_id: "east",
+      batch_no: "SYN-HQ-LOT",
+      qty_units: 7,
+      expiry: "2099-12-31",
+    },
+    {
+      clinic_id: "east",
+      batch_no: "SYN-SECOND",
+      qty_units: 2,
+      expiry: "2099-12-31",
+    },
+    {
+      clinic_id: "north",
+      batch_no: "SYN-HQ-LOT",
+      qty_units: 6,
+      expiry: "2099-12-31",
+    },
+    {
+      clinic_id: "north",
+      batch_no: "SYN-SECOND",
+      qty_units: 3,
+      expiry: "2099-12-31",
+    },
+  ]);
 });

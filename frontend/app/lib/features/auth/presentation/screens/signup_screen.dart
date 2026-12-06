@@ -90,7 +90,10 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
         await ref.read(userProfileProvider.notifier).loadProfile(session.patientId, session.token);
       }
       if (!mounted) return;
-      context.go("/onboarding");
+      final current = ref.read(authProvider);
+      if (current.isAuthenticated && current.session?.token == session?.token) {
+        context.go("/onboarding");
+      }
     }
   }
 

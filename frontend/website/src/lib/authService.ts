@@ -146,9 +146,21 @@ class CloudflareAuthService {
     return user;
   }
 
-  async signIn(email: string, password: string): Promise<StaffUser | MfaPendingSignIn> {
+  private async signInOrganization(search: string) {
+    const configured = import.meta.env.VITE_STAFF_ORG_ID || undefined;
+    const hints = new URLSearchParams(search).getAll("org");
+    const org = hints[0] ?? configured ?? "demo";
+    const { loginSchema } = await this.loadContracts();
+    if (hints.length > 1 || (configured && org !== configured) ||
+        !loginSchema.shape.orgId.safeParse(org).success) {
+      throw new Error("Staff login is unavailable.");
+    }
+    return org;
+  }
+
+  async signIn(email: string, password: string, search = ""): Promise<StaffUser | MfaPendingSignIn> {
     assertStaffCookieOrigin();
-    const orgId = import.meta.env.VITE_STAFF_ORG_ID || "demo";
+    const orgId = await this.signInOrganization(search);
     const response = await fetch(`${CLOUDFLARE_API_BASE}/auth/login`, {
       method: "POST",
       ...(staffCookieSession ? { credentials: "same-origin" as const } : {}),
@@ -204,12 +216,12 @@ class CloudflareAuthService {
     return this.establishSession(await response.json(), email);
   }
 
-  async signInWithPasskey(email: string): Promise<StaffUser> {
+  async signInWithPasskey(email: string, search = ""): Promise<StaffUser> {
     assertStaffCookieOrigin();
     if (typeof PublicKeyCredential === "undefined" || !navigator.credentials) {
       throw new Error("Passkeys are not supported by this browser.");
     }
-    const orgId = import.meta.env.VITE_STAFF_ORG_ID || "demo";
+    const orgId = await this.signInOrganization(search);
     const optionsResponse = await fetch(`${CLOUDFLARE_API_BASE}/auth/webauthn/authenticate/options`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },

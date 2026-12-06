@@ -1,3 +1,29 @@
+import { z } from "zod";
+
+const transferId = z.string().trim().min(1).max(100);
+export const stockTransferBatchLimit = 100;
+export const stockTransferBatchSchema = z
+  .strictObject({
+    sourceClinicId: transferId,
+    destinationClinicId: transferId,
+    reason: z.string().trim().min(1).max(400),
+    lines: z
+      .array(
+        z.strictObject({
+          skuId: transferId,
+          batchId: transferId,
+          units: z.number().int().min(1).max(100_000),
+        }),
+      )
+      .min(1)
+      .max(stockTransferBatchLimit),
+  })
+  .refine(
+    ({ sourceClinicId, destinationClinicId, lines }) =>
+      sourceClinicId !== destinationClinicId &&
+      new Set(lines.map(({ batchId }) => batchId)).size === lines.length,
+  );
+
 export type HqOrganization = {
   id: string;
   name: string;
