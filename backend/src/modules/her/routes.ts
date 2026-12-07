@@ -6,7 +6,9 @@
  * screening evidence, wellness recommendations, wearable sync, and doctor summaries.
  */
 
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
+import { HTTPException } from "hono/http-exception";
+import { z } from "zod";
 import {
   herSafetyGate,
   herCycleDetector,
@@ -18,6 +20,7 @@ import {
 } from "../../../../packages/engine";
 import {
   HerProfile,
+  herProfileSchema,
   HerCycle,
   HerDailySymptom,
   HerQuestionnaireResponse,
@@ -28,6 +31,44 @@ import {
 } from "../../../../packages/shared/her_contracts";
 
 export const herRouter = new Hono();
+
+const isoDateLike = z
+  .string()
+  .refine(
+    (s) => /^\d{4}-\d{2}-\d{2}(?:T.*)?$/.test(s) && !Number.isNaN(Date.parse(s)),
+    "Invalid date string",
+  );
+
+async function parseHerBody<T extends z.ZodType>(
+  c: Context,
+  schema: T,
+  allowEmpty = false,
+): Promise<z.infer<T>> {
+  let raw: unknown;
+  try {
+    const text = await c.req.text();
+    if (!text.trim() && allowEmpty) raw = {};
+    else raw = JSON.parse(text);
+  } catch {
+    throw new HTTPException(400, { message: "Invalid JSON payload" });
+  }
+  const parsed = schema.safeParse(raw);
+  if (!parsed.success) {
+    throw new HTTPException(400, { message: "Invalid HER request payload" });
+  }
+  return parsed.data;
+}
+
+function sanitizeBooleanMap(
+  input: Record<string, boolean>,
+): Record<string, boolean> {
+  const out: Record<string, boolean> = {};
+  for (const [k, v] of Object.entries(input)) {
+    if (k === "__proto__" || k === "constructor" || k === "prototype") continue;
+    out[k] = v;
+  }
+  return out;
+}
 
 // In-memory mock storage store for standalone tests and local execution
 const store = {
@@ -77,7 +118,9 @@ herRouter.get("/consent", async (c) => {
 
 herRouter.post("/consent", async (c) => {
   const patientId = getPatientId(c);
-  const body = await c.req.json();
+  const body = sanitizeBooleanMap(
+    await parseHerBody(c, z.record(z.string().min(1), z.boolean())),
+  );
   const existing = store.consents.get(patientId) || {};
   const updated = { ...existing, ...body };
   store.consents.set(patientId, updated);
@@ -111,22 +154,41 @@ herRouter.get("/profile", async (c) => {
 
 herRouter.post("/profile", async (c) => {
   const patientId = getPatientId(c);
-  const body = await c.req.json();
-  const existing = store.profiles.get(patientId) || {
+  const raw = await parseHerBody(c, z.record(z.string(), z.unknown()));
+  const parsedProfile = herProfileSchema.partial().passthrough().safeParse(raw);
+  if (!parsedProfile.success) {
+    throw new HTTPException(400, { message: "Invalid HER request payload" });
+  }
+  const body = parsedProfile.data;
+  const existing: HerProfile = store.profiles.get(patientId) || {
     patientId,
     yearOfBirth: body.yearOfBirth ?? 1998,
+    isPregnantOrLactating: false,
+    hormonalContraception: "none",
+    dietPreference: "vegetarian",
     createdAt: new Date().toISOString(),
   };
 
+  const patch = Object.fromEntries(
+    Object.entries(body).filter(
+      ([k, v]) =>
+        Object.hasOwn(raw, k) &&
+        k !== "__proto__" &&
+        k !== "constructor" &&
+        k !== "prototype" &&
+        v !== undefined,
+    ),
+  ) as Partial<HerProfile>;
+
   const updated: HerProfile = {
     ...existing,
-    ...body,
+    ...patch,
     patientId,
     updatedAt: new Date().toISOString(),
   };
 
   store.profiles.set(patientId, updated);
-  audit(patientId, "PROFILE_UPDATED", { fields: Object.keys(body) });
+  audit(patientId, "PROFILE_UPDATED", { fields: Object.keys(patch) });
   return c.json(updated);
 });
 
@@ -154,7 +216,23 @@ herRouter.get("/cycles", async (c) => {
 
 herRouter.post("/cycles", async (c) => {
   const patientId = getPatientId(c);
-  const body = await c.req.json();
+  const body = await parseHerBody(
+    c,
+    z
+      .object({
+        id: z.string().min(1).optional(),
+        startDate: isoDateLike,
+        endDate: isoDateLike.optional(),
+        flowIntensity: z
+          .enum(["spotting", "light", "medium", "heavy"])
+          .optional(),
+        crampsSeverity: z.number().min(0).max(10).optional(),
+        cycleLengthDays: z.number().int().min(10).max(180).optional(),
+        periodLengthDays: z.number().int().min(1).max(30).optional(),
+        notes: z.string().max(2000).optional(),
+      })
+      .passthrough(),
+  );
   const cycleList = store.cycles.get(patientId) || [];
 
   const newCycle: HerCycle = {
@@ -371,7 +449,31 @@ herRouter.get("/symptoms", async (c) => {
 
 herRouter.post("/symptoms", async (c) => {
   const patientId = getPatientId(c);
-  const body = await c.req.json();
+  const body = await parseHerBody(
+    c,
+    z
+      .object({
+        id: z.string().min(1).optional(),
+        logDate: isoDateLike.optional(),
+        energyLevel: z.number().min(0).max(10).optional(),
+        mood: z.string().max(80).optional(),
+        pelvicPain: z.number().min(0).max(10).optional(),
+        bloating: z.number().min(0).max(10).optional(),
+        headache: z.number().min(0).max(10).optional(),
+        acneSeverity: z.number().min(0).max(10).optional(),
+        sleepHours: z.number().min(0).max(24).optional(),
+        tags: z.array(z.string()).optional(),
+        notes: z.string().max(2000).optional(),
+        isPregnantOrPossible: z.boolean().optional(),
+        suddenSeverePain: z.boolean().optional(),
+        heavyBleedingWithDizziness: z.boolean().optional(),
+        faintingOrSyncope: z.boolean().optional(),
+        severeShortnessOfBreath: z.boolean().optional(),
+        selfHarmIdeation: z.boolean().optional(),
+        bleedingBetweenPeriods: z.boolean().optional(),
+      })
+      .passthrough(),
+  );
   const profile = store.profiles.get(patientId);
 
   const symptomEntry: HerDailySymptom = {
@@ -469,7 +571,12 @@ herRouter.get("/questionnaires/:code", async (c) => {
 herRouter.post("/questionnaires/:code", async (c) => {
   const patientId = getPatientId(c);
   const code = c.req.param("code").toUpperCase();
-  const body = await c.req.json();
+  const body = await parseHerBody(
+    c,
+    z
+      .object({ answers: z.record(z.string(), z.unknown()).optional() })
+      .passthrough(),
+  );
 
   const response: HerQuestionnaireResponse = {
     id: "qres_" + Date.now(),
@@ -628,8 +735,30 @@ herRouter.get("/trends", async (c) => {
 // ----------------------------------------------------
 herRouter.post("/wearables/sync", async (c) => {
   const patientId = getPatientId(c);
-  const body = await c.req.json();
-  const incoming: HerWearableData[] = Array.isArray(body) ? body : body.records || [body];
+  const wearableEntrySchema = z
+    .object({ date: isoDateLike })
+    .passthrough();
+  const body = await parseHerBody(
+    c,
+    z.union([
+      z.array(wearableEntrySchema),
+      z
+        .object({
+          records: z.array(wearableEntrySchema).optional(),
+          date: isoDateLike.optional(),
+        })
+        .passthrough()
+        .refine(
+          (val) => Array.isArray(val.records) || typeof val.date === "string",
+          "Wearables payload requires records[] or date",
+        ),
+    ]),
+  );
+  const incoming: HerWearableData[] = Array.isArray(body)
+    ? (body as HerWearableData[])
+    : ((body.records as HerWearableData[] | undefined) ?? [
+        body as unknown as HerWearableData,
+      ]);
 
   const existing = store.wearables.get(patientId) || [];
   for (const item of incoming) {
@@ -661,7 +790,13 @@ herRouter.post("/wearables/sync", async (c) => {
 // ----------------------------------------------------
 herRouter.post("/doctor-summary", async (c) => {
   const patientId = getPatientId(c);
-  const body = await c.req.json();
+  await parseHerBody(
+    c,
+    z
+      .object({ periodDays: z.number().int().min(1).max(3650).optional() })
+      .passthrough(),
+    true,
+  );
   const profile = store.profiles.get(patientId);
   const cycles = store.cycles.get(patientId) || [];
   const findings = store.screenings.get(patientId) || [];
@@ -741,7 +876,11 @@ herRouter.post("/doctor-summary/:id/revoke", async (c) => {
 // 11. Synthetic Demo Seeder (Scenarios A through G)
 // ----------------------------------------------------
 herRouter.post("/demo/seed", async (c) => {
-  const body = await c.req.json();
+  const body = await parseHerBody(
+    c,
+    z.object({ scenario: z.string().min(1).optional() }).passthrough(),
+    true,
+  );
   const scenario = (body.scenario || "SCENARIO_B_PCOS").toUpperCase();
   const patientId = getPatientId(c);
 

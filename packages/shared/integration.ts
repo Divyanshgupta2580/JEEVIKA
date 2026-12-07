@@ -146,7 +146,7 @@ export const capabilitySchema = z.object({
   persistentStorage: z.literal(true),
   intake: z.literal(true),
   clinicianQueue: z.literal(true),
-  dispensing: z.literal(false),
+  dispensing: z.boolean(),
   externalClinicalAI: z.literal(false),
   liveUpstreams: z.literal(false),
 });

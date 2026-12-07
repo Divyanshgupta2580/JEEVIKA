@@ -557,7 +557,7 @@ legacyIntakeFixtureRouter.post("/encounter", async (c) => {
     body.status ? String(body.status).toUpperCase() as any : (isEmergency ? "STAT_ALERT" : "WAITING");
 
   const encounter: EncounterRecord = {
-    id: body.id ? String(body.id) : `enc_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+    id: body.id ? String(body.id) : `enc_${Date.now()}_${crypto.randomUUID().slice(0, 8)}`,
     token,
     token_number: token,
     clinic_id: clinicId,

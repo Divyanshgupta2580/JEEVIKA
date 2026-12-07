@@ -7,6 +7,8 @@
  */
 
 import { Hono, type Context } from "hono";
+import { HTTPException } from "hono/http-exception";
+import { z } from "zod";
 import {
   vitalisSafetyGate,
   vitalisExerciseProgression,
@@ -33,6 +35,28 @@ import {
 } from "../../../../packages/shared/vitalis_contracts";
 
 export const vitalisRouter = new Hono<{ Bindings: Env }>();
+
+async function parseVitalisBody<T extends z.ZodType>(
+  c: Context,
+  schema: T,
+  allowEmpty = false,
+): Promise<z.infer<T>> {
+  let raw: unknown;
+  try {
+    const text = await c.req.text();
+    if (!text.trim() && allowEmpty) raw = {};
+    else raw = JSON.parse(text);
+  } catch {
+    throw new HTTPException(400, { message: "Invalid JSON payload" });
+  }
+  const parsed = schema.safeParse(raw);
+  if (!parsed.success) {
+    throw new HTTPException(400, {
+      message: "Invalid Vitalis request payload",
+    });
+  }
+  return parsed.data;
+}
 
 type VitalisContext = Context<{ Bindings: Env }>;
 
@@ -358,8 +382,15 @@ vitalisRouter.get("/questionnaire", async (c) => {
 });
 
 vitalisRouter.post("/assessments", async (c) => {
+  await parseVitalisBody(
+    c,
+    z.strictObject({
+      questionnaireVersion: z.string().min(1).max(40).optional(),
+    }),
+    true,
+  );
   const patientId = getPatientId(c);
-  const id = "asmt_" + Math.random().toString(36).substring(2, 9);
+  const id = `asmt_${crypto.randomUUID().slice(0, 8)}`;
   const assessment: VitalisAssessment = {
     id,
     patientId,
@@ -377,10 +408,13 @@ vitalisRouter.post("/assessments", async (c) => {
 
 vitalisRouter.patch("/assessments/:id/answers", async (c) => {
   const id = c.req.param("id");
+  const body = await parseVitalisBody(
+    c,
+    z.object({ answers: z.record(z.string(), z.unknown()) }),
+  );
   const assessment = store.assessments.get(id);
   if (!assessment) return c.json({ error: "Assessment not found" }, 404);
 
-  const body = await c.req.json();
   assessment.answers = { ...assessment.answers, ...body.answers };
   store.assessments.set(id, assessment);
   return c.json({ data: assessment });
@@ -471,8 +505,15 @@ vitalisRouter.get("/wearables/connections", async (c) => {
 
 vitalisRouter.post("/wearables/sync", async (c) => {
   const patientId = getPatientId(c);
-  const body = (await c.req.json()) as { samples: any[] };
-  const result = vitalisIngestAndDeduplicate(body.samples || []);
+  const body = await parseVitalisBody(
+    c,
+    z.object({
+      samples: z.array(z.record(z.string(), z.unknown())),
+    }),
+  );
+  const result = vitalisIngestAndDeduplicate(
+    body.samples as unknown as Parameters<typeof vitalisIngestAndDeduplicate>[0],
+  );
   audit(patientId, "WEARABLES_SYNCED", { sampleCount: result.deduplicatedSamples.length });
   return c.json({ data: result });
 });
@@ -618,7 +659,18 @@ vitalisRouter.get("/preventive-care", async (c) => {
 // 9. Behavior What-If Simulator
 // ----------------------------------------------------
 vitalisRouter.post("/scenarios/simulate", async (c) => {
-  const body = await c.req.json();
+  const body = await parseVitalisBody(
+    c,
+    z.object({
+      currentDailySteps: z.number().min(0).max(100000).optional(),
+      currentWeeklyStrengthSessions: z.number().min(0).max(50).optional(),
+      currentSleepHours: z.number().min(0).max(24).optional(),
+      simulatedExtraWalkMinutes: z.number().min(0).max(600).optional(),
+      simulatedExtraStrengthSessions: z.number().min(0).max(50).optional(),
+      simulatedEarlierBedtimeMinutes: z.number().min(0).max(300).optional(),
+      sleepHours: z.number().min(0).max(24).optional(),
+    }),
+  );
   const sim = vitalisBehaviorSimulator({
     currentDailySteps: body.currentDailySteps || 3500,
     currentWeeklyStrengthSessions: body.currentWeeklyStrengthSessions || 0,
@@ -635,8 +687,11 @@ vitalisRouter.post("/scenarios/simulate", async (c) => {
 // ----------------------------------------------------
 vitalisRouter.post("/copilot/chat", async (c) => {
   const patientId = getPatientId(c);
-  const body = (await c.req.json()) as { message: string };
-  const userMsg = (body.message || "").toLowerCase();
+  const body = await parseVitalisBody(
+    c,
+    z.object({ message: z.string().trim().min(1).max(2000) }),
+  );
+  const userMsg = body.message.toLowerCase();
 
   let reply = "I can explain your biomarker trends, summarize exercise targets, or review Indian nutrition ideas based on clinical guidelines.";
   const citations = ["AHA Life's Essential 8 (2022)", "WHO Guidelines on Physical Activity and Sedentary Behaviour (2020)"];
@@ -711,7 +766,11 @@ vitalisRouter.get("/doctor-summary", async (c) => {
 
 vitalisRouter.post("/doctor-summary/export", async (c) => {
   const patientId = getPatientId(c);
-  const body = await c.req.json();
+  const body = await parseVitalisBody(
+    c,
+    z.object({ format: z.enum(["pdf", "json"]).optional() }),
+    true,
+  );
   audit(patientId, "DOCTOR_SUMMARY_EXPORTED", { format: body.format || "pdf" });
   return c.json({
     data: {
@@ -745,7 +804,18 @@ vitalisRouter.get("/consents", async (c) => {
 
 vitalisRouter.post("/consents", async (c) => {
   const patientId = getPatientId(c);
-  const body = await c.req.json();
+  const rawBody = await parseVitalisBody(
+    c,
+    z.object({
+      patientId: z.string().optional(),
+      vitalisHealthData: z.boolean().optional(),
+      wearableSync: z.boolean().optional(),
+      clinicianSharing: z.boolean().optional(),
+      researchAnonymized: z.boolean().optional(),
+      herMenstrualSharing: z.boolean().optional(),
+    }),
+  );
+  const { patientId: _ignored, ...body } = rawBody;
   const existing = store.consents.get(patientId) || {
     patientId,
     vitalisHealthData: true,

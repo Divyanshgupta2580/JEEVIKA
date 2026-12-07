@@ -930,7 +930,8 @@ export function createIntegrationApp() {
     if (
       c.req.path.startsWith("/api/") ||
       c.req.path === "/healthz" ||
-      c.req.path === "/openapi.json"
+      c.req.path === "/openapi.json" ||
+      c.req.path === "/docs"
     ) {
       return next();
     }
@@ -944,6 +945,40 @@ export function createIntegrationApp() {
 // =========================================================================
 
 const app = new Hono<{ Bindings: Env; Variables: IntegrationContext["Variables"] }>();
+
+app.onError((error, c) => {
+  const isZod =
+    error instanceof z.ZodError ||
+    (error as { name?: string })?.name === "ZodError";
+  const isJsonSyntax = error instanceof SyntaxError;
+  const status = isZod
+    ? 422
+    : isJsonSyntax
+      ? 400
+      : error instanceof HTTPException
+        ? error.status
+        : 500;
+  if (status === 500) {
+    console.error(JSON.stringify({ event: "worker-request-failed", status, requestId: c.get("requestId") }));
+  }
+  return c.json(
+    {
+      error: {
+        code: isZod ? "VALIDATION_ERROR" : `HTTP_${status}`,
+        message:
+          status === 500
+            ? "Internal error"
+            : isZod
+              ? "Invalid request fields"
+              : isJsonSyntax
+                ? "Invalid JSON request body"
+                : error.message,
+        requestId: c.get("requestId"),
+      },
+    },
+    status,
+  );
+});
 
 app.use("/api/v1/*", secureHeaders({
   contentSecurityPolicy: { defaultSrc: ["'none'"], frameAncestors: ["'none'"], baseUri: ["'none'"] },
@@ -2014,7 +2049,7 @@ ipdRouter.post("/beds/:bedId/distress", async (c) => {
   const bedId = c.req.param("bedId");
   const body = (await c.req.json().catch(() => ({}))) as Record<string, any>;
   const now = new Date();
-  const id = body.id || `distress_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+  const id = body.id || `distress_${Date.now()}_${crypto.randomUUID().slice(0, 8)}`;
   
   const event: IpdDistressEventRecord = {
     id,

@@ -24,7 +24,12 @@ import "./design-system/motion.css";
 import "./design-system/admin-workspace.css";
 
 const { hash, pathname, search } = window.location;
-if (!hash && /^\/(?:overview\/?|kiosk\/?|home\/(?:sign-in|register|reset-password)\/?|app(?:\/.*)?|login\/?|register\/?|reset-password\/?)$/.test(pathname)) {
+if (
+  !hash &&
+  /^\/(?:overview\/?|landing\/?|about\/?|news\/?|contact\/?|clinic-operations\/?|hospital-command-center\/?|privacy\/?|careers\/?|support\/?|kiosk\/?|home\/(?:sign-in|register|reset-password)\/?|app(?:\/.*)?|login\/?|register\/?|reset-password\/?)$/.test(
+    pathname,
+  )
+) {
   window.history.replaceState(window.history.state, "", `/#${pathname.replace(/\/$/, "")}${search}`);
 }
 
