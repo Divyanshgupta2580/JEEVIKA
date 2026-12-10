@@ -105,9 +105,9 @@ describe("AI Gateway modular adapters & policy enforcement (AI-01)", () => {
             {
               message: {
                 content: JSON.stringify({
-                  approved: true,
+                  verdict: "APPROVE",
                   reason: "Administrative guidance only",
-                  containsPhiOrClinicalAdvice: false,
+                  policyFlags: [],
                 }),
               },
               finish_reason: "stop",
@@ -134,8 +134,7 @@ describe("AI Gateway modular adapters & policy enforcement (AI-01)", () => {
 
     const result = await gateway.execute({
       task: "admin_appointment_check",
-      prompt: "Explain rescheduling for Aarav Sharma 9876543210.",
-      identifiersToRedact: ["Aarav Sharma"],
+      prompt: "Explain how to reschedule a clinic appointment.",
     });
 
     expect(result).toMatchObject({
@@ -146,7 +145,7 @@ describe("AI Gateway modular adapters & policy enforcement (AI-01)", () => {
       supervised: true,
       supervisorProvider: "groq",
       supervisorModel: "llama-3.1-8b-instant",
-      supervisorVerdict: "approved",
+      supervisorVerdict: "APPROVE",
       usage: { promptTokens: 12, completionTokens: 8, totalTokens: 20 },
     });
     expect(redact("Call Aarav Sharma at 9876543210", ["Aarav Sharma"])).toBe(
@@ -161,7 +160,7 @@ describe("AI Gateway modular adapters & policy enforcement (AI-01)", () => {
           candidates: [
             {
               content: {
-                parts: [{ text: "Take 500mg paracetamol twice daily." }],
+                parts: [{ text: "Clinic desk hours are 9 AM to 5 PM." }],
               },
               finishReason: "STOP",
             },
@@ -174,9 +173,9 @@ describe("AI Gateway modular adapters & policy enforcement (AI-01)", () => {
           {
             message: {
               content: JSON.stringify({
-                approved: false,
-                reason: "Contains unauthorized medication dosing advice.",
-                containsPhiOrClinicalAdvice: true,
+                verdict: "REJECT",
+                reason: "Contains policy violation.",
+                policyFlags: ["UNSUPPORTED_CLAIM"],
               }),
             },
             finish_reason: "stop",

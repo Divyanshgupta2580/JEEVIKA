@@ -45,9 +45,9 @@ it("uses the fixed approved payload and distinguishes upstream and local cache h
           {
             message: {
               content: JSON.stringify({
-                approved: true,
+                verdict: "APPROVE",
                 reason: "Safe administrative guidance",
-                containsPhiOrClinicalAdvice: false,
+                policyFlags: [],
               }),
             },
             finish_reason: "stop",

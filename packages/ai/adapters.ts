@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { AI_GUARDIAN_POLICY_VERSION } from "./guardian";
 import {
   AI_MAX_OUTPUT_CHARS,
   AI_MAX_RESPONSE_BYTES,
@@ -356,11 +357,17 @@ export class GroqSupervisorAdapter implements AiProviderAdapter {
           schema: {
             type: "object",
             properties: {
-              approved: { type: "boolean" },
+              verdict: {
+                type: "string",
+                enum: ["APPROVE", "REJECT", "REVIEW_REQUIRED"],
+              },
               reason: { type: "string" },
-              containsPhiOrClinicalAdvice: { type: "boolean" },
+              policyFlags: {
+                type: "array",
+                items: { type: "string" },
+              },
             },
-            required: ["approved", "reason", "containsPhiOrClinicalAdvice"],
+            required: ["verdict", "reason", "policyFlags"],
             additionalProperties: false,
           },
         },
@@ -370,7 +377,7 @@ export class GroqSupervisorAdapter implements AiProviderAdapter {
           role: "system",
           content:
             input.systemInstruction ??
-            "You are a strict healthcare compliance supervisor. Inspect the candidate output for an administrative/synthetic task. Reject if it contains PHI, personal identifiers, medical diagnosis, prescribing, or clinical advice. Return JSON matching the schema.",
+            "You are a strict healthcare compliance supervisor. Inspect the sanitized candidate output for an administrative task. Return JSON with verdict APPROVE, REJECT, or REVIEW_REQUIRED. Reject any PHI, clinical advice, unsupported claims, unsafe instructions, or malformed content.",
         },
         { role: "user", content: input.prompt },
       ],
@@ -480,13 +487,17 @@ export class GroqSupervisorAdapter implements AiProviderAdapter {
 
   async superviseOutput(
     task: AiAdapterInput["task"],
-    candidateOutput: string,
+    sanitizedOutput: string,
     signal: AbortSignal,
   ): Promise<{ verdict: SupervisorVerdict; model: string }> {
     const out = await this.generate(
       {
         task,
-        prompt: JSON.stringify({ task, candidateOutput }),
+        prompt: JSON.stringify({
+          task,
+          policyVersion: AI_GUARDIAN_POLICY_VERSION,
+          sanitizedOutput,
+        }),
         maxOutputTokens: 256,
       },
       signal,

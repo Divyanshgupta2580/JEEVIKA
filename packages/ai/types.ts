@@ -95,9 +95,9 @@ export const aiGatewayRequestSchema = z.strictObject({
 export type AiGatewayRequest = z.infer<typeof aiGatewayRequestSchema>;
 
 export const supervisorVerdictSchema = z.strictObject({
-  approved: z.boolean(),
+  verdict: z.enum(["APPROVE", "REJECT", "REVIEW_REQUIRED"]),
   reason: z.string().trim().min(1).max(400),
-  containsPhiOrClinicalAdvice: z.boolean(),
+  policyFlags: z.array(z.string().trim().min(1).max(80)).max(10).default([]),
 });
 export type SupervisorVerdict = z.infer<typeof supervisorVerdictSchema>;
 
@@ -110,7 +110,9 @@ export const aiGatewayResponseSchema = z.strictObject({
   supervisorProvider: aiProviderIdSchema.optional(),
   supervisorModel: z.string().min(1).max(120).optional(),
   supervisorVerdict: z.enum([
-    "approved",
+    "APPROVE",
+    "REJECT",
+    "REVIEW_REQUIRED",
     "skipped_local",
     "skipped_mock",
     "unsupervised_admin",
@@ -124,6 +126,9 @@ export type AiProviderErrorCode =
   | "PROVIDER_DISABLED"
   | "CLINICAL_RESTRICTED"
   | "POLICY_BLOCKED"
+  | "SENSITIVE_DATA_BLOCKED"
+  | "INJECTION_BLOCKED"
+  | "OUTPUT_UNSAFE"
   | "INVALID_REQUEST"
   | "TIMEOUT"
   | "RATE_LIMITED"

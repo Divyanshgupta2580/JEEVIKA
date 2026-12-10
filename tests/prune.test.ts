@@ -52,9 +52,9 @@ function gatewayFetchResponse(
       {
         message: {
           content: JSON.stringify({
-            approved: true,
+            verdict: "APPROVE",
             reason: "Safe non-clinical administrative output",
-            containsPhiOrClinicalAdvice: false,
+            policyFlags: [],
           }),
         },
         finish_reason: "stop",

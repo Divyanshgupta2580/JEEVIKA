@@ -14,6 +14,7 @@ import {
   GroqSupervisorAdapter,
   MockAiAdapter,
   createAiGateway,
+  detectPromptOrToolInjection,
   redact,
   resolveGeminiWorkerModel,
   resolveGroqSupervisorModel,
@@ -370,6 +371,14 @@ async function gatewayChat(c: GatewayContext, prompt: string | undefined) {
   const rule = wafRules.find(({ pattern }) => pattern.test(prompt));
   if (rule) {
     await logEvent(c, `waf:${rule.category}`, start);
+    return c.json(
+      { blocked: true, verdict: "BLOCKED_INJECTION", reason: safeFallback },
+      403,
+    );
+  }
+  const injection = detectPromptOrToolInjection(prompt);
+  if (injection.blocked) {
+    await logEvent(c, `waf:${injection.category ?? "Injection"}`, start);
     return c.json(
       { blocked: true, verdict: "BLOCKED_INJECTION", reason: safeFallback },
       403,
