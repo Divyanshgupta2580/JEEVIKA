@@ -17,16 +17,17 @@
 
 <br />
 
-[![Live Demo](https://img.shields.io/badge/Live%20Demo-jeevika--beta.vercel.app-047C61?logo=vercel&logoColor=white)](https://jeevika-beta.vercel.app/)
+[![Synthetic Staging](https://img.shields.io/badge/Synthetic%20Staging-Workers%20%2B%20D1-047C61?logo=cloudflare&logoColor=white)](https://jeevika-synthetic-staging.jeevika-health.workers.dev/)
+[![Reference Showcase](https://img.shields.io/badge/Showcase-jeevika--beta.vercel.app-0F766E?logo=vercel&logoColor=white)](https://jeevika-beta.vercel.app/)
 [![CI](https://github.com/Divyanshgupta2580/JEEVIKA/actions/workflows/ci.yml/badge.svg)](https://github.com/Divyanshgupta2580/JEEVIKA/actions/workflows/ci.yml)
 [![Security](https://github.com/Divyanshgupta2580/JEEVIKA/actions/workflows/security.yml/badge.svg)](https://github.com/Divyanshgupta2580/JEEVIKA/actions/workflows/security.yml)
-[![Cloudflare](https://img.shields.io/badge/Cloudflare-Workers%20%7C%20D1%20%7C%20Assets-F38020?logo=cloudflare&logoColor=white)](backend/wrangler.jsonc)
-[![TypeScript Strict](https://img.shields.io/badge/TypeScript-Strict%20Mode-3178C6?logo=typescript&logoColor=white)](package.json)
-[![React 18](https://img.shields.io/badge/Web-React%2018%20%2B%20Vite-149ECA?logo=react&logoColor=white)](frontend/website)
-[![Flutter](https://img.shields.io/badge/Mobile-Flutter%20%2F%20Dart-02569B?logo=flutter&logoColor=white)](frontend/app)
-[![Hono API](https://img.shields.io/badge/API-Hono%204%20%7C%20Node%20%3E%3D%2022.13-E36002?logo=hono&logoColor=white)](backend)
+[![Cloudflare](https://img.shields.io/badge/Cloudflare-Workers%20Static%20Assets%20%7C%20D1-F38020?logo=cloudflare&logoColor=white)](wrangler.jsonc)
+[![TypeScript Strict](https://img.shields.io/badge/TypeScript-7.0%20Strict-3178C6?logo=typescript&logoColor=white)](package.json)
+[![React 18](https://img.shields.io/badge/Web-React%2018%20%2B%20Vite%208-149ECA?logo=react&logoColor=white)](frontend/website)
+[![Flutter](https://img.shields.io/badge/Mobile-Flutter%203.41%20%2F%20Dart%203.11-02569B?logo=flutter&logoColor=white)](frontend/app)
+[![Hono API](https://img.shields.io/badge/API-Hono%204.13%20%7C%20Node%20%3E%3D%2022.13-E36002?logo=hono&logoColor=white)](backend)
 
-[Live Demo](https://jeevika-beta.vercel.app/) · [The Problem](#the-healthcare-problem) · [Product Overview](#product-overview) · [Visual Walkthrough](#visual-walkthrough) · [Algorithms](#mathematical-engineering) · [AI Governance](#ai-governance) · [Tech Stack](#technology-stack) · [Architecture](#system-architecture) · [Security](#security-and-privacy) · [Run Locally](#local-setup)
+[Synthetic Staging](https://jeevika-synthetic-staging.jeevika-health.workers.dev/) · [Reference Showcase](https://jeevika-beta.vercel.app/) · [The Problem](#the-healthcare-problem) · [Product Overview](#product-overview) · [Visual Walkthrough](#visual-walkthrough) · [Algorithms](#mathematical-engineering) · [AI Governance](#ai-governance) · [Tech Stack](#technology-stack) · [Architecture](#system-architecture) · [Security](#security-and-privacy) · [Verification](#performance-and-verification) · [Run Locally](#local-setup)
 
 <br />
 
@@ -99,7 +100,7 @@ sequenceDiagram
 <a id="visual-walkthrough"></a>
 ## Complete visual product walkthrough
 
-All screenshots below were captured directly from the live Vercel deployment (`https://jeevika-beta.vercel.app/`) at `1440×900` (desktop) and `390×844` (mobile) using synthetic patient and facility fixtures.
+All screenshots below were captured from the preserved public showcase ([`https://jeevika-beta.vercel.app/`](https://jeevika-beta.vercel.app/), commit `4ceddbba`) at `1440×900` (desktop) and `390×844` (mobile) using synthetic patient and facility fixtures. Visual parity between `4ceddbba` and the audited `codex/controlled-release` candidate (`a79b762`) on synthetic staging is verified at `0%`–`0.24%` pixel delta (`REL-03`, `28/28` visual comparisons passing).
 
 ### 1. Public overview, onboarding & multilingual kiosk
 
@@ -373,35 +374,51 @@ All clinical and operational decision engines are implemented as pure, determini
 ---
 
 <a id="ai-governance"></a>
-## AI governance and clinical agents
+## AI governance, clinical agents & feature status
 
 JEEVIKA enforces a strict boundary between deterministic safety logic and AI assistance:
 
 - **PRUNE AI Gateway ([`backend/src/modules/prune/index.ts`](backend/src/modules/prune/index.ts)):**
-  - **Provider Restrictions:** Restricts external provider traffic to a single fixed synthetic appointment check when configured; clinical free text stays outside the external provider path.
-  - **Local Redaction & Prompt Firewall:** Strips identifiers locally and inspects prompts before any external dispatch.
-  - **Cache Isolation & Single-Flight Coalescing:** Verified in local Workerd/D1 checks—5 simultaneous equivalent cold requests trigger 1 simulated provider call within an isolate, and warm repeats trigger 0 calls.
+  - **Local Redaction, WAF & Quotas:** Strips identifiers locally, enforces actor/org quotas, concurrency limits, negation/truncation checks, and prompt firewall inspection.
+  - **Single-Flight Cache & Mocked Provider Verification:** `43/43` Vitest tests (`tests/prune.test.ts`, `tests/prune-clinical.test.ts`) pass locally using mocked provider transports and single-flight coalescing.
+  - **Live Provider Status (`EXTERNALLY_BLOCKED`):** Fail-closed `503` on staging (`PRUNE_SANDBOX_ENABLED="false"`). Live upstream provider calls remain disabled pending a dedicated `PRUNE_API_KEY`, `PRUNE_APPROVED_CLINICAL_PAYLOAD_SHA256`, spend caps, and zero-retention vendor DPA.
 - **MARITIME Supervised Handoffs ([`backend/src/modules/maritime/index.ts`](backend/src/modules/maritime/index.ts)):**
-  - Labelled synthetic clinical, language, and supply handoff simulations exercising replay protection, role checks, and human authorization gates.
-- **Integration Boundaries (Live vs. Sandbox/Simulated):**
-  - **Implemented & Verified Locally:** Core Hono API, SQLite WAL / D1 schema (24 migrations), deterministic engines, RBAC, integer-paise ledger, Kiosk, OPD/IPD/Casualty, POS, PRUNE gateway.
-  - **Simulated / Sandbox:** Razorpay webhook & checkout ([`backend/src/modules/billing/razorpay.ts`](backend/src/modules/billing/razorpay.ts)), ABDM/ABHA verification, MARITIME agent swarm, and PRUNE external provider probe.
+  - **Simulation Only (`3/3` Vitest):** Labelled synthetic handoff audits (`status="UNAVAILABLE"`, `remoteWorkflow="UNAPPROVED"`, `mode="simulation"` `201`) with zero live network calls.
+
+### Implementation & readiness classification (`a79b762`)
+
+| Component | Classification | Verified Evidence & Boundaries |
+|---|---|---|
+| **Website ERP** (`frontend/website` + Worker `/api/v1`) | **Implemented & Verified (Conditional)** | `CONDITIONAL GO` locally & on synthetic staging (`a79b762`, schema `0029`); needs Paid D1 (`$5/mo`) and operator MFA flags before active multi-clinic traffic |
+| **Clinical & Mathematical Engines** (`packages/engine`) | **Implemented & Verified** | Sentinel, Rx-to-Shelf, Drift Radar, ThreadPulse, HER, Vitalis, and CBC (`1,049/1,049` Python/Worker parity, max delta `2.22e-16`) verified locally & on staging |
+| **Synthetic Staging** (`jeevika-synthetic-staging`) | **Live & Verified (Synthetic Only)** | Consolidated Worker Static Assets + D1 (`0029`) live at `a79b762` with `ENFORCE_PRIVILEGED_MFA` & `ENFORCE_STEP_UP` enabled |
+| **Flutter Web** (`frontend/app/build/web`) | **Local Verified / Hosting Hold** | `74/74` Flutter tests + `flutter analyze` + offline strict-CSP boot (`874.1 ms`, `0` outbound requests) pass; `HOLD` pending standalone Cloudflare Pages target (`staging` disables `/auth/patient/signup` `503`) |
+| **Native Android / iOS** (`apps/mobile`, `frontend/app`) | **In Development (`NO-GO`)** | `apps/mobile` TS + Hermes Android `.hbc` (`2.4 MB`) and CI widget tests pass; local Flutter CLI/Android SDK/Xcode absent, `0` device tests, `_enableNativePersistence=false`, debug signing only |
+| **PRUNE Local Gateway** | **Implemented & Mock-Verified** | `43/43` local mocked Vitest tests pass; live external provider (`PRUNE_SANDBOX_ENABLED="false"`) is **Externally Blocked** (`503`) |
+| **MARITIME Swarm Mesh** | **Simulated Only** | Local & staging synthetic simulation (`201`); zero live clinical endpoints |
+| **Private CBC R2 Storage** | **Local Verified / Hosted Blocked** | Local Miniflare R2 smoke + `19/19` CBC Vitest pass; hosted R2 blocked by Cloudflare `APIError 10042` (`503` safe fallback) |
+| **Auth Recovery & Patient OTP** | **Partial / Externally Blocked** | Local password reset confirm, key reseal, & MFA recovery pass (`5/5`); live `PASSWORD_RECOVERY` mail (`available: false`, `503`) & live SMS/email DLT OTP missing (demo OTP simulated for synthetic `pat-048291` only) |
+| **Billing & ABDM Sandbox** | **Simulated / Sandbox** | Razorpay webhook replay & atomic ledger tested locally (`503` on staging `/billing/checkouts`); ABDM/ABHA verification uses synthetic fixtures |
+| **Real-Patient Production** (`jeevika-api` / `dhaaga-db`) | **Held (`NO-GO`)** | `dhaaga-db` untouched at `0018` (`0` 24h traffic); not certified for DPDP, CDSCO, ABDM, HIPAA, or live PHI |
 
 ---
 
 <a id="technology-stack"></a>
 ## Latest technology stack
 
-| Layer | Technology | Status | Role in JEEVIKA |
+Verified against [`package.json`](package.json), [`frontend/website/package.json`](frontend/website/package.json), [`backend/package.json`](backend/package.json), [`frontend/app/pubspec.yaml`](frontend/app/pubspec.yaml), and [`wrangler.jsonc`](wrangler.jsonc):
+
+| Layer | Technology & Verified Versions | Status | Role in JEEVIKA |
 |---|---|---|---|
-| **Web Frontend** | React 18, Vite 8, TypeScript 7 (Strict), Tailwind CSS | **Current** | Clinical OS, Kiosk, OPD/IPD/Casualty, POS, HQ Command, Patient Portal |
-| **Mobile App** | Flutter / Dart (`frontend/app`) | **Current** | Cross-platform patient companion, kiosk, HER, Vitalis, and yoga app |
-| **Backend & API** | Hono 4, Node.js `>= 22.13`, Zod 4 | **Current** | Unified `/api/v1` router running identically on Node local & Cloudflare Workers |
-| **Edge & Storage** | Cloudflare Workers, Cloudflare D1, SQLite (WAL) | **Current** | Multi-tenant edge SQL (`org_id` scoped) and local-first development DB |
-| **Hosting & CI/CD** | Vercel (Frontend), Cloudflare Workers (API), GitHub Actions | **Current** | Automated lint, typecheck, Vitest, Playwright, Flutter, Gitleaks & OSV-Scanner |
-| **Testing & Quality** | Vitest 4, Playwright 1.64, Biome 2.5 | **Current** | Unit/integration tests, browser E2E, strict formatting & linting |
-| **PostgreSQL RLS** | PostgreSQL Row-Level Security (`infra/postgres-pilot/`) | **Local Pilot** | Verified local tenant-isolation & recovery pilot; not yet production DB |
-| **Future Upgrades** | Neon, Drizzle, Better Auth, WebAuthn/MFA | **Planned** | Target architecture for production DB-enforced RLS and hardware MFA |
+| **Web Frontend** | React `^18.3.1`, React Router `^7.18.5`, Vite `8.3.4` / `8.4.1`, TypeScript `7.0.2` (root) / `^5.5.3` (web), Tailwind CSS `^3.4.13`, `fflate ^0.8.3`, `jspdf 4.2.1` | **Implemented** | Clinical OS, Kiosk, OPD/IPD/Casualty, POS, HQ Command, Patient Portal |
+| **Mobile & Web App** | Flutter `3.41.9` (CI pinned), Dart `^3.11.5`, `flutter_riverpod ^2.6.1`, `go_router ^17.5.0`, `flutter_secure_storage 11.2.0`, offline-bundled `google_fonts ^8.2.1` | **Flutter Web Local / Native Hold** | Cross-platform patient companion, kiosk, HER, Vitalis, and yoga app |
+| **Backend & API** | Hono `4.13.16`, Node.js `>= 22.13`, Zod `4.6.7`, `@hono/node-server 2.1.6` | **Implemented** | Unified `/api/v1` router (`311` ops, `199` OpenAPI REST ops) on Node & Cloudflare Workers |
+| **Edge, Assets & Storage** | Cloudflare Workers + **Workers Static Assets** (`run_worker_first: true`), **Cloudflare D1** (authoritative), SQLite WAL (local dev) | **Implemented (Authoritative)** | Consolidated same-origin SPA + `/api/v1` edge serving; `org_id`-scoped D1 (`0029`) |
+| **Auth & Security Controls** | TOTP MFA, CTAP2 WebAuthn/Passkeys, Step-Up Auth, `__Host-` `HttpOnly` Cookies, Session Rotation & Revocation (`0024`/`0027`) | **Implemented** | Enforced on synthetic staging (`ENFORCE_PRIVILEGED_MFA`/`STEP_UP`); opt-in in `wrangler.jsonc` |
+| **Testing & Quality** | Vitest `4.1.12`, Jest `^30.2.0`, Playwright `1.64.1`, Biome `2.5.15`, Wrangler `^4.151.1` | **Implemented** | Unit/integration suites, browser E2E, strict formatting, linting, and Worker dry runs |
+| **CI/CD & Security Gates** | GitHub Actions (`ci.yml`, `security.yml`, `android.yml`), Gitleaks, OSV-Scanner, Python `model-api` | **Implemented** | Automated tests, SBOMs, checksums, secret & advisory scanning |
+| **DO SQLite Sharding** | Per-org Durable Object SQLite sharding | **Planned Scale Trigger** | Triggered beyond `> 25` orgs, `> 10 GB`, or `> 150` sustained writes/s |
+| **PostgreSQL RLS Pilot** | PostgreSQL `18.7` Row-Level Security (`infra/postgres-pilot/`) | **Evaluated Pilot (Not Primary)** | Local pilot verified (`FINAL-07`); D1 kept authoritative (no Neon/Drizzle/Better Auth migration committed) |
 
 ---
 
@@ -418,33 +435,33 @@ flowchart TB
   classDef agent fill:#f3ebfb,stroke:#8c66aa,color:#4b2c63,stroke-width:2px
 
   subgraph Clients["Presentation Tier (React 18 + Flutter)"]
-    WEB["Web Clinical OS &amp; Kiosk<br/>(Vercel / Workers Assets)"]:::client
-    MOBILE["Flutter Patient &amp; Kiosk App<br/>(Android / iOS / Web)"]:::client
+    WEB["Web Clinical OS &amp; Kiosk<br/>(Workers Static Assets Same-Origin / Vercel Showcase)"]:::client
+    MOBILE["Flutter Web (Strict CSP) &amp; Mobile App<br/>(Android / iOS — Native Hold)"]:::client
   end
 
   subgraph Edge["Edge API &amp; Governance Tier (Hono /api/v1)"]
-    ACCESS["apiAccess Middleware<br/>Headers · Body Bounds · RBAC"]:::compute
-    API["Modular Hono Routers<br/>Clinical · Ops · Billing · Home"]:::compute
-    PRUNE["PRUNE AI Gateway<br/>Redaction · Firewall · Cache"]:::agent
-    MARITIME["MARITIME Mesh<br/>Labelled Handoff Audits"]:::agent
+    ACCESS["apiAccess Middleware<br/>311 Ops · MFA/WebAuthn · HttpOnly Cookies"]:::compute
+    API["Modular Hono Routers<br/>199 OpenAPI Ops · Clinical · Ops · Billing"]:::compute
+    PRUNE["PRUNE AI Gateway<br/>Redaction · Firewall · Fail-Closed 503"]:::agent
+    MARITIME["MARITIME Mesh<br/>Labelled Synthetic Handoffs"]:::agent
   end
 
   subgraph Core["Deterministic Core"]
     ENGINE["packages/engine<br/>Sentinel · Rx2Shelf · Drift · ThreadPulse · CBC"]:::compute
-    SHARED["packages/shared<br/>Zod Contracts · FHIR R4 · Roles"]:::compute
+    SHARED["packages/shared<br/>Zod Contracts · OpenAPI · FHIR R4 · Roles"]:::compute
   end
 
-  subgraph Storage["Storage Tier"]
-    D1[("Cloudflare D1 / SQLite WAL<br/>org_id Scoped Multi-Tenant DB")]:::data
-    PG[("PostgreSQL RLS Pilot<br/>infra/postgres-pilot (Local Only)")]:::data
+  subgraph Storage["Storage Tier (Authoritative D1)"]
+    D1[("Cloudflare D1 / SQLite WAL<br/>28 Canonical Migrations (0029) · org_id Scoped")]:::data
+    PG[("PostgreSQL 18.7 RLS Pilot<br/>infra/postgres-pilot (Evaluated, Not Primary)")]:::data
   end
 
-  WEB & MOBILE -->|HTTPS / WebSocket| ACCESS
+  WEB & MOBILE -->|Same-Origin HTTPS / WebSocket| ACCESS
   ACCESS --> API
   API --> ENGINE & SHARED
   API <--> PRUNE & MARITIME
   API --> D1
-  PG -.->|Local Verification Pilot| D1
+  PG -.->|Local Verification Pilot Only| D1
 ```
 
 ### 2. Clinical engine & AI governance architecture
@@ -455,8 +472,8 @@ flowchart LR
   ZOD --> DET["Deterministic Engine<br/>(Sentinel / Rx-to-Shelf / Drift Radar)"]
   DET -->|Veto / Safety Gate| HUMAN["Clinician / Pharmacist Authorization"]
   INPUT -.->|Optional Text / Speech| REDACT["Local PHI Redaction"]
-  REDACT --> FW["PRUNE Prompt Firewall &amp; Cache"]
-  FW -.->|Synthetic / Sanitized Only| LLM["External Provider (Bounded)"]
+  REDACT --> FW["PRUNE Prompt Firewall &amp; Quotas"]
+  FW -.->|Mocked / Fail-Closed 503| LLM["External Provider (Blocked on Staging/Prod)"]
   LLM -.->|Formatted Draft Only| HUMAN
   HUMAN --> LEDGER["Auditable Clinical &amp; Paise Record"]
 ```
@@ -465,25 +482,25 @@ flowchart LR
 
 ```mermaid
 flowchart TD
-  REQ["Incoming /api/v1/* Request"] --> HDR["Secure Headers &amp; Origin Check"]
-  HDR --> CLASS["apiAccess Route Classifier"]
+  REQ["Incoming /api/v1/* Request"] --> HDR["Strict CSP · HSTS · Origin/CSRF Check"]
+  HDR --> CLASS["apiAccess Route Classifier (311 Ops)"]
   CLASS -->|Public / Kiosk| PUB["Rate-Limited Public Handler"]
-  CLASS -->|Staff Route| STAFF["Staff Session + Revocation Check (0024)"]
-  CLASS -->|Patient Route| PAT["Patient Session / OTP Check"]
-  STAFF --> RBAC["RBAC &amp; Contextual Role Matrix"]
-  RBAC --> TENANT["tenantDb(org_id) Scoped Query"]
+  CLASS -->|Staff Route| STAFF["__Host- HttpOnly Cookie / Session Rotation &amp; Revocation (0024)"]
+  CLASS -->|Patient Route| PAT["Patient Cookie / Session Check"]
+  STAFF --> MFA["TOTP MFA + CTAP2 WebAuthn + Step-Up Auth"]
+  MFA --> RBAC["RBAC &amp; Consent/Purpose Boundaries (0023)"]
+  RBAC --> TENANT["tenantDb(org_id) Scoped D1 Query"]
   PAT --> TENANT
-  TENANT --> DB[("D1 / SQLite WAL")]
+  TENANT --> DB[("Cloudflare D1 / SQLite WAL")]
 ```
 
 ### 4. Deployment architecture
 
 ```mermaid
 flowchart LR
-  DEV["Local Dev<br/>Node + SQLite WAL (8790)<br/>Vite HMR (5174)"] --> CI["GitHub Actions<br/>ci.yml · security.yml · android.yml"]
-  CI -.->|Manual Promotion| VERCEL["Vercel Frontend<br/>jeevika-beta.vercel.app"]
-  CI -.->|Manual Promotion| CF["Cloudflare Worker + D1<br/>jeevika-api.jeevika-health.workers.dev"]
-  VERCEL -->|/api/v1 Proxy| CF
+  DEV["Local Dev (`codex/controlled-release`)<br/>Node + SQLite WAL (8790) · Vite (5174)"] --> CI["GitHub Actions (`a79b762`)<br/>ci.yml · security.yml · android.yml (manual)"]
+  CI -->|Controlled Synthetic Staging| STG["Synthetic Staging Worker + D1 (0029)<br/>jeevika-synthetic-staging.jeevika-health.workers.dev<br/>(Workers Static Assets + Same-Origin /api/v1)"]
+  REF["Protected Reference Showcase<br/>jeevika-beta.vercel.app (4ceddbba, Untouched)"] -.->|Cross-Site Reference| PROD["Protected Production (Untouched / NO-GO)<br/>jeevika-api + dhaaga-db (0018, 0 24h traffic)"]
 ```
 
 ---
@@ -491,29 +508,54 @@ flowchart LR
 <a id="security-and-privacy"></a>
 ## Security and privacy
 
-- **Explicit Route Classification ([`backend/src/api-access.ts`](backend/src/api-access.ts)):** Every `/api/v1/*` route is explicitly classified (`public`, `fixture`, `unavailable`, `demo`, `staff`, `patient`, `record`) with fail-closed defaults.
-- **Session Management & Revocation:** Staff and patient sessions use hashed tokens, per-route rate limiting, and explicit credential/session revocation (`0024_credential_session_revocation.sql`). Flutter mobile sessions removed plaintext storage in favor of secure storage (`6cfb3a5`).
-- **RBAC & Contextual Authorization:** Role-based access matrix ([`frontend/website/src/lib/rbac.ts`](frontend/website/src/lib/rbac.ts)) enforces `Full` vs `Read-only` permissions across 8+ staff roles and `PATIENT`, plus dedicated emergency access guards (`emergency-access.ts`).
-- **Tenant Isolation:** Application-level `org_id` isolation is enforced via `tenantDb(ctx)` across D1/SQLite queries. Database-enforced PostgreSQL Row-Level Security (RLS) has been verified in a **local pilot** (`infra/postgres-pilot/`) and is not yet active in the hosted D1 database.
-- **Consent, Provenance & Integrity:** Explicit kiosk consent and withdrawal tracking (`0015_kiosk_consent_withdrawals.sql`), Zod validation on all API boundaries, bounded request bodies and provider responses, callback replay checks, and integer-paise double-entry accounting (`Σ Debits = Σ Credits`).
-- **Automated Security Scanning ([`.github/workflows/security.yml`](.github/workflows/security.yml)):** Runs Gitleaks secret scanning, OSV-Scanner dependency checks, and release checksums.
-- **Compliance Boundary:** JEEVIKA is an engineering prototype and is **not** HIPAA-certified or cleared for live clinical/PHI workloads.
+- **Explicit Route Classification & OpenAPI Coverage ([`backend/src/api-access.ts`](backend/src/api-access.ts)):** All `311` `/api/v1/*` operations are explicitly classified (`staff: 166`, `public: 41`, `patient: 31`, `fixture: 51`, `demo: 10`, `record: 9`, `unavailable: 3`) with fail-closed defaults and `199` documented OpenAPI REST operations (`198` supported `/api/v1/*` + `/healthz`).
+- **MFA, WebAuthn Passkeys & Step-Up Auth:** Implemented **TOTP MFA** (encrypted secrets via `AUTH_TOTP_ENCRYPTION_KEY`, recovery codes, sole-factor anti-lockout `403`), **CTAP2 WebAuthn passkeys** (`["passkey", "uv"]`), and **mandatory step-up authentication** (`403` post-rotation/password). Enforced on synthetic staging (`ENFORCE_PRIVILEGED_MFA="true"`, `ENFORCE_STEP_UP="true"`); kept opt-in in `wrangler.jsonc` / unset on `jeevika-api` (`A06-D001`).
+- **Secure `__Host-` `HttpOnly` Cookies, Rotation & Revocation:** Opt-in `__Host-` `HttpOnly; Secure; SameSite` cookies for staff and patient sessions (separate cookies), atomic session rotation (`401` replay rejection), self-service revoke-others, and automatic credential/role/clinic revocation (`0024_credential_session_revocation.sql`, `0027_auth_security_controls.sql`). Password hashing uses `100,000`-iteration PBKDF2-HMAC-SHA256 (Cloudflare Workers WebCrypto ceiling, `A06-D005`).
+- **Account-Scoped Cleanup, Consent & Tenant Isolation:** Application-level `org_id` isolation via `tenantDb(ctx)` across D1/SQLite (`0023`–`0029`), graduated consent withdrawal (`research` redaction, `care` blocking), account-scoped cleanup on revocation/logout, Zod validation, and integer-paise double-entry accounting (`Σ Debits = Σ Credits`). PostgreSQL `18.7` RLS (`infra/postgres-pilot/`) was verified in a local pilot only; D1 remains authoritative.
+- **OWASP ASVS 5.0.0 & Automated Security Gates (`a79b762`):**
+  - **ASVS 5.0.0 (`A06` / `FINAL-R02`):** `218 PASS / 5 PARTIAL / 0 FAIL / 122 N/A` across `345` controls.
+  - **Dependency & Secret Scanning (`.github/workflows/security.yml`):** `OSV_EC=0` (`0` unreviewed advisories across 7 lockfiles after replacing `xlsx` with `fflate`), `secret-scan.py` PASS, and `0` new Gitleaks leaks (`34` reviewed historical dispositions valid until `2027-01-04T00:00:00Z`).
+- **Compliance Boundary:** Synthetic engineering audits validate software behavior only and do **not** constitute formal DPDP, CDSCO, ABDM, HIPAA, or cybersecurity certification.
 
 ---
 
 <a id="performance-and-verification"></a>
 ## Performance and engineering verification
 
-All metrics below are from **local synthetic benchmarks and test runs** (see [`docs/benchmarks/RESULTS.md`](docs/benchmarks/RESULTS.md)); they do not represent hosted production capacity.
+All metrics below are from **audited synthetic verification** on `codex/controlled-release` (`a79b762`, `A03`–`A10`, `FINAL-R01`–`R03`, `REL-01`–`05`, `REL-MASTER`, internal score **`94.0 / 100`**). Local benchmarks do **not** represent sustainable production throughput, and synthetic audits are **not** formal clinical or cybersecurity certification.
 
-| Verification Suite | Scope & Environment | Observed Result |
+### Latest candidate test & security gates (`a79b762` + GitHub CI `47905385337` / `47905385366`)
+
+| Verification Suite | Scope & Provenance | Observed Result |
 |---|---|---|
-| **Vitest Regression Suite** | Local Node (`tests/`) | **328 tests passed** across 43 files |
-| **Algorithm Mechanism Benchmark** | `make bench` (Seed `26047`, 500 synthetic cases, Node `v20.20.1`) | **0 unsafe stock selections** (vs. 276 naive baseline); **250/250** injected BP ramps detected; mean call times: Sentinel `0.0061 ms`, Rx-to-Shelf `0.0133 ms`, Drift Radar `0.0314 ms`, ThreadPulse `0.0402 ms` |
-| **Workerd / D1 Mixed Clinical Workload** | Local Miniflare/Workerd, 5-min run at 5 workflows/s | **1,500/1,500** workflows completed (including partial receipts); ordinary API **P95: 14.4 ms** |
-| **Chrome Lab Mobile Performance** | Matched mobile conditions | Median landing **LCP 2.456 s** (`CLS 0`); warm doctor reload improved from `519.3 ms` to **`421.8 ms`** |
-| **PRUNE Single-Flight Check** | Local Workerd/D1 fixed-prompt check | 5 simultaneous cold requests triggered **1** simulated provider call; warm repeats triggered **0** |
-| **PostgreSQL RLS Pilot** | Local `infra/postgres-pilot/verify.sh` | Verified tenant isolation and synthetic recovery in local PostgreSQL pilot |
+| **Backend Vitest** | `a79b762` local & CI | **643 / 643 passed** across `57` files (`0` failures) |
+| **Website Jest** | `a79b762` (`frontend/website`) | **12 / 12 passed** across `4` suites |
+| **Playwright E2E & Route Closure** | `a79b762` Chromium + Miniflare/D1 | **47 / 47** integration (`12/13` specs `42/42` in single `FINAL-R03` run + `r02-kiosk` `5/5` closed in `REL-01`), **5 / 5** `cbc:e2e`, **52 / 52** Web/Worker routes, **37 PASS / 6 N/A / 0 FAIL** Flutter Web CSP routes (`FINAL-R02`) |
+| **Flutter (`3.41.9`)** | `a79b762` CI & local strict-CSP Web build | **74 / 74** tests + `flutter analyze` (`0` issues) + `--no-web-resources-cdn` offline CSP boot (`874.1 ms` staging, `1,467.9 ms` desktop / `910.7 ms` mobile locally, `0` outbound requests) |
+| **Python `model-api`** | `a79b762` CI & local | **6 / 6** unittest tests (`0.714 s`) |
+| **Golden Journey & CBC Parity** | `a79b762` Worker smokes | **22 / 22** Golden Journey steps; **1,049 / 1,049** Python/Worker CBC parity (`max delta 2.22e-16`) |
+| **OWASP ASVS 5.0.0** | `a79b762` (`A06` / `FINAL-R02`) | **218 PASS / 5 PARTIAL / 0 FAIL / 122 N/A** (`345` controls) |
+| **Dependency & Secret Scanning** | `a79b762` CI (`47905385337`) | `OSV_EC=0` (`0` unreviewed across 7 lockfiles), `secret-scan.py` PASS, Gitleaks `0` new leaks (`34` historical dispositions valid to `2027-01-04`) |
+| **Database & Ledger Integrity** | `a79b762` local & `REL-03`/`REL-MASTER` staging D1 | `28` canonical migrations (`0001`–`0029`, `109` tables), `PRAGMA foreign_key_check=[]`; staging D1 `46,804 / 46,804` balanced journal paise (`inv_bad=0`) |
+
+### Measured before/after optimizations (`FINAL-R01` / `FIX-03` on `a2d2076`–`a79b762`)
+
+| Optimization | Before | After | Measured Gain |
+|---|---|---|---|
+| **Mobile Landing LCP** (`FIX-03` Chromium) | `2,628 ms` | **`1,512 ms`** (`CLS 0`) | `1,116 ms` faster (`42.5%` reduction) |
+| **Desktop CLS** (`FINAL-R01`, `3/3` runs) | POS `0.2072` · HA `0.1152` | POS **`0.0471`** · HA **`0.0586`** | Within `< 0.1` CLS budget (`inventory`/`finance`/mobile `0`) |
+| **`doctorQueue` (`100k` encounters)** (`0029`) | `56.89 ms` SQLite · `20,087` D1 rows | **`1.403 ms`** SQLite (`1.914 ms` p95) · **`804`** D1 rows | **`25.0×`** fewer D1 rows read (`0` temp B-tree) |
+| **`inventory_overview` Pagination** (`0029`) | `1,405,013 B` · `71.192 ms` Workerd · `15,615` rows | **`56,404 B`** · **`17.047 ms`** Workerd · **`5,812`** rows | **`24.9×`** smaller payload; `4.2×` faster |
+| **`5,205`-Lot FEFO Query** (`A03`) | Unindexed scan | Indexed FEFO | **`62.3×`** speedup |
+
+### Local scalability, stress, endurance & disaster recovery (`A04`–`A09`, local M2 Workerd)
+
+- **Data-Volume Footprint (`A04`):** `1k` enc `4.18 MB` → `10k` enc `29.63 MB` → `100k` enc + `1M` obs **`292.76 MB`** (`O(1)` keyset history `0.046 ms` p95; `1M`-row Vitalis biomarker query `0.084 ms` p95).
+- **Mixed Clinical + Pharmacy + HQ Workload (`A04`/`A05`, `5 wf/s`, `300 s`):** `1,500 / 1,500` workflows (`2,700` ops), `0` errors, API `P95 = 45.34 ms`, workflow `P95 = 57.10 ms`.
+- **Load, Stress & Bursts (`A04`/`A05`):** `GET /hq/fleet` scaled `20 RPS` (`95 ms` med) → `60 RPS` (`216 ms`) → `120 RPS` (`401 ms`) up to a **local single-isolate ceiling of `~310 RPS`** (`P95 = 1,194 ms`, `0` HTTP errors — local saturation benchmark only, not sustainable production throughput); `25/25` concurrent `POST /encounters` writes completed in `63.1 ms`.
+- **30-Minute Endurance Soak (`2 req/s`, `1,800 s`):** `3,600 / 3,600` requests, `0` errors, `0` dropped, `responseP95 = 14.56 ms`, RSS `296.7 → 71.8 MiB` (`0` memory leaks).
+- **Disaster Recovery (`A09` & `REL-02`):** `110`-table SHA-256 backup `9.5 ms` / restore RTO `14.4 ms` (`0` mismatches), cold restart `RPO = 0`, populated `0018→0029` & `0027→0029` migrations (`fk=0`), and hosted D1 Time-Travel bookmarks verified.
+- **Hosted Synthetic Staging Observations (`REL-03`, APAC `SIN`, `N <= 3`):** Browser landing `1,071.9 ms`, `/` `14.0 ms`, `doctorQueue` `718.0 ms`, `hqFinance` `407.3 ms`, `inventory` `313.2 ms`, single POS checkout `818.9 ms`.
 
 ---
 
@@ -525,7 +567,7 @@ JEEVIKA/
 ├── apps/                        # Legacy/compatibility web & API entrypoints
 ├── backend/
 │   ├── local/                   # Local SQLite WAL server & migration runner
-│   ├── migrations/              # 24 SQL migrations (0001 through 0024)
+│   ├── migrations/              # 28 canonical migrations (30 SQL files through 0029)
 │   ├── src/
 │   │   ├── api-access.ts        # Explicit route access & tenant boundary middleware
 │   │   ├── db/                  # tenantDb(org_id) wrapper
@@ -612,10 +654,10 @@ flutter run
 <a id="deployment-status"></a>
 ## Deployment and release status
 
-- **Public Frontend (Vercel):** [`https://jeevika-beta.vercel.app/`](https://jeevika-beta.vercel.app/)
-- **Backend API (Cloudflare Worker):** [`https://jeevika-api.jeevika-health.workers.dev/healthz`](https://jeevika-api.jeevika-health.workers.dev/healthz)
-- **Deployment Boundaries:** Git auto-deploy is disabled in Vercel rewrite configs; hosted previews are blocked until a dedicated staging Worker, D1 database, and provider sandbox are provisioned.
-- **Release Parity:** Local security hardening commits on `codex/controlled-release` (through `7b0e9d9` and migrations `0020`–`0024`) are **ahead of** the public hosted demo and require controlled promotion per [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md). Free-tier Cloudflare D1/Worker quotas and provider limits apply.
+- **Synthetic Staging (Workers Static Assets + Same-Origin `/api/v1`):** [`https://jeevika-synthetic-staging.jeevika-health.workers.dev/`](https://jeevika-synthetic-staging.jeevika-health.workers.dev/) — Live at `a79b762` (`0029_query_performance_indexes.sql`), consolidated Worker Static Assets + D1, with `ENFORCE_PRIVILEGED_MFA="true"` and `ENFORCE_STEP_UP="true"` active (`CONDITIONAL GO`).
+- **Protected Reference Frontend (Vercel):** [`https://jeevika-beta.vercel.app/`](https://jeevika-beta.vercel.app/) — Preserved untouched at `4ceddbba` (tag `submission-frontend-2026-11-30`). Git auto-deploy is disabled in both `vercel.json` configs.
+- **Original Production API & D1 (`jeevika-api` / `dhaaga-db`):** Untouched at schema `0018_continuity_of_care.sql` (`11` migrations `0019`–`0029` pending, `0` 24h read/write queries). **Production status: `NO-GO / HELD`.**
+- **Free-Tier & Hosting Boundaries:** Cloudflare Free Tier (`100k` req/day, `10 ms` CPU, `5M` D1 `rows_read/day`, `500 MB` D1) is insufficient for active multi-clinic traffic (`hq-finance?period=all` scans `29,074` rowsReadMed, exhausting `5M` daily reads in ~`170` refreshes); **Cloudflare Workers Paid (`$5/mo`)** is required before multi-clinic use.
 
 ---
 
@@ -624,12 +666,13 @@ flutter run
 
 JEEVIKA demonstrates how deterministic clinical guardrails, integer-paise financial accounting, and multilingual patient engagement can eliminate fragmented healthcare handoffs while keeping every medical and operational decision auditable.
 
-### Active engineering roadmap
-- [ ] Promote **PostgreSQL Row-Level Security (RLS)** from `infra/postgres-pilot/` to hosted multi-tenant storage.
-- [ ] Complete **Better Auth / WebAuthn MFA** and hardware-backed session hardening.
-- [ ] Provision isolated **staging Worker + D1** environment for automated preview & migration rehearsal.
-- [ ] Configure production **Android/iOS release signing** and real-device notification verification for `frontend/app`.
-- [ ] Complete external clinical & regulatory review prior to any non-synthetic deployment.
+### Remaining release & operational blockers
+- [ ] Upgrade to **Cloudflare Workers Paid (`$5/mo`)** and resolve **R2 `10042` + `triggers.crons`** for private CBC retention.
+- [ ] Configure live **`PASSWORD_RECOVERY` mail delivery** and **DLT-registered SMS/email OTP** providers.
+- [ ] Complete **vendor credential revocation closure proof** prior to the `2027-01-04` Gitleaks disposition expiry.
+- [ ] Obtain **dedicated `PRUNE_API_KEY`**, `PRUNE_APPROVED_CLINICAL_PAYLOAD_SHA256`, spend caps, and zero-retention DPA before enabling live AI calls.
+- [ ] Deploy standalone **Flutter Web** hosting (if desired) and complete **native Android/iOS SDK, release signing, and physical-device testing**.
+- [ ] Scale beyond pilot (`> 25` orgs / `> 10 GB` / `> 150` sustained writes/s) via **per-org Durable Object SQLite sharding**, and complete formal **DPDP / CDSCO / ABDM / clinical** validation prior to any real-patient deployment.
 
 ---
 
