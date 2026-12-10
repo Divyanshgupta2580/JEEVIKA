@@ -29,12 +29,14 @@ export type Env = {
   AUTH_TOTP_ENCRYPTION_KEY_PREVIOUS?: string;
   PLATFORM_SUPER_ADMINS?: string;
   ORGANIZATION_OWNERS?: string;
-  PRUNE_API_KEY?: string;
-  PRUNE_APPROVED_CLINICAL_PAYLOAD_SHA256?: string;
   PRUNE_CLINICAL_FIXTURE?: { fetch(request: Request): Promise<Response> };
-  PRUNE_SANDBOX_ENABLED?: string;
+  AI_GATEWAY_FIXTURE?: { fetch(request: Request): Promise<Response> };
+  AI_LIVE_PROVIDER_ENABLED?: string;
+  AI_COPY_DAILY_LIMIT?: string;
+  GEMINI_API_KEY?: string;
+  GEMINI_MODEL?: string;
+  GROQ_SUPERVISOR_MODEL?: string;
   PRUNE_COPY_DAILY_LIMIT?: string;
-  PRUNE_BASE_URL?: string;
   PRUNE_MODEL?: string;
   ASSETS?: { fetch(request: Request): Promise<Response> };
   BILLING_TEST_ORG?: string;

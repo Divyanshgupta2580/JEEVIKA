@@ -78,7 +78,7 @@ export function PruneGatewayDashboard({
       <header className="space-y-4">
         <div>
           <h1 className="jvk-admin-serif text-3xl font-bold tracking-tight text-[#0E2420]">
-            Prune AI Gateway
+            JEEVIKA AI Gateway
           </h1>
           <p className="text-sm text-[#556C63] mt-1">
             Monitor appointment checks, cache activity, and firewall events.
@@ -95,7 +95,7 @@ export function PruneGatewayDashboard({
                 Synthetic appointment checks
               </h2>
               <p className="text-xs sm:text-sm text-[#556C63] mt-1 leading-relaxed">
-                Configured sandboxes can send a fixed appointment example to Prune. Redaction previews run locally.
+                Configured sandboxes can send a fixed non-clinical appointment example through the internal AI Gateway. Live providers stay disabled until verified; redaction previews run locally.
               </p>
             </div>
           </div>
@@ -285,7 +285,7 @@ function GatewayOverview({ canManage }: { canManage: boolean }) {
                 }`}
                 aria-hidden="true"
               />
-              {data.configured ? "Provider configured" : "Provider unavailable"}
+              {data.configured ? "Provider configured" : "Live providers disabled"}
             </span>
           )}
           <button
@@ -305,15 +305,15 @@ function GatewayOverview({ canManage }: { canManage: boolean }) {
             disabled={action.pending || !data.configured}
             onClick={() =>
               void action.run(async () => {
-                const result = await staffApi<{ provenance: "LOCAL_CACHE" | "PRUNE_UPSTREAM"; upstreamCacheHit?: boolean | null }>(
+                const result = await staffApi<{ provenance: "LOCAL_CACHE" | "MOCK_GATEWAY" | "AI_GATEWAY_UPSTREAM" | "PRUNE_UPSTREAM"; upstreamCacheHit?: boolean | null }>(
                   "/prune/gateway/check",
                   { method: "POST" },
                 );
                 if (result.provenance === "LOCAL_CACHE")
                   return "Gateway check served from the JEEVIKA cache.";
                 if (result.upstreamCacheHit)
-                  return "Gateway check served from the Prune cache.";
-                return "Prune returned a response.";
+                  return "Gateway check served from the upstream cache.";
+                return "AI Gateway returned a verified response.";
               })
             }
             className="jvk-admin-primary-btn"
@@ -387,7 +387,7 @@ function GatewayOverview({ canManage }: { canManage: boolean }) {
               </div>
               <p className="text-sm text-[#3C544C]">
                 {data.requests > 0
-                  ? `${data.localCacheHits} JEEVIKA hits · ${data.upstreamCacheHits} Prune hits · ${data.upstreamFailures} unavailable out of ${data.upstreamRequests} Prune attempts.`
+                  ? `${data.localCacheHits} JEEVIKA hits · ${data.upstreamCacheHits} upstream hits · ${data.upstreamFailures} unavailable out of ${data.upstreamRequests} gateway attempts.`
                   : "No requests recorded in the gateway telemetry store."}
               </p>
             </div>

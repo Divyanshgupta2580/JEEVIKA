@@ -1,5 +1,4 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { tokenHash } from "../backend/src/security";
 import { phase4Fixture } from "./phase4-fixture";
 
 let fixture: Awaited<ReturnType<typeof phase4Fixture>>;
@@ -379,100 +378,53 @@ it("enforces model allowlist, token budgets, reasoning_effort, and non-truncatio
   ).toBe(502);
 });
 
-it("gates staging PRUNE clinical egress behind PRUNE_SANDBOX_ENABLED and rejects production", async () => {
-  const outbound = vi.fn(
-    async (request: Request | string, init?: RequestInit) => {
-      const body = JSON.parse(
-        String(
-          init?.body ??
-            (typeof request !== "string" ? await request.text() : ""),
-        ),
-      ) as {
-        model: string;
-        max_tokens: number;
-        reasoning_effort: string;
-      };
-      expect(body).toMatchObject({
-        model: "gemini/gemini-3.5-flash-lite",
-        max_tokens: 1024,
-        reasoning_effort: "minimal",
-      });
-      return completion(
-        { subjective: ["intake"], objective: [], assessment: [], plan: [] },
-        { model: "gemini-3.5-flash-lite" },
-      );
-    },
+it("blocks live external clinical AI egress in staging and production while preserving test-only mock fixtures", async () => {
+  const outbound = vi.fn(async () =>
+    completion(
+      { subjective: ["intake"], objective: [], assessment: [], plan: [] },
+      { model: "gemini-3.5-flash-lite" },
+    ),
   );
   vi.stubGlobal("fetch", outbound);
   try {
-    const stagingDisabled = await call("draft-soap", undefined, {
+    const stagingBlocked = await call("draft-soap", undefined, {
       environment: "staging",
       bindings: {
         DEMO_MODE: "true",
-        PRUNE_SANDBOX_ENABLED: "false",
-        PRUNE_API_KEY: "staging-secret",
-        PRUNE_MODEL: "gemini/gemini-3.5-flash-lite",
+        AI_LIVE_PROVIDER_ENABLED: "true",
+        GEMINI_API_KEY: "staging-secret",
+        GROQ_API_KEY: "staging-groq",
       },
     });
-    expect(stagingDisabled.status).toBe(503);
+    expect(stagingBlocked.status).toBe(503);
 
     const productionBlocked = await call("draft-soap", undefined, {
       environment: "production",
       bindings: {
         DEMO_MODE: "true",
-        PRUNE_SANDBOX_ENABLED: "true",
-        PRUNE_API_KEY: "staging-secret",
-        PRUNE_MODEL: "gemini/gemini-3.5-flash-lite",
+        AI_LIVE_PROVIDER_ENABLED: "true",
+        GEMINI_API_KEY: "prod-secret",
+        GROQ_API_KEY: "prod-groq",
       },
     });
     expect(productionBlocked.status).toBe(503);
     expect(outbound).not.toHaveBeenCalled();
 
-    for (const digest of [undefined, "0".repeat(64)]) {
-      const staged = await call("draft-soap", undefined, {
-        environment: "staging",
-        bindings: {
-          DEMO_MODE: "true",
-          PRUNE_SANDBOX_ENABLED: "true",
-          PRUNE_API_KEY: "fixture-only",
-          PRUNE_BASE_URL: "https://api.withprune.com/v1",
-          PRUNE_MODEL: "gemini/gemini-3.5-flash-lite",
-          PRUNE_APPROVED_CLINICAL_PAYLOAD_SHA256: digest,
-        },
-      });
-      expect(staged.status).toBe(503);
-    }
-    expect(outbound).not.toHaveBeenCalled();
     let wireBody = "";
-    expect(
-      (
-        await call("draft-soap", {
-          async fetch(request) {
-            wireBody = await request.text();
-            return completion({
-              subjective: ["intake"],
-              objective: [],
-              assessment: [],
-              plan: [],
-            });
-          },
-        })
-      ).status,
-    ).toBe(200);
-    expect(wireBody).toContain("draft-soap");
-    const approved = await call("draft-soap", undefined, {
-      environment: "staging",
-      bindings: {
-        DEMO_MODE: "true",
-        PRUNE_SANDBOX_ENABLED: "true",
-        PRUNE_API_KEY: "fixture-only",
-        PRUNE_BASE_URL: "https://api.withprune.com/v1",
-        PRUNE_MODEL: "gemini/gemini-3.5-flash-lite",
-        PRUNE_APPROVED_CLINICAL_PAYLOAD_SHA256: await tokenHash(wireBody),
+    const mocked = await call("draft-soap", {
+      async fetch(request) {
+        wireBody = await request.text();
+        return completion({
+          subjective: ["intake"],
+          objective: [],
+          assessment: [],
+          plan: [],
+        });
       },
     });
-    expect(approved.status).toBe(200);
-    expect(outbound).toHaveBeenCalledTimes(1);
+    expect(mocked.status).toBe(200);
+    expect(wireBody).toContain("draft-soap");
+    expect(outbound).not.toHaveBeenCalled();
   } finally {
     vi.unstubAllGlobals();
   }

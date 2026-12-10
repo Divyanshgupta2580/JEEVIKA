@@ -5,9 +5,13 @@ import {
   type ApprovedPruneModel,
   type TokenUsage,
 } from "../../../../packages/shared/prune-clinical";
+import {
+  DEFAULT_GEMINI_WORKER_MODEL,
+  DEFAULT_GROQ_SUPERVISOR_MODEL,
+  resolveGeminiWorkerModel,
+  resolveGroqSupervisorModel,
+} from "../../../../packages/ai/gateway";
 
-export const providerBase = "https://api.withprune.com/v1";
-export const providerUrl = `${providerBase}/chat/completions`;
 export const providerTimeoutMs = 3800;
 export const providerBodyLimit = 32_768;
 
@@ -22,10 +26,6 @@ export const pruneMetadataSchema = z.object({
   tokens_saved: z.number().int().nonnegative().optional(),
 });
 
-export function isApprovedProviderBase(baseUrl: string | undefined): boolean {
-  return (baseUrl ?? providerBase).trim().replace(/\/+$/, "") === providerBase;
-}
-
 export function resolvePruneModel(
   configured: string | undefined,
   allowDefault = false,
@@ -34,6 +34,20 @@ export function resolvePruneModel(
   if (!value) return allowDefault ? defaultPruneModel : null;
   const parsed = approvedPruneModelSchema.safeParse(value);
   return parsed.success ? parsed.data : null;
+}
+
+export function resolveGatewayModels(env: {
+  GEMINI_MODEL?: string;
+  GROQ_SUPERVISOR_MODEL?: string;
+}) {
+  return {
+    workerModel:
+      resolveGeminiWorkerModel(env.GEMINI_MODEL, true) ??
+      DEFAULT_GEMINI_WORKER_MODEL,
+    supervisorModel:
+      resolveGroqSupervisorModel(env.GROQ_SUPERVISOR_MODEL, true) ??
+      DEFAULT_GROQ_SUPERVISOR_MODEL,
+  };
 }
 
 export function minimumReasoningEffort(model: ApprovedPruneModel): "minimal" | "none" {
@@ -64,27 +78,6 @@ export function extractTokenUsage(
     ...(usage.total_tokens !== undefined ? { totalTokens: usage.total_tokens } : {}),
   };
   return Object.keys(normalized).length > 0 ? normalized : undefined;
-}
-
-export function requestProvider(
-  apiKey: string,
-  body: string,
-  signal: AbortSignal,
-  options: boolean | { uncached?: boolean; featureId?: string } = false,
-) {
-  const uncached = typeof options === "boolean" ? options : Boolean(options.uncached);
-  const featureId = typeof options === "boolean" ? "fixed-ui-copy" : (options.featureId ?? "fixed-ui-copy");
-  return fetch(providerUrl, {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${apiKey}`,
-      "Content-Type": "application/json",
-      ...(uncached ? { "X-Prune-Cache": "off", "X-Prune-Feature-Id": featureId } : {}),
-    },
-    signal,
-    redirect: "manual",
-    body,
-  });
 }
 
 export async function untilProviderDeadline<T>(signal: AbortSignal, work: () => Promise<T>): Promise<T> {

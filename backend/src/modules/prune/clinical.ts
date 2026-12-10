@@ -31,15 +31,12 @@ import { kioskPurposeDenied } from "../kiosk-consent";
 import { clinicalDay } from "../dispensing/prescription-review";
 import {
   extractTokenUsage,
-  isApprovedProviderBase,
   isTruncatedFinishReason,
   minimumReasoningEffort,
   providerBodyLimit,
   providerTimeoutMs,
-  providerUrl,
   pruneMetadataSchema,
   pruneUsageSchema,
-  requestProvider,
   resolvePruneModel,
   responseModelMatches,
   untilProviderDeadline,
@@ -366,57 +363,24 @@ export function usesClinicalFixture(c: { env: { ENVIRONMENT: string }; req: { ur
   return c.env.ENVIRONMENT === "test" && ["127.0.0.1", "localhost"].includes(new URL(c.req.url).hostname);
 }
 
-function stagingClinicalTarget(c: ClinicalContext) {
-  const model = resolvePruneModel(c.env.PRUNE_MODEL, false);
-  const apiKey = c.env.PRUNE_API_KEY?.trim();
-  const approvedDigest = c.env.PRUNE_APPROVED_CLINICAL_PAYLOAD_SHA256;
-  if (
-    c.env.ENVIRONMENT !== "staging" ||
-    c.env.DEMO_MODE !== "true" ||
-    c.env.PRUNE_SANDBOX_ENABLED !== "true" ||
-    !apiKey ||
-    !approvedDigest || !/^[a-f0-9]{64}$/.test(approvedDigest) ||
-    !model ||
-    !isApprovedProviderBase(c.env.PRUNE_BASE_URL)
-  ) {
-    return null;
-  }
-  return { kind: "prune" as const, model, apiKey, approvedDigest };
+const internalMockClinicalUrl = "https://ai-gateway.internal/mock/clinical";
+
+function clinicalReceiptPolicy(c: ClinicalContext): { kind: "mock"; model: ApprovedPruneModel } | null {
+  if (!usesClinicalFixture(c)) return null;
+  const model = resolvePruneModel(c.env.PRUNE_MODEL, true);
+  return model ? { kind: "mock", model } : null;
 }
 
-function clinicalReceiptPolicy(c: ClinicalContext): { kind: "mock" | "prune"; model: ApprovedPruneModel } | null {
-  if (usesClinicalFixture(c)) {
-    const model = resolvePruneModel(c.env.PRUNE_MODEL, true);
-    return model ? { kind: "mock", model } : null;
-  }
-  const staging = stagingClinicalTarget(c);
-  return staging ? { kind: staging.kind, model: staging.model } : null;
-}
-
-function clinicalProvider(c: ClinicalContext, capability: Capability) {
-  if (usesClinicalFixture(c)) {
-    const transport = c.env.PRUNE_CLINICAL_FIXTURE;
-    const model = resolvePruneModel(c.env.PRUNE_MODEL, true);
-    if (!transport || !model) return null;
-    return {
-      kind: "mock" as const,
-      model,
-      send: (body: string, signal: AbortSignal) =>
-        transport.fetch(new Request(providerUrl, { method: "POST", headers: noCache, redirect: "manual", signal, body })),
-    };
-  }
-  const staging = stagingClinicalTarget(c);
-  if (!staging) return null;
+function clinicalProvider(c: ClinicalContext, _capability: Capability) {
+  if (!usesClinicalFixture(c)) return null;
+  const transport = c.env.PRUNE_CLINICAL_FIXTURE;
+  const model = resolvePruneModel(c.env.PRUNE_MODEL, true);
+  if (!transport || !model) return null;
   return {
-    kind: "prune" as const,
-    model: staging.model,
-    send: async (body: string, signal: AbortSignal) => {
-      // Approval is for the exact wire payload, including source and model, rather than the record's synthetic label.
-      if (!equalHash(await tokenHash(body), staging.approvedDigest))
-        throw new HTTPException(503, { message: "Clinical AI payload is outside the approved synthetic fixture" });
-      signal.throwIfAborted();
-      return requestProvider(staging.apiKey, body, signal, { uncached: true, featureId: capability });
-    },
+    kind: "mock" as const,
+    model,
+    send: (body: string, signal: AbortSignal) =>
+      transport.fetch(new Request(internalMockClinicalUrl, { method: "POST", headers: noCache, redirect: "manual", signal, body })),
   };
 }
 
