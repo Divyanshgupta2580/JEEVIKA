@@ -3,6 +3,11 @@ import {
   providerTimeoutMs,
   resolveGatewayModels,
 } from "./provider";
+import {
+  reserveAiQuota,
+  resolveGeminiCredential,
+  tripCircuitBreaker,
+} from "./quota";
 import { incrementAuthLimit } from "../../auth-rate";
 import { staffCredential } from "../../staff-cookie";
 import { Hono, type Context } from "hono";
@@ -140,10 +145,11 @@ function usesTestGatewayFixture(c: GatewayContext) {
 }
 
 function configured(c: GatewayContext) {
+  if (c.env.AI_KILL_SWITCH === "true") return false;
   if (usesTestGatewayFixture(c)) return true;
   return (
     c.env.AI_LIVE_PROVIDER_ENABLED === "true" &&
-    Boolean(c.env.GEMINI_API_KEY?.trim()) &&
+    resolveGeminiCredential(c.env) !== null &&
     Boolean(c.env.GROQ_API_KEY?.trim()) &&
     ["development", "test", "staging"].includes(c.env.ENVIRONMENT) &&
     resolveGeminiWorkerModel(c.env.GEMINI_MODEL, true) !== null &&
@@ -194,10 +200,13 @@ function buildGateway(c: GatewayContext) {
     });
   }
 
-  const geminiKey = c.env.GEMINI_API_KEY?.trim() ?? "";
+  const credential = resolveGeminiCredential(c.env);
+  const geminiKey = credential?.apiKey ?? "";
   const groqKey = c.env.GROQ_API_KEY?.trim() ?? "";
   return createAiGateway({
-    liveProviderEnabled: c.env.AI_LIVE_PROVIDER_ENABLED === "true",
+    liveProviderEnabled:
+      c.env.AI_LIVE_PROVIDER_ENABLED === "true" &&
+      c.env.AI_KILL_SWITCH !== "true",
     environment: c.env.ENVIRONMENT,
     timeoutMs: providerTimeoutMs,
     worker: new GeminiWorkerAdapter({ apiKey: geminiKey, model: workerModel }),
@@ -531,6 +540,27 @@ async function resolveMiss(
 
   const start = performance.now();
   const timeout = AbortSignal.timeout(providerTimeoutMs);
+  const principal = c.get("principal");
+  const { workerModel } = resolveGatewayModels(c.env);
+  const credential = resolveGeminiCredential(c.env);
+  const quota = await reserveAiQuota({
+    db: c.env.DB,
+    env: c.env,
+    orgId: principal.orgId,
+    clinicId: principal.clinicId,
+    userId: principal.userId,
+    clientIp: c.req.header("cf-connecting-ip") ?? c.req.header("x-forwarded-for"),
+    task: "admin_appointment_check",
+    provider: usesTestGatewayFixture(c) ? "mock" : "gemini",
+    model: workerModel,
+    projectId: credential?.projectId ?? "unassigned",
+    groqOrgId: c.env.AI_GROQ_ORG_ID,
+  });
+  if (!quota.allowed) {
+    await recordEvent(c, `quota:${quota.limitDimension}`, start);
+    return unavailable;
+  }
+
   keepAlive(c, recordEvent(c, "provider:attempt", start));
   let rateLimited = false;
   let result: Extract<GatewayResult, { kind: "upstream" }>;
@@ -560,11 +590,17 @@ async function resolveMiss(
   } catch (error) {
     if (error instanceof AiProviderError && error.code === "RATE_LIMITED") {
       rateLimited = true;
+      await tripCircuitBreaker(
+        c.env.DB,
+        error.provider === "groq" ? "groq" : "gemini",
+      ).catch(() => {});
     }
     const event = timeout.aborted || deadline.aborted
       ? "provider:timeout" : rateLimited ? "provider:rate-limited" : "provider:failure";
     await recordEvent(c, event, start);
     return unavailable;
+  } finally {
+    await quota.releaseConcurrency();
   }
 
   await recordEvent(c, "provider:success", start);

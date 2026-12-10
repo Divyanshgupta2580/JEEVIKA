@@ -1,4 +1,12 @@
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { app } from "../backend/src/index";
 import { singleFlight } from "../backend/src/modules/prune/single-flight";
 import { tokenHash } from "../backend/src/security";
@@ -28,6 +36,11 @@ beforeAll(async () => {
   doctor = (await fixture.login("doctor")).token;
 });
 afterAll(() => fixture.db.close());
+beforeEach(() => {
+  fixture.db.raw.exec(
+    "DELETE FROM login_attempts WHERE org_id IN ('demo', 'other-org', '__ai_global__')",
+  );
+});
 
 function gatewayFetchResponse(
   url: RequestInfo | URL,
@@ -67,6 +80,11 @@ const baseGatewayBindings = {
   AI_LIVE_PROVIDER_ENABLED: "true",
   GEMINI_API_KEY: "test-gemini-key",
   GROQ_API_KEY: "test-groq-key",
+  AI_QUOTA_LIMITS: JSON.stringify({
+    userConcurrency: 10,
+    globalConcurrency: 10,
+    userPerMinute: 20,
+  }),
 };
 
 describe("AI Gateway (migrated from PRUNE)", () => {
@@ -467,6 +485,9 @@ describe("AI Gateway (migrated from PRUNE)", () => {
       expect(provider).toHaveBeenCalledTimes(1);
       expect(await count()).toEqual(before);
       failing = false;
+      fixture.db.raw.exec(
+        "DELETE FROM login_attempts WHERE org_id = '__ai_global__'",
+      );
       expect((await check()).status).toBe(200);
       expect(provider).toHaveBeenCalledTimes(3);
     },

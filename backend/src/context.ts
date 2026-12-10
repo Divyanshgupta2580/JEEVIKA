@@ -32,8 +32,17 @@ export type Env = {
   PRUNE_CLINICAL_FIXTURE?: { fetch(request: Request): Promise<Response> };
   AI_GATEWAY_FIXTURE?: { fetch(request: Request): Promise<Response> };
   AI_LIVE_PROVIDER_ENABLED?: string;
+  AI_KILL_SWITCH?: string;
+  AI_ACTIVE_GEMINI_SLOT?: string;
+  AI_GEMINI_PROJECT_ID?: string;
+  AI_GROQ_ORG_ID?: string;
+  AI_QUOTA_LIMITS?: string;
   AI_COPY_DAILY_LIMIT?: string;
   GEMINI_API_KEY?: string;
+  GEMINI_API_KEY_1?: string;
+  GEMINI_API_KEY_2?: string;
+  GEMINI_API_KEY_3?: string;
+  GEMINI_API_KEY_4?: string;
   GEMINI_MODEL?: string;
   GROQ_SUPERVISOR_MODEL?: string;
   PRUNE_COPY_DAILY_LIMIT?: string;
