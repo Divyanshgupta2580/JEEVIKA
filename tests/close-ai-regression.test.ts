@@ -1,4 +1,6 @@
-import { rmSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import {
   afterAll,
   beforeAll,
@@ -185,7 +187,8 @@ describe("CLOSE-AI & Patch 01 Verified Defect & Gap Closures", () => {
   });
 
   it("verifies CAS concurrency leases across independent shared-D1 isolates, expiration, stale release, and restart", async () => {
-    const sharedPath = `.local/close-ai-multi-isolate-${process.pid}.sqlite`;
+    const tempDir = mkdtempSync(join(tmpdir(), "close-ai-"));
+    const sharedPath = join(tempDir, `multi-isolate-${process.pid}.sqlite`);
     const isolate1 = new LocalDatabase(sharedPath);
     migrateLocal(isolate1);
     await seedDemo(isolate1);
@@ -307,7 +310,7 @@ describe("CLOSE-AI & Patch 01 Verified Defect & Gap Closures", () => {
       restarted.close();
     } finally {
       try {
-        rmSync(sharedPath, { force: true });
+        rmSync(tempDir, { recursive: true, force: true });
       } catch {}
     }
   });
