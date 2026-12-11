@@ -48,6 +48,10 @@
       "83dfc19ba76897e9be810536d212c5ce893ad161c98292798bb17424770d5add",
       "8f22830579a9678db7fc47b0e2c82fb68e4f66d8ddec2f1dff485cdbc176e456",
       "cb4f690d913df23ad2c338bcfafec47a623cbb2bf914c2dd340ee2a00c317bea"
+    ],
+    "Synthetic AI-02 and SEC-02 test canary fixtures (non-secret strings)": [
+      "86b58d06f217a03b288281344e93ac622128265fc7a208ec44dfa932c9da14db",
+      "b4626f96b74705450ae20af4da1726b38dc9bc170e289997bdd4744e6b1cc12d"
     ]
   }
 }
