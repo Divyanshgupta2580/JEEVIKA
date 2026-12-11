@@ -10,8 +10,9 @@ import {
 import type { Env } from "../backend/src/context";
 import {
   cleanupExpiredQuotaCounters,
-  DEFAULT_AI_QUOTA_LIMITS,
+  GEMINI_WORST_CASE_TOKENS,
   GLOBAL_AI_QUOTA_ORG,
+  GROQ_WORST_CASE_TOKENS,
   isCircuitBreakerOpen,
   reserveAiQuota,
   resolveGeminiCredential,
@@ -29,7 +30,7 @@ afterAll(() => fixture.db.close());
 
 beforeEach(() => {
   fixture.db.raw.exec(
-    "DELETE FROM login_attempts WHERE org_id IN ('demo', 'other-org', 'org-3', '__ai_global__')",
+    "DELETE FROM login_attempts WHERE org_id IN ('demo', 'other-org', 'org-3', '__ai_tenant__:demo', '__ai_tenant__:other-org', '__ai_tenant__:org-3', '__ai_global__')",
   );
 });
 
@@ -108,9 +109,7 @@ describe("AI-03 Credential Selection, Atomic D1 Quota & Resilience", () => {
     expect(r1.allowed).toBe(true);
     if (r1.allowed) {
       expect(r1.reservedTokens).toBe(
-        DEFAULT_AI_QUOTA_LIMITS.maxInputTokens +
-          DEFAULT_AI_QUOTA_LIMITS.maxGeminiOutputTokens +
-          DEFAULT_AI_QUOTA_LIMITS.maxGroqOutputTokens,
+        GEMINI_WORST_CASE_TOKENS + GROQ_WORST_CASE_TOKENS,
       );
       await r1.releaseConcurrency();
     }

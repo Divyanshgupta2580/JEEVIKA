@@ -229,3 +229,52 @@ export const ALLOWED_LIVE_ADMIN_TASKS = new Set<AiTaskKind>([
   "admin_ui_copy_translation",
   "synthetic_demo",
 ]);
+
+export const GATEWAY_APPOINTMENT_CHECK_PROMPT =
+  "Explain how to confirm or reschedule a clinic appointment without including personal details." as const;
+
+export const GATEWAY_SYNTHETIC_DEMO_PROMPT =
+  "Summarize non-clinical synthetic clinic desk hours in one sentence." as const;
+
+const uiCopyLiveInputSchema = z.strictObject({
+  original: z.enum(["Save changes", "Try again", "Language preference"]),
+  targetLanguage: z.enum(["Hindi", "Punjabi", "Tamil", "Telugu"]),
+});
+
+/**
+ * Primary structural defense: live external requests must match approved
+ * server-controlled constants or strictly typed administrative schemas.
+ * Pattern filtering alone is insufficient.
+ */
+export function validateApprovedLiveInput(
+  task: AiTaskKind,
+  prompt: string,
+): { ok: true } | { ok: false; reason: string } {
+  if (task === "admin_appointment_check") {
+    return prompt === GATEWAY_APPOINTMENT_CHECK_PROMPT
+      ? { ok: true }
+      : { ok: false, reason: "Input outside approved appointment constant." };
+  }
+  if (task === "synthetic_demo") {
+    return prompt === GATEWAY_SYNTHETIC_DEMO_PROMPT
+      ? { ok: true }
+      : {
+          ok: false,
+          reason: "Input outside approved synthetic demo constant.",
+        };
+  }
+  if (task === "admin_ui_copy_translation") {
+    try {
+      const parsed = uiCopyLiveInputSchema.safeParse(JSON.parse(prompt));
+      return parsed.success
+        ? { ok: true }
+        : { ok: false, reason: "Input outside approved fixed UI copy schema." };
+    } catch {
+      return {
+        ok: false,
+        reason: "Input outside approved fixed UI copy schema.",
+      };
+    }
+  }
+  return { ok: false, reason: "Task is not approved for live external AI." };
+}

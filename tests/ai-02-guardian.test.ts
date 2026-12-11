@@ -4,6 +4,7 @@ import {
   classifySensitiveContent,
   createAiGateway,
   detectPromptOrToolInjection,
+  GATEWAY_APPOINTMENT_CHECK_PROMPT,
   GeminiWorkerAdapter,
   GroqSupervisorAdapter,
   LocalFallbackAdapter,
@@ -209,7 +210,7 @@ describe("AI-02 Local AI Guardian & Privacy/Safety Guardrails", () => {
     await expect(
       gateway.execute({
         task: "admin_appointment_check",
-        prompt: "How do I reschedule?",
+        prompt: GATEWAY_APPOINTMENT_CHECK_PROMPT,
       }),
     ).rejects.toMatchObject({ code: "OUTPUT_UNSAFE", httpStatus: 403 });
     expect(capturedGroqRequests).toHaveLength(0);
@@ -269,7 +270,7 @@ describe("AI-02 Local AI Guardian & Privacy/Safety Guardrails", () => {
 
       const res = await gateway.execute({
         task: "admin_appointment_check",
-        prompt: "How do I confirm or reschedule an appointment?",
+        prompt: GATEWAY_APPOINTMENT_CHECK_PROMPT,
       });
       expect(res).toMatchObject({
         ok: true,

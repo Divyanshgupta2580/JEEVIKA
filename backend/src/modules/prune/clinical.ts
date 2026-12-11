@@ -996,6 +996,19 @@ clinicalPruneRouter.post(
         throw new Error("Provider output rejected by clinical policy");
       }
       const restored = protectedSource.restore(translation.parse(JSON.parse(choice.message.content)).translation);
+      const token = staffCredential(c)?.token;
+      const principal = c.get("principal");
+      const verified = token && (await validateStaffSession(c.env, token))?.principal;
+      if (!verified || verified.userId !== principal.userId || verified.role !== "DOCTOR" ||
+          verified.orgId !== principal.orgId || verified.clinicId !== principal.clinicId) {
+        throw new HTTPException(403, { message: "Clinical access changed" });
+      }
+      if (input.encounterId && !(await readSource(c, input.encounterId))) {
+        throw new HTTPException(404, { message: "Source is no longer available" });
+      }
+      if (signal.aborted) {
+        throw new HTTPException(503, { message: "Rejection explanation cancelled" });
+      }
       const usage = extractTokenUsage(data.usage);
       if (usage) {
         console.info(JSON.stringify({ event: "prune:tokens", capability: "explain-rejection", model: data.model, ...usage }));

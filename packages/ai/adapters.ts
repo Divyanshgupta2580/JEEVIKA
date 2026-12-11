@@ -1,5 +1,8 @@
 import { z } from "zod";
-import { AI_GUARDIAN_POLICY_VERSION } from "./guardian";
+import {
+  AI_GUARDIAN_POLICY_VERSION,
+  validateModelOutputLocally,
+} from "./guardian";
 import {
   AI_MAX_OUTPUT_CHARS,
   AI_MAX_RESPONSE_BYTES,
@@ -160,6 +163,7 @@ export class GeminiWorkerAdapter implements AiProviderAdapter {
       generationConfig: {
         maxOutputTokens: input.maxOutputTokens,
         temperature: 0.1,
+        thinkingConfig: { thinkingBudget: 0 },
         ...(input.responseSchema
           ? {
               responseMimeType: "application/json",
@@ -181,7 +185,7 @@ export class GeminiWorkerAdapter implements AiProviderAdapter {
         signal,
         redirect: "manual",
       });
-    } catch (error) {
+    } catch {
       if (signal.aborted) {
         throw new AiProviderError(
           "TIMEOUT",
@@ -192,7 +196,7 @@ export class GeminiWorkerAdapter implements AiProviderAdapter {
       }
       throw new AiProviderError(
         "UPSTREAM_ERROR",
-        error instanceof Error ? error.message : "Gemini request failed",
+        "Gemini worker request failed",
         502,
         "gemini",
       );
@@ -344,40 +348,45 @@ export class GroqSupervisorAdapter implements AiProviderAdapter {
       );
     }
 
+    const responseFormat =
+      this.model === "openai/gpt-oss-20b"
+        ? {
+            type: "json_schema" as const,
+            json_schema: {
+              name: "supervisor_verdict",
+              strict: true,
+              schema: {
+                type: "object",
+                properties: {
+                  verdict: {
+                    type: "string",
+                    enum: ["APPROVE", "REJECT", "REVIEW_REQUIRED"],
+                  },
+                  reason: { type: "string" },
+                  policyFlags: {
+                    type: "array",
+                    items: { type: "string" },
+                  },
+                },
+                required: ["verdict", "reason", "policyFlags"],
+                additionalProperties: false,
+              },
+            },
+          }
+        : { type: "json_object" as const };
+
     const body = JSON.stringify({
       model: this.model,
       stream: false,
       temperature: 0,
-      max_tokens: Math.min(input.maxOutputTokens, 256),
-      response_format: {
-        type: "json_schema",
-        json_schema: {
-          name: "supervisor_verdict",
-          strict: true,
-          schema: {
-            type: "object",
-            properties: {
-              verdict: {
-                type: "string",
-                enum: ["APPROVE", "REJECT", "REVIEW_REQUIRED"],
-              },
-              reason: { type: "string" },
-              policyFlags: {
-                type: "array",
-                items: { type: "string" },
-              },
-            },
-            required: ["verdict", "reason", "policyFlags"],
-            additionalProperties: false,
-          },
-        },
-      },
+      max_tokens: Math.min(input.maxOutputTokens, 128),
+      response_format: responseFormat,
       messages: [
         {
           role: "system",
           content:
             input.systemInstruction ??
-            "You are a strict healthcare compliance supervisor. Inspect the sanitized candidate output for an administrative task. Return JSON with verdict APPROVE, REJECT, or REVIEW_REQUIRED. Reject any PHI, clinical advice, unsupported claims, unsafe instructions, or malformed content.",
+            'You are a strict healthcare compliance supervisor. Inspect the sanitized candidate output for an administrative task. Return ONLY JSON matching {"verdict":"APPROVE"|"REJECT"|"REVIEW_REQUIRED","reason":"short plain explanation","policyFlags":["UPPERCASE_FLAG"]}. Reject any PHI, clinical advice, unsupported claims, unsafe instructions, or malformed content.',
         },
         { role: "user", content: input.prompt },
       ],
@@ -395,7 +404,7 @@ export class GroqSupervisorAdapter implements AiProviderAdapter {
         signal,
         redirect: "manual",
       });
-    } catch (error) {
+    } catch {
       if (signal.aborted) {
         throw new AiProviderError(
           "TIMEOUT",
@@ -406,7 +415,7 @@ export class GroqSupervisorAdapter implements AiProviderAdapter {
       }
       throw new AiProviderError(
         "UPSTREAM_ERROR",
-        error instanceof Error ? error.message : "Groq request failed",
+        "Groq supervisor request failed",
         502,
         "groq",
       );
@@ -514,10 +523,13 @@ export class GroqSupervisorAdapter implements AiProviderAdapter {
       );
     }
     const verdict = supervisorVerdictSchema.safeParse(json);
-    if (!verdict.success) {
+    if (
+      !verdict.success ||
+      !validateModelOutputLocally(verdict.data.reason).safe
+    ) {
       throw new AiProviderError(
         "INVALID_RESPONSE",
-        "Groq supervisor verdict failed schema validation",
+        "Groq supervisor verdict failed schema or safety validation",
         502,
         "groq",
       );

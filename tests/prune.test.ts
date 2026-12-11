@@ -38,7 +38,7 @@ beforeAll(async () => {
 afterAll(() => fixture.db.close());
 beforeEach(() => {
   fixture.db.raw.exec(
-    "DELETE FROM login_attempts WHERE org_id IN ('demo', 'other-org', '__ai_global__')",
+    "DELETE FROM login_attempts WHERE org_id IN ('demo', 'other-org', '__ai_tenant__:demo', '__ai_tenant__:other-org', '__ai_global__')",
   );
 });
 
@@ -502,7 +502,7 @@ describe("AI Gateway (migrated from PRUNE)", () => {
           url,
           String(url).includes("gemini-2.5-flash-lite")
             ? "gemini-2.5-flash-lite"
-            : "gemini-3.1-flash-lite-preview",
+            : "gemini-2.5-flash",
         );
       });
     const check = (
@@ -522,19 +522,19 @@ describe("AI Gateway (migrated from PRUNE)", () => {
         },
       });
     const all = await Promise.all([
-      check(superAdmin, "gemini-3.1-flash-lite-preview", "fixture-a"),
+      check(superAdmin, "gemini-2.5-flash", "fixture-a"),
       check(superAdmin, "gemini-2.5-flash-lite", "fixture-a"),
-      check(superAdmin, "gemini-3.1-flash-lite-preview", "fixture-b"),
-      check(superAdmin, "gemini-3.1-flash-lite-preview", "fixture-a", {
+      check(superAdmin, "gemini-2.5-flash", "fixture-b"),
+      check(superAdmin, "gemini-2.5-flash", "fixture-a", {
         ENVIRONMENT: "staging",
       }),
-      check(foreignAdmin, "gemini-3.1-flash-lite-preview", "fixture-a", {
+      check(foreignAdmin, "gemini-2.5-flash", "fixture-a", {
         PLATFORM_SUPER_ADMINS: "other-org/admin",
       }),
-      check(superAdmin, "gemini-3.1-flash-lite-preview", "fixture-a", {
+      check(superAdmin, "gemini-2.5-flash", "fixture-a", {
         ENVIRONMENT: "production",
       }),
-      check(superAdmin, "gemini-3.1-flash-lite-preview", "fixture-a", {
+      check(superAdmin, "gemini-2.5-flash", "fixture-a", {
         AI_LIVE_PROVIDER_ENABLED: "false",
       }),
       check(superAdmin, "gpt-4o-mini", "fixture-a"),
@@ -545,7 +545,7 @@ describe("AI Gateway (migrated from PRUNE)", () => {
         bindings: {
           ...baseGatewayBindings,
           GEMINI_API_KEY: "fixture-a",
-          GEMINI_MODEL: "gemini-3.1-flash-lite-preview",
+          GEMINI_MODEL: "gemini-2.5-flash",
         },
       }),
     ]);
@@ -557,9 +557,7 @@ describe("AI Gateway (migrated from PRUNE)", () => {
     });
     expect(provider).toHaveBeenCalledTimes(10);
     expect(
-      await (
-        await check(superAdmin, "gemini-3.1-flash-lite-preview", "fixture-b")
-      ).json(),
+      await (await check(superAdmin, "gemini-2.5-flash", "fixture-b")).json(),
     ).toMatchObject({ provenance: "LOCAL_CACHE" });
     expect(provider).toHaveBeenCalledTimes(10);
   });

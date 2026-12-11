@@ -11,12 +11,13 @@ import { z } from "zod";
 export const DEFAULT_GEMINI_WORKER_MODEL = "gemini-2.5-flash-lite" as const;
 export const APPROVED_GEMINI_WORKER_MODELS = [
   "gemini-2.5-flash-lite",
-  "gemini-3.1-flash-lite-preview",
+  "gemini-2.5-flash",
 ] as const;
 
 export const DEFAULT_GROQ_SUPERVISOR_MODEL = "llama-3.1-8b-instant" as const;
 export const APPROVED_GROQ_SUPERVISOR_MODELS = [
   "llama-3.1-8b-instant",
+  "openai/gpt-oss-20b",
 ] as const;
 
 export const geminiWorkerModelSchema = z.enum(APPROVED_GEMINI_WORKER_MODELS);
@@ -96,8 +97,21 @@ export type AiGatewayRequest = z.infer<typeof aiGatewayRequestSchema>;
 
 export const supervisorVerdictSchema = z.strictObject({
   verdict: z.enum(["APPROVE", "REJECT", "REVIEW_REQUIRED"]),
-  reason: z.string().trim().min(1).max(400),
-  policyFlags: z.array(z.string().trim().min(1).max(80)).max(10).default([]),
+  reason: z
+    .string()
+    .trim()
+    .min(1)
+    .max(240)
+    .regex(/^[\p{L}\p{N}\s.,:;()/-]+$/u),
+  policyFlags: z
+    .array(
+      z
+        .string()
+        .trim()
+        .regex(/^[A-Z0-9_]{2,48}$/),
+    )
+    .max(10)
+    .default([]),
 });
 export type SupervisorVerdict = z.infer<typeof supervisorVerdictSchema>;
 

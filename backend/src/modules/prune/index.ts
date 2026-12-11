@@ -6,6 +6,7 @@ import {
 import {
   reserveAiQuota,
   resolveGeminiCredential,
+  tenantAiQuotaOrg,
   tripCircuitBreaker,
 } from "./quota";
 import { incrementAuthLimit } from "../../auth-rate";
@@ -566,6 +567,7 @@ async function resolveMiss(
   let result: Extract<GatewayResult, { kind: "upstream" }>;
   try {
     const gateway = buildGateway(c);
+    const leaseBudgetMs = Math.max(100, quota.leaseExpiresAtMs - Date.now() - 1000);
     const out = await gateway.execute(
       {
         task: "admin_appointment_check",
@@ -573,7 +575,7 @@ async function resolveMiss(
         maxOutputTokens: 128,
         requiresSupervision: true,
       },
-      AbortSignal.any([timeout, deadline]),
+      AbortSignal.any([timeout, deadline, AbortSignal.timeout(leaseBudgetMs)]),
     );
     if (out.usage) {
       console.info(JSON.stringify({ event: "ai-gateway:tokens", capability: "gateway-check", provider: out.provider, model: out.model, ...out.usage }));
@@ -679,15 +681,45 @@ pruneRouter.post("/gateway/translate-copy", platformAccess, async (c) => {
   const original = fixedCopy[input.key];
   const target = locales[input.locale];
   activeCopyRequests++;
+  let releaseCopyLease: (() => Promise<void>) | undefined;
   try {
-    const db = scopedDb(c);
-    const actor = c.get("principal").userId;
-    if (!await incrementAuthLimit(db, "prune-copy-actor", actor, 2, 60_000) ||
-        !await incrementAuthLimit(db, "prune-copy-org", "fixed-interface", limit, 86_400_000)) {
+    const principal = c.get("principal");
+    const quotaDb = tenantDb({
+      db: c.env.DB,
+      orgId: tenantAiQuotaOrg(principal.orgId),
+    });
+    const actor = principal.userId;
+    if (!await incrementAuthLimit(quotaDb, "prune-copy-actor", actor, 2, 60_000) ||
+        !await incrementAuthLimit(quotaDb, "prune-copy-org", "fixed-interface", limit, 86_400_000)) {
       await recordEvent(c, "copy:budget-exhausted", start);
       return c.json({ error: "Translation budget reached." }, 429);
     }
-    const signal = AbortSignal.any([c.req.raw.signal, AbortSignal.timeout(providerTimeoutMs)]);
+    const { workerModel } = resolveGatewayModels(c.env);
+    const credential = resolveGeminiCredential(c.env);
+    const quota = await reserveAiQuota({
+      db: c.env.DB,
+      env: c.env,
+      orgId: principal.orgId,
+      clinicId: principal.clinicId,
+      userId: principal.userId,
+      clientIp: c.req.header("cf-connecting-ip") ?? c.req.header("x-forwarded-for"),
+      task: "admin_ui_copy_translation",
+      provider: usesTestGatewayFixture(c) ? "mock" : "gemini",
+      model: workerModel,
+      projectId: credential?.projectId ?? "unassigned",
+      groqOrgId: c.env.AI_GROQ_ORG_ID,
+    });
+    if (!quota.allowed) {
+      await recordEvent(c, `copy:quota:${quota.limitDimension}`, start);
+      return c.json({ error: "Translation budget reached." }, quota.httpStatus);
+    }
+    releaseCopyLease = quota.releaseConcurrency;
+    const leaseBudgetMs = Math.max(100, quota.leaseExpiresAtMs - Date.now() - 1000);
+    const signal = AbortSignal.any([
+      c.req.raw.signal,
+      AbortSignal.timeout(providerTimeoutMs),
+      AbortSignal.timeout(leaseBudgetMs),
+    ]);
     const out = await buildGateway(c).execute(
       {
         task: "admin_ui_copy_translation",
@@ -724,10 +756,17 @@ pruneRouter.post("/gateway/translate-copy", platformAccess, async (c) => {
         ...(out.usage ? { usage: out.usage } : {}),
       },
     });
-  } catch {
+  } catch (error) {
+    if (error instanceof AiProviderError && error.code === "RATE_LIMITED") {
+      await tripCircuitBreaker(
+        c.env.DB,
+        error.provider === "groq" ? "groq" : "gemini",
+      ).catch(() => {});
+    }
     await recordEvent(c, "copy:unavailable", start);
     return gatewayUnavailable(c);
   } finally {
+    await releaseCopyLease?.();
     activeCopyRequests--;
   }
 });

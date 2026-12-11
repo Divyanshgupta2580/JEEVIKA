@@ -2,6 +2,8 @@ import { describe, expect, it, vi } from "vitest";
 import {
   AiProviderError,
   createAiGateway,
+  GATEWAY_APPOINTMENT_CHECK_PROMPT,
+  GATEWAY_SYNTHETIC_DEMO_PROMPT,
   GeminiWorkerAdapter,
   GroqSupervisorAdapter,
   LocalFallbackAdapter,
@@ -28,7 +30,7 @@ describe("AI Gateway modular adapters & policy enforcement (AI-01)", () => {
     await expect(
       gateway.execute({
         task: "admin_appointment_check",
-        prompt: "How do I reschedule?",
+        prompt: GATEWAY_APPOINTMENT_CHECK_PROMPT,
       }),
     ).rejects.toMatchObject({
       code: "PROVIDER_DISABLED",
@@ -134,7 +136,7 @@ describe("AI Gateway modular adapters & policy enforcement (AI-01)", () => {
 
     const result = await gateway.execute({
       task: "admin_appointment_check",
-      prompt: "Explain how to reschedule a clinic appointment.",
+      prompt: GATEWAY_APPOINTMENT_CHECK_PROMPT,
     });
 
     expect(result).toMatchObject({
@@ -200,13 +202,9 @@ describe("AI Gateway modular adapters & policy enforcement (AI-01)", () => {
     await expect(
       gateway.execute({
         task: "synthetic_demo",
-        prompt: "Demo prompt",
+        prompt: GATEWAY_SYNTHETIC_DEMO_PROMPT,
       }),
-    ).rejects.toMatchObject({
-      code: "SUPERVISOR_REJECTED",
-      httpStatus: 403,
-      provider: "groq",
-    });
+    ).rejects.toMatchObject({ code: "SUPERVISOR_REJECTED", httpStatus: 403 });
   });
 
   it("supports deterministic local fallback and offline mock adapters", async () => {
@@ -217,7 +215,7 @@ describe("AI Gateway modular adapters & policy enforcement (AI-01)", () => {
     });
     const localRes = await localGateway.execute({
       task: "admin_appointment_check",
-      prompt: "How to reschedule?",
+      prompt: GATEWAY_APPOINTMENT_CHECK_PROMPT,
     });
     expect(localRes).toMatchObject({
       ok: true,

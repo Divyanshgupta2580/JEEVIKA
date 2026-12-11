@@ -11,6 +11,7 @@ import {
   classifySensitiveContent,
   detectPromptOrToolInjection,
   emitAuditMetadata,
+  validateApprovedLiveInput,
   validateModelOutputLocally,
 } from "./guardian";
 import {
@@ -245,7 +246,23 @@ export function createAiGateway(config: AiGatewayConfig = {}) {
         );
       }
 
-      // 5. Live provider access remains disabled until AI-02 and AI-03 pass.
+      // 5. Structural live input allowlist (constants & typed schemas only).
+      // Pattern detection alone is insufficient for live provider safety.
+      const structural = validateApprovedLiveInput(req.task, req.prompt);
+      if (!structural.ok) {
+        emitAuditMetadata({
+          requestId,
+          task: req.task,
+          policyVersion: AI_GUARDIAN_POLICY_VERSION,
+          providerAlias: "guardian",
+          decision: "DENY",
+          durationMs: Math.max(0, Math.round(performance.now() - start)),
+          errorCategory: "POLICY_BLOCKED",
+        });
+        throw new AiProviderError("POLICY_BLOCKED", structural.reason, 403);
+      }
+
+      // 6. Live provider access remains disabled until explicitly approved.
       if (!liveEnabled || !config.worker) {
         if (config.useLocalFallbackOnDisabled) {
           return tryLocalFallback(

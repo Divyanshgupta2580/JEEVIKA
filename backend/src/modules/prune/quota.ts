@@ -1,9 +1,14 @@
 import { z } from "zod";
 import type { Env } from "../../context";
-import { tenantDb, type Database } from "../../database";
+import { type Database, tenantDb } from "../../database";
 import { tokenHash } from "../../security";
 
 export const GLOBAL_AI_QUOTA_ORG = "__ai_global__";
+export function tenantAiQuotaOrg(orgId: string): string {
+  return orgId.startsWith("__ai_tenant__:") ? orgId : `__ai_tenant__:${orgId}`;
+}
+
+export const AI_LEASE_TTL_MS = 30_000;
 
 export type AiQuotaLimits = {
   userPerMinute: number;
@@ -15,14 +20,39 @@ export type AiQuotaLimits = {
   appPerDay: number;
   userConcurrency: number;
   globalConcurrency: number;
-  maxInputTokens: number;
+  // Separate Gemini Worker token budget components
+  maxGeminiInputTokens: number;
+  geminiSystemTokens: number;
+  geminiSchemaTokens: number;
   maxGeminiOutputTokens: number;
+  maxGeminiThinkingTokens: number;
+  // Separate Groq Supervisor token budget components
+  maxGroqInputTokens: number;
+  groqSystemSchemaTokens: number;
   maxGroqOutputTokens: number;
-  appDailyTokens: number;
+  // Provider-specific RPM / TPM / Daily limits
+  geminiRpm: number;
+  geminiTpm: number;
   projectDailyRequests: number;
   projectDailyTokens: number;
+  groqRpm: number;
+  groqTpm: number;
   groqOrgDailyRequests: number;
+  groqOrgDailyTokens: number;
+  appDailyTokens: number;
 };
+
+export const GEMINI_WORST_CASE_TOKENS =
+  2048 + // maxGeminiInputTokens (prompt)
+  512 + // geminiSystemTokens (system instruction + trusted delimiters)
+  256 + // geminiSchemaTokens (responseJsonSchema & metadata)
+  512 + // maxGeminiOutputTokens
+  0; // maxGeminiThinkingTokens (thinkingConfig.thinkingBudget = 0 enforced)
+
+export const GROQ_WORST_CASE_TOKENS =
+  512 + // maxGroqInputTokens (sanitized output forwarded)
+  384 + // groqSystemSchemaTokens (supervisor system prompt + JSON contract metadata)
+  128; // maxGroqOutputTokens (verdict JSON)
 
 export const DEFAULT_AI_QUOTA_LIMITS: AiQuotaLimits = {
   userPerMinute: 2,
@@ -34,14 +64,42 @@ export const DEFAULT_AI_QUOTA_LIMITS: AiQuotaLimits = {
   appPerDay: 50,
   userConcurrency: 1,
   globalConcurrency: 2,
-  maxInputTokens: 2048,
+  maxGeminiInputTokens: 2048,
+  geminiSystemTokens: 512,
+  geminiSchemaTokens: 256,
   maxGeminiOutputTokens: 512,
+  maxGeminiThinkingTokens: 0,
+  maxGroqInputTokens: 512,
+  groqSystemSchemaTokens: 384,
   maxGroqOutputTokens: 128,
-  appDailyTokens: 50 * (2048 + 512 + 128),
+  geminiRpm: 10,
+  geminiTpm: 35_000,
   projectDailyRequests: 50,
-  projectDailyTokens: 50 * (2048 + 512 + 128),
+  projectDailyTokens: 50 * GEMINI_WORST_CASE_TOKENS,
+  groqRpm: 15,
+  groqTpm: 20_000,
   groqOrgDailyRequests: 50,
+  groqOrgDailyTokens: 50 * GROQ_WORST_CASE_TOKENS,
+  appDailyTokens: 50 * (GEMINI_WORST_CASE_TOKENS + GROQ_WORST_CASE_TOKENS),
 };
+
+export function computeWorstCaseTokenReservation(limits: AiQuotaLimits) {
+  const geminiTokens =
+    limits.maxGeminiInputTokens +
+    limits.geminiSystemTokens +
+    limits.geminiSchemaTokens +
+    limits.maxGeminiOutputTokens +
+    limits.maxGeminiThinkingTokens;
+  const groqTokens =
+    limits.maxGroqInputTokens +
+    limits.groqSystemSchemaTokens +
+    limits.maxGroqOutputTokens;
+  return {
+    geminiTokens,
+    groqTokens,
+    totalTokens: geminiTokens + groqTokens,
+  };
+}
 
 const quotaLimitsOverrideSchema = z.object({
   userPerMinute: z.number().int().min(1).max(100).optional(),
@@ -53,6 +111,11 @@ const quotaLimitsOverrideSchema = z.object({
   appPerDay: z.number().int().min(1).max(2000).optional(),
   userConcurrency: z.number().int().min(1).max(20).optional(),
   globalConcurrency: z.number().int().min(1).max(50).optional(),
+  geminiRpm: z.number().int().min(1).max(500).optional(),
+  geminiTpm: z.number().int().min(1024).max(500_000).optional(),
+  groqRpm: z.number().int().min(1).max(500).optional(),
+  groqTpm: z.number().int().min(1024).max(500_000).optional(),
+  maxGeminiThinkingTokens: z.number().int().min(0).max(2048).optional(),
 });
 
 export function parseQuotaLimits(env: Pick<Env, "AI_QUOTA_LIMITS">): AiQuotaLimits {
@@ -125,6 +188,59 @@ export function utcDayKey(now: Date): string {
   return now.toISOString().slice(0, 10);
 }
 
+const pacificPartsFmt = new Intl.DateTimeFormat("en-US", {
+  timeZone: "America/Los_Angeles",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+  hour: "2-digit",
+  minute: "2-digit",
+  second: "2-digit",
+  hourCycle: "h23",
+});
+
+function pacificParts(date: Date) {
+  const parts = Object.fromEntries(
+    pacificPartsFmt
+      .formatToParts(date)
+      .filter((p) => p.type !== "literal")
+      .map((p) => [p.type, Number(p.value)]),
+  ) as Record<string, number>;
+  return {
+    year: parts.year!,
+    month: parts.month!,
+    day: parts.day!,
+    hour: parts.hour!,
+    minute: parts.minute!,
+    second: parts.second!,
+  };
+}
+
+/** Google Gemini RPD resets at midnight Pacific Time (America/Los_Angeles). */
+export function geminiPacificDayKey(now: Date): string {
+  const p = pacificParts(now);
+  return `${p.year}-${String(p.month).padStart(2, "0")}-${String(p.day).padStart(2, "0")}`;
+}
+
+export function nextPacificMidnightIso(now: Date): string {
+  const p = pacificParts(now);
+  const currentDay = pacificParts(now);
+  // Start near local Pacific midnight next calendar day, refine until hour === 0
+  let candidate = new Date(
+    now.getTime() + ((24 - p.hour) * 3600 - p.minute * 60 - p.second) * 1000,
+  );
+  candidate.setUTCMinutes(0, 0, 0);
+  for (let i = 0; i < 4; i++) {
+    const cp = pacificParts(candidate);
+    if (cp.hour === 0 && (cp.day !== currentDay.day || cp.month !== currentDay.month)) {
+      break;
+    }
+    const adjustHours = cp.hour === 23 ? 1 : cp.hour === 1 ? -1 : 24 - cp.hour;
+    candidate = new Date(candidate.getTime() + adjustHours * 3600_000);
+  }
+  return candidate.toISOString();
+}
+
 type CounterSpec = {
   orgId: string;
   rawKey: string;
@@ -132,30 +248,35 @@ type CounterSpec = {
   max: number;
   windowEnd: string;
   label: string;
-  isConcurrency?: boolean;
 };
 
 type AppliedCounter = {
   orgId: string;
   keyHash: string;
   delta: number;
-  isConcurrency: boolean;
+  windowEnd: string;
+};
+
+type AcquiredLease = {
+  orgId: string;
+  keyHash: string;
+  leaseValue: string;
 };
 
 async function incrementCounter(
   db: Database,
   spec: CounterSpec,
   nowIso: string,
-): Promise<{ ok: boolean; keyHash: string }> {
+): Promise<{ ok: boolean; keyHash: string; windowEnd: string }> {
   const keyHash = await tokenHash(spec.rawKey);
   const row = await tenantDb({ db, orgId: spec.orgId })
     .statement(
       `INSERT INTO login_attempts (org_id, key_hash, attempts, window_end)
        VALUES (:org, ?, ?, ?)
        ON CONFLICT(org_id, key_hash) DO UPDATE SET
-         attempts = CASE WHEN window_end <= ? THEN ? ELSE attempts + ? END,
-         window_end = CASE WHEN window_end <= ? THEN excluded.window_end ELSE window_end END
-       RETURNING attempts`,
+         attempts = CASE WHEN substr(window_end, 1, 24) <= ? THEN ? ELSE attempts + ? END,
+         window_end = CASE WHEN substr(window_end, 1, 24) <= ? THEN excluded.window_end ELSE window_end END
+       RETURNING attempts, window_end`,
       keyHash,
       spec.delta,
       spec.windowEnd,
@@ -164,11 +285,64 @@ async function incrementCounter(
       spec.delta,
       nowIso,
     )
-    .first<{ attempts: number }>();
+    .first<{ attempts: number; window_end: string }>();
   if (!row) {
     throw new Error(`Counter write failed for ${spec.label}`);
   }
-  return { ok: row.attempts <= spec.max, keyHash };
+  return { ok: row.attempts <= spec.max, keyHash, windowEnd: row.window_end };
+}
+
+/**
+ * Exclusive slot lease lock in D1 (`window_end` embeds `<expiresIso>#<uuid>`).
+ * Expiration uses a 30s TTL (>> max execution deadline), and release uses CAS on
+ * the exact `window_end` token so stale/expired requests cannot unlock live slots.
+ */
+async function acquireSlotLease(
+  db: Database,
+  orgId: string,
+  baseKey: string,
+  maxSlots: number,
+  expiresIso: string,
+  nowIso: string,
+): Promise<AcquiredLease | null> {
+  const leaseValue = `${expiresIso}#${crypto.randomUUID()}`;
+  for (let slot = 0; slot < maxSlots; slot++) {
+    const keyHash = await tokenHash(`${baseKey}:slot:${slot}`);
+    const row = await tenantDb({ db, orgId })
+      .statement(
+        `INSERT INTO login_attempts (org_id, key_hash, attempts, window_end)
+         VALUES (:org, ?, 1, ?)
+         ON CONFLICT(org_id, key_hash) DO UPDATE SET
+           attempts = CASE WHEN substr(window_end, 1, 24) <= ? OR attempts = 0 THEN 1 ELSE attempts + 1 END,
+           window_end = CASE WHEN substr(window_end, 1, 24) <= ? OR attempts = 0 THEN excluded.window_end ELSE window_end END
+         RETURNING attempts, window_end`,
+        keyHash,
+        leaseValue,
+        nowIso,
+        nowIso,
+      )
+      .first<{ attempts: number; window_end: string }>();
+    if (row && row.attempts === 1 && row.window_end === leaseValue) {
+      return { orgId, keyHash, leaseValue };
+    }
+  }
+  return null;
+}
+
+async function releaseSlotLease(db: Database, lease: AcquiredLease): Promise<void> {
+  try {
+    await tenantDb({ db, orgId: lease.orgId })
+      .statement(
+        `UPDATE login_attempts
+         SET attempts = 0
+         WHERE org_id = :org AND key_hash = ? AND window_end = ?`,
+        lease.keyHash,
+        lease.leaseValue,
+      )
+      .run();
+  } catch {
+    // Best-effort CAS release; TTL expiration remains bounded.
+  }
 }
 
 async function rollbackCounters(
@@ -181,13 +355,14 @@ async function rollbackCounters(
         .statement(
           `UPDATE login_attempts
            SET attempts = MAX(0, attempts - ?)
-           WHERE org_id = :org AND key_hash = ?`,
+           WHERE org_id = :org AND key_hash = ? AND window_end = ?`,
           item.delta,
           item.keyHash,
+          item.windowEnd,
         )
         .run();
     } catch {
-      // Best-effort rollback; expired windows self-heal.
+      // Best-effort window-guarded rollback.
     }
   }
 }
@@ -205,7 +380,7 @@ export async function isCircuitBreakerOpen(
     )
     .first<{ attempts: number; window_end: string }>();
   if (!row) return false;
-  return row.attempts > 0 && row.window_end > now.toISOString();
+  return row.attempts > 0 && row.window_end.slice(0, 24) > now.toISOString();
 }
 
 export async function tripCircuitBreaker(
@@ -234,17 +409,21 @@ export async function tripCircuitBreaker(
     .run();
 }
 
-export type QuotaReservation = {
-  allowed: true;
-  reservedTokens: number;
-  releaseConcurrency: () => Promise<void>;
-  reconcileUnusedTokens?: (actualTokens: number) => Promise<void>;
-} | {
-  allowed: false;
-  httpStatus: 429 | 503;
-  reason: string;
-  limitDimension: string;
-};
+export type QuotaReservation =
+  | {
+      allowed: true;
+      reservedTokens: number;
+      geminiReservedTokens: number;
+      groqReservedTokens: number;
+      leaseExpiresAtMs: number;
+      releaseConcurrency: () => Promise<void>;
+    }
+  | {
+      allowed: false;
+      httpStatus: 429 | 503;
+      reason: string;
+      limitDimension: string;
+    };
 
 export async function reserveAiQuota(params: {
   db: Database;
@@ -273,18 +452,23 @@ export async function reserveAiQuota(params: {
 
   const now = params.now ?? new Date();
   const nowIso = now.toISOString();
-  const day = utcDayKey(now);
+  const utcDay = utcDayKey(now);
+  const pacificDay = geminiPacificDayKey(now);
   const minuteWindow = new Date(now.getTime() + 60_000).toISOString();
-  const dayWindow = nextUtcMidnightIso(now);
-  const inflightWindow = new Date(now.getTime() + 10_000).toISOString();
+  const utcDayWindow = nextUtcMidnightIso(now);
+  const pacificDayWindow = nextPacificMidnightIso(now);
+  const leaseExpiresAtMs = now.getTime() + AI_LEASE_TTL_MS;
+  const leaseWindow = new Date(leaseExpiresAtMs).toISOString();
+  const tenantQuotaOrg = tenantAiQuotaOrg(params.orgId);
+
   const limits: AiQuotaLimits = {
     ...parseQuotaLimits(env),
     ...params.limits,
   };
-  const worstCaseTokens =
-    limits.maxInputTokens +
-    limits.maxGeminiOutputTokens +
-    limits.maxGroqOutputTokens;
+  const tokens = computeWorstCaseTokenReservation(limits);
+
+  const acquiredLeases: AcquiredLease[] = [];
+  const applied: AppliedCounter[] = [];
 
   try {
     const [geminiOpen, groqOpen] = await Promise.all([
@@ -300,111 +484,174 @@ export async function reserveAiQuota(params: {
       };
     }
 
+    // 1. Acquire exclusive concurrency slot leases first
+    const userLease = await acquireSlotLease(
+      db,
+      tenantQuotaOrg,
+      `ai-lease-v2:user:${params.userId}`,
+      limits.userConcurrency,
+      leaseWindow,
+      nowIso,
+    );
+    if (!userLease) {
+      return {
+        allowed: false,
+        httpStatus: 429,
+        reason: "AI concurrency exceeded (user_concurrency).",
+        limitDimension: "user_concurrency",
+      };
+    }
+    acquiredLeases.push(userLease);
+
+    const globalLease = await acquireSlotLease(
+      db,
+      GLOBAL_AI_QUOTA_ORG,
+      "ai-lease-v2:global",
+      limits.globalConcurrency,
+      leaseWindow,
+      nowIso,
+    );
+    if (!globalLease) {
+      for (const l of acquiredLeases) await releaseSlotLease(db, l);
+      return {
+        allowed: false,
+        httpStatus: 429,
+        reason: "AI concurrency exceeded (global_concurrency).",
+        limitDimension: "global_concurrency",
+      };
+    }
+    acquiredLeases.push(globalLease);
+
+    // 2. Reserve provider-specific & tenant/app request and token budgets atomically
     const specs: CounterSpec[] = [
       {
-        orgId: params.orgId,
-        rawKey: `ai-inflight-user:${params.userId}`,
-        delta: 1,
-        max: limits.userConcurrency,
-        windowEnd: inflightWindow,
-        label: "user_concurrency",
-        isConcurrency: true,
-      },
-      {
-        orgId: GLOBAL_AI_QUOTA_ORG,
-        rawKey: "ai-inflight-global",
-        delta: 1,
-        max: limits.globalConcurrency,
-        windowEnd: inflightWindow,
-        label: "global_concurrency",
-        isConcurrency: true,
-      },
-      {
-        orgId: params.orgId,
-        rawKey: `ai-user-min:${params.userId}`,
+        orgId: tenantQuotaOrg,
+        rawKey: `ai-v2:user-min:${params.userId}`,
         delta: 1,
         max: limits.userPerMinute,
         windowEnd: minuteWindow,
         label: "user_rpm",
       },
       {
-        orgId: params.orgId,
-        rawKey: `ai-user-day:${params.userId}:${day}`,
+        orgId: tenantQuotaOrg,
+        rawKey: `ai-v2:user-day:${params.userId}:${utcDay}`,
         delta: 1,
         max: limits.userPerDay,
-        windowEnd: dayWindow,
+        windowEnd: utcDayWindow,
         label: "user_daily",
       },
       {
-        orgId: params.orgId,
-        rawKey: `ai-org-day:${params.orgId}:${day}`,
+        orgId: tenantQuotaOrg,
+        rawKey: `ai-v2:org-day:${params.orgId}:${utcDay}`,
         delta: 1,
         max: limits.orgPerDay,
-        windowEnd: dayWindow,
+        windowEnd: utcDayWindow,
         label: "org_daily",
       },
       {
-        orgId: params.orgId,
-        rawKey: `ai-clinic-day:${params.clinicId}:${day}`,
+        orgId: tenantQuotaOrg,
+        rawKey: `ai-v2:clinic-day:${params.clinicId}:${utcDay}`,
         delta: 1,
         max: limits.clinicPerDay,
-        windowEnd: dayWindow,
+        windowEnd: utcDayWindow,
         label: "clinic_daily",
       },
       {
-        orgId: params.orgId,
-        rawKey: `ai-task-day:${params.task}:${day}`,
+        orgId: tenantQuotaOrg,
+        rawKey: `ai-v2:task-day:${params.task}:${utcDay}`,
         delta: 1,
         max: limits.taskPerDay,
-        windowEnd: dayWindow,
+        windowEnd: utcDayWindow,
         label: "task_daily",
       },
       {
         orgId: GLOBAL_AI_QUOTA_ORG,
-        rawKey: `ai-app-day:${day}`,
+        rawKey: `ai-v2:app-day:${utcDay}`,
         delta: 1,
         max: limits.appPerDay,
-        windowEnd: dayWindow,
+        windowEnd: utcDayWindow,
         label: "app_daily",
       },
       {
         orgId: GLOBAL_AI_QUOTA_ORG,
-        rawKey: `ai-proj-req:${params.provider}:${params.model}:${params.projectId}:${day}`,
+        rawKey: `ai-v2:app-tok:${utcDay}`,
+        delta: tokens.totalTokens,
+        max: limits.appDailyTokens,
+        windowEnd: utcDayWindow,
+        label: "app_daily_tokens",
+      },
+      // Gemini Developer API counters (Pacific Time RPD reset + RPM/TPM)
+      {
+        orgId: GLOBAL_AI_QUOTA_ORG,
+        rawKey: `ai-v2:gemini-rpm:${params.projectId}`,
+        delta: 1,
+        max: limits.geminiRpm,
+        windowEnd: minuteWindow,
+        label: "gemini_rpm",
+      },
+      {
+        orgId: GLOBAL_AI_QUOTA_ORG,
+        rawKey: `ai-v2:gemini-tpm:${params.projectId}`,
+        delta: tokens.geminiTokens,
+        max: limits.geminiTpm,
+        windowEnd: minuteWindow,
+        label: "gemini_tpm",
+      },
+      {
+        orgId: GLOBAL_AI_QUOTA_ORG,
+        rawKey: `ai-v2:gemini-proj-req:${params.provider}:${params.model}:${params.projectId}:${pacificDay}`,
         delta: 1,
         max: limits.projectDailyRequests,
-        windowEnd: dayWindow,
+        windowEnd: pacificDayWindow,
         label: "provider_project_daily",
       },
       {
         orgId: GLOBAL_AI_QUOTA_ORG,
-        rawKey: `ai-groq-org:${params.groqOrgId ?? "default"}:${day}`,
+        rawKey: `ai-v2:gemini-proj-tok:${params.projectId}:${pacificDay}`,
+        delta: tokens.geminiTokens,
+        max: limits.projectDailyTokens,
+        windowEnd: pacificDayWindow,
+        label: "project_daily_tokens",
+      },
+      // Groq Supervisor counters (UTC RPD + RPM/TPM)
+      {
+        orgId: GLOBAL_AI_QUOTA_ORG,
+        rawKey: `ai-v2:groq-rpm:${params.groqOrgId ?? "default"}`,
+        delta: 1,
+        max: limits.groqRpm,
+        windowEnd: minuteWindow,
+        label: "groq_rpm",
+      },
+      {
+        orgId: GLOBAL_AI_QUOTA_ORG,
+        rawKey: `ai-v2:groq-tpm:${params.groqOrgId ?? "default"}`,
+        delta: tokens.groqTokens,
+        max: limits.groqTpm,
+        windowEnd: minuteWindow,
+        label: "groq_tpm",
+      },
+      {
+        orgId: GLOBAL_AI_QUOTA_ORG,
+        rawKey: `ai-v2:groq-org:${params.groqOrgId ?? "default"}:${utcDay}`,
         delta: 1,
         max: limits.groqOrgDailyRequests,
-        windowEnd: dayWindow,
+        windowEnd: utcDayWindow,
         label: "groq_org_daily",
       },
       {
         orgId: GLOBAL_AI_QUOTA_ORG,
-        rawKey: `ai-app-tok:${day}`,
-        delta: worstCaseTokens,
-        max: limits.appDailyTokens,
-        windowEnd: dayWindow,
-        label: "app_daily_tokens",
-      },
-      {
-        orgId: GLOBAL_AI_QUOTA_ORG,
-        rawKey: `ai-proj-tok:${params.projectId}:${day}`,
-        delta: worstCaseTokens,
-        max: limits.projectDailyTokens,
-        windowEnd: dayWindow,
-        label: "project_daily_tokens",
+        rawKey: `ai-v2:groq-org-tok:${params.groqOrgId ?? "default"}:${utcDay}`,
+        delta: tokens.groqTokens,
+        max: limits.groqOrgDailyTokens,
+        windowEnd: utcDayWindow,
+        label: "groq_org_daily_tokens",
       },
     ];
 
     if (params.clientIp?.trim()) {
       specs.push({
-        orgId: params.orgId,
-        rawKey: `ai-net-min:${params.clientIp.trim()}`,
+        orgId: tenantQuotaOrg,
+        rawKey: `ai-v2:net-min:${params.clientIp.trim()}`,
         delta: 1,
         max: limits.networkPerMinute,
         windowEnd: minuteWindow,
@@ -412,13 +659,13 @@ export async function reserveAiQuota(params: {
       });
     }
 
-    const applied: AppliedCounter[] = [];
     for (const spec of specs) {
-      let res: { ok: boolean; keyHash: string };
+      let res: { ok: boolean; keyHash: string; windowEnd: string };
       try {
         res = await incrementCounter(db, spec, nowIso);
       } catch {
         await rollbackCounters(db, applied);
+        for (const l of acquiredLeases) await releaseSlotLease(db, l);
         return {
           allowed: false,
           httpStatus: 503,
@@ -430,10 +677,11 @@ export async function reserveAiQuota(params: {
         orgId: spec.orgId,
         keyHash: res.keyHash,
         delta: spec.delta,
-        isConcurrency: Boolean(spec.isConcurrency),
+        windowEnd: res.windowEnd,
       });
       if (!res.ok) {
         await rollbackCounters(db, applied);
+        for (const l of acquiredLeases) await releaseSlotLease(db, l);
         return {
           allowed: false,
           httpStatus: 429,
@@ -443,19 +691,26 @@ export async function reserveAiQuota(params: {
       }
     }
 
-    const concurrencyApplied = applied.filter((a) => a.isConcurrency);
+    // Once allowed === true, ONLY concurrency slot leases are released on finish/timeout/error.
+    // Consumed RPM/TPM/daily request & token counters are NEVER refunded.
     let released = false;
-
     return {
       allowed: true,
-      reservedTokens: worstCaseTokens,
+      reservedTokens: tokens.totalTokens,
+      geminiReservedTokens: tokens.geminiTokens,
+      groqReservedTokens: tokens.groqTokens,
+      leaseExpiresAtMs,
       async releaseConcurrency() {
         if (released) return;
         released = true;
-        await rollbackCounters(db, concurrencyApplied);
+        for (const l of [...acquiredLeases].reverse()) {
+          await releaseSlotLease(db, l);
+        }
       },
     };
   } catch {
+    await rollbackCounters(db, applied);
+    for (const l of acquiredLeases) await releaseSlotLease(db, l);
     return {
       allowed: false,
       httpStatus: 503,
@@ -470,10 +725,12 @@ export async function cleanupExpiredQuotaCounters(
   orgId: string,
   now = new Date(),
 ): Promise<number> {
+  const scopedOrg =
+    orgId === GLOBAL_AI_QUOTA_ORG ? GLOBAL_AI_QUOTA_ORG : tenantAiQuotaOrg(orgId);
   const cutoff = new Date(now.getTime() - 2 * 86_400_000).toISOString();
-  const res = await tenantDb({ db, orgId })
+  const res = await tenantDb({ db, orgId: scopedOrg })
     .statement(
-      `DELETE FROM login_attempts WHERE org_id = :org AND window_end < ?`,
+      `DELETE FROM login_attempts WHERE org_id = :org AND substr(window_end, 1, 24) < ?`,
       cutoff,
     )
     .run();
