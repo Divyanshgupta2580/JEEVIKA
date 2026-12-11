@@ -1,12 +1,13 @@
 import { z } from "zod";
 
 /**
- * Verified model catalogs (AI-01):
+ * Verified model catalogs (CLOSE-AI Patch 01):
  * - Gemini Developer API: https://ai.google.dev/gemini-api/docs/models
  *   Paid-tier data is not used for product improvement; Terms strictly prohibit
  *   clinical practice, medical advice, or regulated medical device use.
- * - Groq API: https://console.groq.com/docs/models
- *   Supports strict OpenAI-compatible `json_schema` structured outputs.
+ * - Groq API: https://console.groq.com/docs/models & https://console.groq.com/docs/deprecations
+ *   `llama-3.1-8b-instant` removed (retired Aug 16, 2026). Default is `openai/gpt-oss-20b`
+ *   with strict `json_schema` constrained decoding and `reasoning_effort: "low"`.
  */
 export const DEFAULT_GEMINI_WORKER_MODEL = "gemini-2.5-flash-lite" as const;
 export const APPROVED_GEMINI_WORKER_MODELS = [
@@ -14,11 +15,8 @@ export const APPROVED_GEMINI_WORKER_MODELS = [
   "gemini-2.5-flash",
 ] as const;
 
-export const DEFAULT_GROQ_SUPERVISOR_MODEL = "llama-3.1-8b-instant" as const;
-export const APPROVED_GROQ_SUPERVISOR_MODELS = [
-  "llama-3.1-8b-instant",
-  "openai/gpt-oss-20b",
-] as const;
+export const DEFAULT_GROQ_SUPERVISOR_MODEL = "openai/gpt-oss-20b" as const;
+export const APPROVED_GROQ_SUPERVISOR_MODELS = ["openai/gpt-oss-20b"] as const;
 
 export const geminiWorkerModelSchema = z.enum(APPROVED_GEMINI_WORKER_MODELS);
 export type GeminiWorkerModel = z.infer<typeof geminiWorkerModelSchema>;
@@ -156,18 +154,21 @@ export class AiProviderError extends Error {
   readonly code: AiProviderErrorCode;
   readonly httpStatus: 400 | 403 | 429 | 502 | 503 | 504;
   readonly provider?: AiProviderId;
+  readonly resetHeaderRaw?: string;
 
   constructor(
     code: AiProviderErrorCode,
     message: string,
     httpStatus: 400 | 403 | 429 | 502 | 503 | 504 = 503,
     provider?: AiProviderId,
+    resetHeaderRaw?: string,
   ) {
     super(message);
     this.name = "AiProviderError";
     this.code = code;
     this.httpStatus = httpStatus;
     this.provider = provider;
+    this.resetHeaderRaw = resetHeaderRaw;
   }
 }
 

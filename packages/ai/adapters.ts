@@ -1,6 +1,7 @@
 import { z } from "zod";
 import {
   AI_GUARDIAN_POLICY_VERSION,
+  estimateSerializedTokens,
   validateModelOutputLocally,
 } from "./guardian";
 import {
@@ -15,6 +16,7 @@ import {
   DEFAULT_GROQ_SUPERVISOR_MODEL,
   type GeminiWorkerModel,
   type GroqSupervisorModel,
+  groqSupervisorModelSchema,
   isClinicalRestrictedTask,
   type SupervisorVerdict,
   supervisorVerdictSchema,
@@ -161,7 +163,7 @@ export class GeminiWorkerAdapter implements AiProviderAdapter {
         : {}),
       contents: [{ role: "user", parts: [{ text: input.prompt }] }],
       generationConfig: {
-        maxOutputTokens: input.maxOutputTokens,
+        maxOutputTokens: Math.min(input.maxOutputTokens, 512),
         temperature: 0.1,
         thinkingConfig: { thinkingBudget: 0 },
         ...(input.responseSchema
@@ -172,6 +174,14 @@ export class GeminiWorkerAdapter implements AiProviderAdapter {
           : {}),
       },
     });
+    if (estimateSerializedTokens(body) > 2048 + 512 + 256) {
+      throw new AiProviderError(
+        "POLICY_BLOCKED",
+        "Serialized Gemini payload exceeds reserved input/system/schema budget.",
+        403,
+        "gemini",
+      );
+    }
 
     let response: Response;
     try {
@@ -212,12 +222,14 @@ export class GeminiWorkerAdapter implements AiProviderAdapter {
       );
     }
     if (response.status === 429) {
+      const retryReset = response.headers.get("retry-after") ?? undefined;
       void response.body?.cancel().catch(() => {});
       throw new AiProviderError(
         "RATE_LIMITED",
         "Gemini worker rate limited",
         429,
         "gemini",
+        retryReset,
       );
     }
     if (!response.ok) {
@@ -348,49 +360,65 @@ export class GroqSupervisorAdapter implements AiProviderAdapter {
       );
     }
 
-    const responseFormat =
-      this.model === "openai/gpt-oss-20b"
-        ? {
-            type: "json_schema" as const,
-            json_schema: {
-              name: "supervisor_verdict",
-              strict: true,
-              schema: {
-                type: "object",
-                properties: {
-                  verdict: {
-                    type: "string",
-                    enum: ["APPROVE", "REJECT", "REVIEW_REQUIRED"],
-                  },
-                  reason: { type: "string" },
-                  policyFlags: {
-                    type: "array",
-                    items: { type: "string" },
-                  },
-                },
-                required: ["verdict", "reason", "policyFlags"],
-                additionalProperties: false,
-              },
-            },
-          }
-        : { type: "json_object" as const };
+    if (!groqSupervisorModelSchema.safeParse(this.model).success) {
+      throw new AiProviderError(
+        "POLICY_BLOCKED",
+        "Selected Groq supervisor model is deprecated or unapproved.",
+        403,
+        "groq",
+      );
+    }
 
     const body = JSON.stringify({
       model: this.model,
       stream: false,
       temperature: 0,
-      max_tokens: Math.min(input.maxOutputTokens, 128),
-      response_format: responseFormat,
+      reasoning_effort: "low",
+      max_completion_tokens: Math.min(
+        Math.max(input.maxOutputTokens, 512),
+        768,
+      ),
+      response_format: {
+        type: "json_schema",
+        json_schema: {
+          name: "supervisor_verdict",
+          strict: true,
+          schema: {
+            type: "object",
+            properties: {
+              verdict: {
+                type: "string",
+                enum: ["APPROVE", "REJECT", "REVIEW_REQUIRED"],
+              },
+              reason: { type: "string" },
+              policyFlags: {
+                type: "array",
+                items: { type: "string" },
+              },
+            },
+            required: ["verdict", "reason", "policyFlags"],
+            additionalProperties: false,
+          },
+        },
+      },
       messages: [
         {
           role: "system",
           content:
             input.systemInstruction ??
-            'You are a strict healthcare compliance supervisor. Inspect the sanitized candidate output for an administrative task. Return ONLY JSON matching {"verdict":"APPROVE"|"REJECT"|"REVIEW_REQUIRED","reason":"short plain explanation","policyFlags":["UPPERCASE_FLAG"]}. Reject any PHI, clinical advice, unsupported claims, unsafe instructions, or malformed content.',
+            "You are a strict healthcare compliance supervisor. Inspect the sanitized candidate output for an administrative task. Return JSON with verdict APPROVE, REJECT, or REVIEW_REQUIRED. Reject any PHI, clinical advice, unsupported claims, unsafe instructions, or malformed content.",
         },
         { role: "user", content: input.prompt },
       ],
     });
+    if (estimateSerializedTokens(body) > 512 + 384 + 256) {
+      throw new AiProviderError(
+        "POLICY_BLOCKED",
+        "Serialized Groq payload exceeds reserved supervisor input/schema budget.",
+        403,
+        "groq",
+      );
+    }
 
     let response: Response;
     try {
@@ -431,12 +459,18 @@ export class GroqSupervisorAdapter implements AiProviderAdapter {
       );
     }
     if (response.status === 429) {
+      const resetRaw =
+        response.headers.get("retry-after") ??
+        response.headers.get("x-ratelimit-reset-tokens") ??
+        response.headers.get("x-ratelimit-reset-requests") ??
+        undefined;
       void response.body?.cancel().catch(() => {});
       throw new AiProviderError(
         "RATE_LIMITED",
         "Groq supervisor rate limited",
         429,
         "groq",
+        resetRaw,
       );
     }
     if (!response.ok) {

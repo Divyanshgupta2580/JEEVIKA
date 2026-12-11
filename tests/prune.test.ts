@@ -60,7 +60,7 @@ function gatewayFetchResponse(
     });
   }
   return Response.json({
-    model: "llama-3.1-8b-instant",
+    model: "openai/gpt-oss-20b",
     choices: [
       {
         message: {
@@ -84,6 +84,8 @@ const baseGatewayBindings = {
     userConcurrency: 10,
     globalConcurrency: 10,
     userPerMinute: 20,
+    groqTpm: 50_000,
+    geminiTpm: 50_000,
   }),
 };
 

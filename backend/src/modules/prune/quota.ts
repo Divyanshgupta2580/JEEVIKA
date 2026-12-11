@@ -26,10 +26,11 @@ export type AiQuotaLimits = {
   geminiSchemaTokens: number;
   maxGeminiOutputTokens: number;
   maxGeminiThinkingTokens: number;
-  // Separate Groq Supervisor token budget components
+  // Separate Groq Supervisor token budget components (openai/gpt-oss-20b, reasoning_effort: low)
   maxGroqInputTokens: number;
   groqSystemSchemaTokens: number;
   maxGroqOutputTokens: number;
+  maxGroqReasoningTokens: number;
   // Provider-specific RPM / TPM / Daily limits
   geminiRpm: number;
   geminiTpm: number;
@@ -51,8 +52,9 @@ export const GEMINI_WORST_CASE_TOKENS =
 
 export const GROQ_WORST_CASE_TOKENS =
   512 + // maxGroqInputTokens (sanitized output forwarded)
-  384 + // groqSystemSchemaTokens (supervisor system prompt + JSON contract metadata)
-  128; // maxGroqOutputTokens (verdict JSON)
+  384 + // groqSystemSchemaTokens (supervisor system prompt + strict json_schema overhead)
+  256 + // maxGroqOutputTokens (visible JSON verdict)
+  512; // maxGroqReasoningTokens (reasoning_effort: low budget inside max_completion_tokens=768)
 
 export const DEFAULT_AI_QUOTA_LIMITS: AiQuotaLimits = {
   userPerMinute: 2,
@@ -71,13 +73,15 @@ export const DEFAULT_AI_QUOTA_LIMITS: AiQuotaLimits = {
   maxGeminiThinkingTokens: 0,
   maxGroqInputTokens: 512,
   groqSystemSchemaTokens: 384,
-  maxGroqOutputTokens: 128,
+  maxGroqOutputTokens: 256,
+  maxGroqReasoningTokens: 512,
   geminiRpm: 10,
   geminiTpm: 35_000,
   projectDailyRequests: 50,
   projectDailyTokens: 50 * GEMINI_WORST_CASE_TOKENS,
-  groqRpm: 15,
-  groqTpm: 20_000,
+  groqRpm: 10,
+  // Provisional cap strictly below Groq's published 8,000 TPM free-tier ceiling for openai/gpt-oss-20b.
+  groqTpm: 6_000,
   groqOrgDailyRequests: 50,
   groqOrgDailyTokens: 50 * GROQ_WORST_CASE_TOKENS,
   appDailyTokens: 50 * (GEMINI_WORST_CASE_TOKENS + GROQ_WORST_CASE_TOKENS),
@@ -93,7 +97,8 @@ export function computeWorstCaseTokenReservation(limits: AiQuotaLimits) {
   const groqTokens =
     limits.maxGroqInputTokens +
     limits.groqSystemSchemaTokens +
-    limits.maxGroqOutputTokens;
+    limits.maxGroqOutputTokens +
+    limits.maxGroqReasoningTokens;
   return {
     geminiTokens,
     groqTokens,
@@ -383,17 +388,37 @@ export async function isCircuitBreakerOpen(
   return row.attempts > 0 && row.window_end.slice(0, 24) > now.toISOString();
 }
 
+/**
+ * Parse provider reset headers: numeric seconds (`Retry-After: 45`) or Groq
+ * human-readable duration strings (`"7.66s"`, `"2m59.56s"`, `"1h5m0s"`).
+ */
+export function parseProviderResetDelayMs(headerValue?: string | null): number {
+  const raw = headerValue?.trim();
+  if (!raw) return 60_000;
+  const numericSeconds = Number(raw);
+  if (Number.isFinite(numericSeconds) && numericSeconds > 0) {
+    return Math.min(Math.max(Math.round(numericSeconds * 1000), 15_000), 300_000);
+  }
+  const hMatch = /(\d+(?:\.\d+)?)h/i.exec(raw);
+  const mMatch = /(\d+(?:\.\d+)?)m(?!s)/i.exec(raw);
+  const sMatch = /(\d+(?:\.\d+)?)s/i.exec(raw);
+  const totalMs =
+    (hMatch ? Number(hMatch[1]) * 3_600_000 : 0) +
+    (mMatch ? Number(mMatch[1]) * 60_000 : 0) +
+    (sMatch ? Number(sMatch[1]) * 1_000 : 0);
+  if (totalMs > 0) {
+    return Math.min(Math.max(Math.round(totalMs), 15_000), 3_600_000);
+  }
+  return 60_000;
+}
+
 export async function tripCircuitBreaker(
   db: Database,
   provider: "gemini" | "groq",
-  retryAfterHeader?: string | null,
+  retryAfterOrResetHeader?: string | null,
   now = new Date(),
 ): Promise<void> {
-  const parsedSeconds = Number(retryAfterHeader ?? "");
-  const cooldownMs =
-    Number.isFinite(parsedSeconds) && parsedSeconds > 0
-      ? Math.min(Math.max(parsedSeconds * 1000, 15_000), 300_000)
-      : 60_000;
+  const cooldownMs = parseProviderResetDelayMs(retryAfterOrResetHeader);
   const windowEnd = new Date(now.getTime() + cooldownMs).toISOString();
   const keyHash = await tokenHash(`ai-cb:${provider}`);
   await tenantDb({ db, orgId: GLOBAL_AI_QUOTA_ORG })

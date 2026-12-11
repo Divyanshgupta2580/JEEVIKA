@@ -173,7 +173,7 @@ describe("AI-02 Local AI Guardian & Privacy/Safety Guardrails", () => {
         }
         capturedGroqRequests.push(String(init?.body ?? ""));
         return Response.json({
-          model: "llama-3.1-8b-instant",
+          model: "openai/gpt-oss-20b",
           choices: [
             {
               message: {
@@ -237,7 +237,7 @@ describe("AI-02 Local AI Guardian & Privacy/Safety Guardrails", () => {
           return new Response(null, { status: 429 });
         }
         return Response.json({
-          model: "llama-3.1-8b-instant",
+          model: "openai/gpt-oss-20b",
           choices: [
             {
               message: {

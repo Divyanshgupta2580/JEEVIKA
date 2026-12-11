@@ -19,7 +19,7 @@ const gatewayBindings = {
   GEMINI_API_KEY: "synthetic-gemini-fixture",
   GROQ_API_KEY: "synthetic-groq-fixture",
   GEMINI_MODEL: "gemini-2.5-flash-lite",
-  GROQ_SUPERVISOR_MODEL: "llama-3.1-8b-instant",
+  GROQ_SUPERVISOR_MODEL: "openai/gpt-oss-20b",
 };
 
 it("uses the fixed approved payload and distinguishes upstream and local cache hits", async () => {
@@ -40,7 +40,7 @@ it("uses the fixed approved payload and distinguishes upstream and local cache h
         });
       }
       return Response.json({
-        model: "llama-3.1-8b-instant",
+        model: "openai/gpt-oss-20b",
         choices: [
           {
             message: {

@@ -595,6 +595,7 @@ async function resolveMiss(
       await tripCircuitBreaker(
         c.env.DB,
         error.provider === "groq" ? "groq" : "gemini",
+        error.resetHeaderRaw,
       ).catch(() => {});
     }
     const event = timeout.aborted || deadline.aborted
@@ -761,6 +762,7 @@ pruneRouter.post("/gateway/translate-copy", platformAccess, async (c) => {
       await tripCircuitBreaker(
         c.env.DB,
         error.provider === "groq" ? "groq" : "gemini",
+        error.resetHeaderRaw,
       ).catch(() => {});
     }
     await recordEvent(c, "copy:unavailable", start);

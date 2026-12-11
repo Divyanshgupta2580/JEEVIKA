@@ -278,3 +278,12 @@ export function validateApprovedLiveInput(
   }
   return { ok: false, reason: "Task is not approved for live external AI." };
 }
+
+/**
+ * Conservative upper-bound serialized token estimator (UTF-8 bytes / 3) so
+ * JSON punctuation and Indic scripts cannot undercount tokens before egress.
+ */
+export function estimateSerializedTokens(text: string): number {
+  const bytes = new TextEncoder().encode(text).byteLength;
+  return Math.max(1, Math.ceil(bytes / 3));
+}

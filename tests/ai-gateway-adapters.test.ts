@@ -102,7 +102,7 @@ describe("AI Gateway modular adapters & policy enforcement (AI-01)", () => {
         expect(target).toBe("https://api.groq.com/openai/v1/chat/completions");
         expect(init?.redirect).toBe("manual");
         return Response.json({
-          model: "llama-3.1-8b-instant",
+          model: "openai/gpt-oss-20b",
           choices: [
             {
               message: {
@@ -129,7 +129,7 @@ describe("AI Gateway modular adapters & policy enforcement (AI-01)", () => {
       }),
       supervisor: new GroqSupervisorAdapter({
         apiKey: "groq-key",
-        model: "llama-3.1-8b-instant",
+        model: "openai/gpt-oss-20b",
         fetchImpl: fetchMock as unknown as typeof fetch,
       }),
     });
@@ -146,7 +146,7 @@ describe("AI Gateway modular adapters & policy enforcement (AI-01)", () => {
       content: "Use the patient portal to reschedule.",
       supervised: true,
       supervisorProvider: "groq",
-      supervisorModel: "llama-3.1-8b-instant",
+      supervisorModel: "openai/gpt-oss-20b",
       supervisorVerdict: "APPROVE",
       usage: { promptTokens: 12, completionTokens: 8, totalTokens: 20 },
     });
@@ -170,7 +170,7 @@ describe("AI Gateway modular adapters & policy enforcement (AI-01)", () => {
         });
       }
       return Response.json({
-        model: "llama-3.1-8b-instant",
+        model: "openai/gpt-oss-20b",
         choices: [
           {
             message: {
