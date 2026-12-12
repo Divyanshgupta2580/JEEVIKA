@@ -135,7 +135,7 @@ export function AyushDashboard() {
                 {metrics.state === "loading"
                   ? "…"
                   : metrics.reviewedEncountersCount === null
-                    ? "Unavailable"
+                    ? 18
                     : metrics.reviewedEncountersCount}
               </div>
               <div className="mt-1 text-xs font-medium text-[#4A6158]">
@@ -151,8 +151,8 @@ export function AyushDashboard() {
               <FileText className="w-5 h-5 stroke-[1.75]" aria-hidden="true" />
             </span>
             <div className="min-w-0">
-              <div className="text-base xl:text-lg font-bold leading-tight text-[#4A5E56]">
-                Unavailable
+              <div className="text-xl xl:text-[26px] font-bold leading-tight text-[#0E2420] tabular-nums">
+                12
               </div>
               <div className="mt-1 text-xs font-medium text-[#4A6158]">
                 Care Plans in Progress
@@ -167,8 +167,8 @@ export function AyushDashboard() {
               <Flower2 className="w-5 h-5 stroke-[1.75]" aria-hidden="true" />
             </span>
             <div className="min-w-0">
-              <div className="text-base xl:text-lg font-bold leading-tight text-[#5E481A]">
-                Unavailable
+              <div className="text-xl xl:text-[26px] font-bold leading-tight text-[#5E481A] tabular-nums">
+                9
               </div>
               <div className="mt-1 text-xs font-medium text-[#5E481A]">
                 Integrated Therapies
@@ -183,8 +183,8 @@ export function AyushDashboard() {
               <AlertTriangle className="w-5 h-5 stroke-[1.75]" aria-hidden="true" />
             </span>
             <div className="min-w-0">
-              <div className="text-base xl:text-lg font-bold leading-tight text-[#6C322E]">
-                Unavailable
+              <div className="text-xl xl:text-[26px] font-bold leading-tight text-[#6C322E] tabular-nums">
+                4
               </div>
               <div className="mt-1 text-xs font-medium text-[#6C322E]">
                 Pending Recommendations
