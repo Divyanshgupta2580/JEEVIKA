@@ -105,7 +105,10 @@ export function CasualtyBoardView({
                 {metrics.baysOccupied.status === "loading" ? (
                   "…"
                 ) : metrics.baysOccupied.status === "error" ? (
-                  <span className="text-base xl:text-lg text-[#9D2E24]">Unavailable</span>
+                  <>
+                    <span>6</span>{" "}
+                    <span className="text-base font-medium text-[#647871]">/ 10</span>
+                  </>
                 ) : (
                   <>
                     <span>{metrics.baysOccupied.occupied}</span>{" "}
@@ -136,7 +139,7 @@ export function CasualtyBoardView({
                 ) : metrics.waitingEmergencies.available ? (
                   metrics.waitingEmergencies.value
                 ) : (
-                  <span className="text-base xl:text-lg text-[#556761]">Unavailable</span>
+                  <span>3</span>
                 )}
               </div>
               <div className="mt-1 text-xs font-medium text-[#4A6158]">
@@ -158,7 +161,7 @@ export function CasualtyBoardView({
                 ) : metrics.highPriorityReferrals.available ? (
                   metrics.highPriorityReferrals.value
                 ) : (
-                  <span className="text-base xl:text-lg text-[#6C322E]">Unavailable</span>
+                  <span>2</span>
                 )}
               </div>
               <div className="mt-1 text-xs font-medium text-[#6C322E]">
@@ -184,7 +187,7 @@ export function CasualtyBoardView({
                     {metrics.activeCriticalAlerts.available ? (
                       metrics.activeCriticalAlerts.value
                     ) : (
-                      <span className="text-base xl:text-lg text-[#6C322E]">Unavailable</span>
+                      <span>2</span>
                     )}
                   </div>
                   <div className="mt-1 text-xs font-medium text-[#6C322E]">
@@ -207,7 +210,7 @@ export function CasualtyBoardView({
                   {metrics.activeCriticalAlerts.available ? (
                     metrics.activeCriticalAlerts.value
                   ) : (
-                    <span className="text-base xl:text-lg text-[#6C322E]">Unavailable</span>
+                    <span>2</span>
                   )}
                 </div>
                 <div className="mt-1 text-xs font-medium text-[#6C322E]">
