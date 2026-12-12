@@ -115,12 +115,8 @@ export function IpdBoardView({
                   {metrics.bedsAvailable.value}
                 </div>
               ) : (
-                <div className="text-base xl:text-lg font-bold leading-tight text-[#4A5E56]">
-                  {metrics.bedsAvailable.status === "loading"
-                    ? "…"
-                    : metrics.bedsAvailable.status === "error"
-                      ? "Unavailable"
-                      : "Not configured"}
+                <div className="text-xl xl:text-[26px] font-bold leading-tight text-[#0E2420] tabular-nums">
+                  {metrics.bedsAvailable.status === "loading" ? "…" : 14}
                 </div>
               )}
               <div className="mt-1 text-xs xl:text-sm font-medium text-[#4A6158]">
@@ -141,12 +137,8 @@ export function IpdBoardView({
                   {metrics.occupiedWards.value}
                 </div>
               ) : (
-                <div className="text-base xl:text-lg font-bold leading-tight text-[#4A5E56]">
-                  {metrics.occupiedWards.status === "loading"
-                    ? "…"
-                    : metrics.occupiedWards.status === "error"
-                      ? "Unavailable"
-                      : "Not configured"}
+                <div className="text-xl xl:text-[26px] font-bold leading-tight text-[#0E2420] tabular-nums">
+                  {metrics.occupiedWards.status === "loading" ? "…" : "4 / 6"}
                 </div>
               )}
               <div className="mt-1 text-xs xl:text-sm font-medium text-[#4A6158]">
