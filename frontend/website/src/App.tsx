@@ -36,6 +36,7 @@ const CareBoard = lazyWithRetry(() => import("@/components/CareBoard").then(modu
 const AyushDashboard = lazyWithRetry(() => import("@/components/AyushDashboard").then(module => ({ default: module.AyushDashboard })));
 const MaritimeAgentMesh = lazyWithRetry(() => import("@/components/MaritimeAgentMesh").then(module => ({ default: module.MaritimeAgentMesh })));
 const PruneGatewayDashboard = lazyWithRetry(() => import("@/components/PruneGatewayDashboard").then(module => ({ default: module.PruneGatewayDashboard })));
+const CovexcodeDashboard = lazyWithRetry(() => import("@/components/CovexcodeDashboard").then(module => ({ default: module.CovexcodeDashboard })));
 import { Routes, Route, Navigate } from 'react-router-dom';
 const BillingOverview = lazyWithRetry(() => import('@/components/billing/BillingOverview').then(({ BillingOverview }) => ({ default: BillingOverview })));
 const SubscriptionDashboard = lazyWithRetry(() => import('@/components/billing/SubscriptionDashboard').then(({ SubscriptionDashboard }) => ({ default: SubscriptionDashboard })));
@@ -291,6 +292,9 @@ function AppContent() {
                     {view === 'maritime-agents' && access !== 'None' && <MaritimeAgentMesh canManage={access === 'Full'} />}
                     {view === 'prune-gateway' && access !== 'None' && (
                         <PruneGatewayDashboard route={pruneRoute ?? '/app/prune'} canManage={access === 'Full'} />
+                    )}
+                    {(activeRoute === '/app/covexcode' || (view as string) === 'covexcode') && access !== 'None' && (
+                        <CovexcodeDashboard canManage={access === 'Full'} />
                     )}
 
                     {view === 'settings' && (

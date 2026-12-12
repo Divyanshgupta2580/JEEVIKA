@@ -27,6 +27,7 @@ import { cbcRouter, clinicalAccessEnabled } from "./modules/cbc/routes";
 import { pruneCbcSources } from "./modules/cbc/maintenance";
 import { maritimeRouter } from "./modules/maritime";
 import { pruneRouter } from "./modules/prune";
+import { covexRouter } from "./modules/covexcode";
 import { procurementHandoffs } from "./modules/dispensing/procurement";
 import { clinicalPharmacyRouter, postedLedgerRouter } from "./modules/dispensing";
 import { bedsRouter, outreachRouter, wardRouter } from "./modules/clinical_ops";
@@ -1989,6 +1990,7 @@ v1.route("/home/companion", companionRouter);
 v1.route("/patient", patientProfileRouter);
 v1.route("/maritime", maritimeRouter);
 v1.route("/prune", pruneRouter);
+v1.route("/covex", covexRouter);
 v1.route("/ayush", ayushRouter);
 
 // Deterministic algorithm evaluation endpoint
