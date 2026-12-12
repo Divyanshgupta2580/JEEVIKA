@@ -30,6 +30,7 @@ const routePermissions = {
   "/app/prune/cache": { SUPER_ADMIN: "Full", HOSPITAL_ADMIN: "Read-only" },
   "/app/prune/waf": { SUPER_ADMIN: "Full", HOSPITAL_ADMIN: "Read-only" },
   "/app/prune/redaction": { SUPER_ADMIN: "Full" },
+  "/app/covexcode": { SUPER_ADMIN: "Full", HOSPITAL_ADMIN: "Read-only", DOCTOR: "Full" },
   "/app/ayush": { DOCTOR: "Full" },
   "/app/alerts": { DOCTOR: "Full" },
   "/app/home": { PATIENT: "Full" },
@@ -133,6 +134,7 @@ const staffViewRoutes = {
   "nurse-calls": "/app/nurse-calls",
   "maritime-agents": "/app/swarm",
   "prune-gateway": "/app/prune",
+  covexcode: "/app/covexcode",
   "ayush-center": "/app/ayush",
   "doctor-alerts": "/app/alerts",
 } as const satisfies Record<string, AppRoute>;
@@ -225,6 +227,7 @@ export function staffNavItems(role: string | null | undefined): StaffNavItem[] {
         { id: "procurement", icon: "shopping_cart_checkout", label: "Procurement", view: "procurement", route: "/app/procurement" },
         { id: "swarm", icon: "hub", label: "Swarm Mesh", view: "maritime-agents", route: "/app/swarm" },
         { id: "prune", icon: "shield", label: "Prune Gateway", view: "prune-gateway", route: "/app/prune" },
+        { id: "covexcode", icon: "neurology", label: "Covexcode AI", view: "covexcode", route: "/app/covexcode" },
       ];
     case "HOSPITAL_ADMIN":
     case "ADMIN":
@@ -239,6 +242,7 @@ export function staffNavItems(role: string | null | undefined): StaffNavItem[] {
         { id: "roster", icon: "calendar_today", label: "Roster", view: "shift-management", route: "/app/command/roster" },
         { id: "swarm", icon: "hub", label: "Swarm — Read-only", view: "maritime-agents", route: "/app/swarm" },
         { id: "prune", icon: "shield", label: "Prune — Read-only", view: "prune-gateway", route: "/app/prune" },
+        { id: "covexcode", icon: "neurology", label: "Covexcode AI", view: "covexcode", route: "/app/covexcode" },
       ];
     case "CLINIC_ADMIN":
       return [
